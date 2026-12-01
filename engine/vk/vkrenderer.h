@@ -440,7 +440,8 @@ extern struct vulkaninfo_s
 #define RP_MRT_SHIFT	6		//3 bits: number of extra colour attachments (for VF_RT_DESTCOLOUR1+). never combined with RP_MULTISAMPLE.
 #define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
 #define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
-	VkRenderPass renderpass[1u<<9];
+#define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
+	VkRenderPass renderpass[1u<<10];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 

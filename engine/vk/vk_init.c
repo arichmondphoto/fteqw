@@ -3206,7 +3206,7 @@ void	VK_R_RenderView				(void)
 	virtwidth = toscripttarget?vk_rt_script.width:vid.width;
 	virtheight = toscripttarget?vk_rt_script.height:vid.height;
 
-	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpwidth)
+	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpheight)
 	{
 		if (depthonlytarget)
 			VK_RT_Script_End();
@@ -3291,7 +3291,7 @@ void	VK_R_RenderView				(void)
 				x--;
 			if (x2 < pixwidth)
 				x2++;
-			if (y < 0)
+			if (y > 0)	//was 'y < 0', which pushed negative offsets further out (and gave an invalid negative scissor).
 				y--;
 			if (y2 < pixheight)
 				y2++;
@@ -4701,6 +4701,15 @@ VkRenderPass VK_GetRenderPass(int pass)
 		attachments[depth_reference.attachment].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 
 		attachments[depth_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+
+	if ((pass & RP_SAMPLED) && !(pass & RP_MULTISAMPLE) && color_reference.attachment != ~(uint32_t)0)
+	{	//leave our offscreen colour buffers ready to be sampled (they were previously sampled while still in COLOR_ATTACHMENT_OPTIMAL, which is invalid).
+		attachments[color_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		if ((pass&3) == RP_RESUME)
+			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		else
+			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//cleared or don't-care
 	}
 
 	if (nummrt)

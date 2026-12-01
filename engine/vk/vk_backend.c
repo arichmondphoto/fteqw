@@ -4763,6 +4763,11 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 		nummrt = 0;
 	}
 
+	if (colour)
+		targ->rpassflags &= ~RP_SAMPLED;	//external images (vr) manage their own layouts.
+	else
+		targ->rpassflags |= RP_SAMPLED;
+
 	targ->restartinfo.clearValueCount = 3+nummrt;	//attachment indexes: colour, depth, mscolour (msaa only), then mrt (non-msaa only, so starting at 2)
 	targ->depthcleared = true;	//will be once its activated.
 
@@ -5024,6 +5029,7 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 
 	for (f = 0; f < 6; f++)
 	{
+		targ->face[f].rpassflags |= RP_SAMPLED;	//the cube gets sampled afterwards.
 		if (clear)
 			targ->face[f].restartinfo.renderPass = VK_GetRenderPass(RP_FULLCLEAR|targ->face[f].rpassflags);
 		else
@@ -5207,7 +5213,8 @@ static qboolean VKBE_RT_FormatCanBlit(VkFormat fmt, VkFormatFeatureFlags feature
 static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *targ, VkImage rtimage, vk_image_t *tex, qboolean totexture)
 {
 	VkImageBlit blit;
-	VkImageLayout rtlayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;	//what our (non-multisampled) render passes leave it in.
+	VkImageLayout rtlayout = (targ->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;	//what our (non-multisampled) render passes leave it in.
+	VkFilter filter;
 	VkFormat rtformat = (targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
 	static VkFormat warnedformat;
 
@@ -5235,6 +5242,8 @@ static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *
 		blit.srcOffsets[1].y = targ->height;
 		blit.dstOffsets[1].x = tex->width;
 		blit.dstOffsets[1].y = tex->height;
+		//linear filtering needs a format feature that not all formats have, and is pointless for a 1:1 copy.
+		filter = (targ->width == tex->width && targ->height == tex->height)?VK_FILTER_NEAREST:VK_FILTER_LINEAR;
 
 		set_image_layout(cbuf, rtimage, VK_IMAGE_ASPECT_COLOR_BIT,
 				rtlayout,								VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -5242,7 +5251,7 @@ static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *
 		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_UNDEFINED,				VK_ACCESS_SHADER_READ_BIT,				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,	//we overwrite all of it.
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
-		vkCmdBlitImage(cbuf, rtimage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		vkCmdBlitImage(cbuf, rtimage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, filter);
 		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
 				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_ACCESS_SHADER_READ_BIT,				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -5260,6 +5269,7 @@ static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *
 		blit.srcOffsets[1].y = tex->height;
 		blit.dstOffsets[1].x = targ->width;
 		blit.dstOffsets[1].y = targ->height;
+		filter = (targ->width == tex->width && targ->height == tex->height)?VK_FILTER_NEAREST:VK_FILTER_LINEAR;
 
 		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				texlayout,								VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -5267,7 +5277,7 @@ static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *
 		set_image_layout(cbuf, rtimage, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_UNDEFINED,				0,										VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
-		vkCmdBlitImage(cbuf, tex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rtimage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		vkCmdBlitImage(cbuf, tex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rtimage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, filter);
 		set_image_layout(cbuf, rtimage, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
 				rtlayout,								VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
@@ -5383,7 +5393,7 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 				{
 					set_image_layout(targ->cbuf, targ->mrtcolour[m].image, VK_IMAGE_ASPECT_COLOR_BIT,
 							VK_IMAGE_LAYOUT_UNDEFINED,					0,										VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-							VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+							(targ->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 					targ->mrtneedsclear |= 1u<<m;
 				}
 			}
@@ -5440,6 +5450,8 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 #else
 	shaderstate.rc.activepipeline = VK_NULL_HANDLE;
 	vkCmdEndRenderPass(targ->cbuf);
+	if ((targ->rpassflags&RP_SAMPLED) || (targ->rpassflags&RP_MULTISAMPLE && !targ->externalimage))
+		targ->colour.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//what the renderpass left it in, so descriptors say the right thing.
 	if (!(targ->rpassflags&RP_MULTISAMPLE))
 	{
 		unsigned int m;

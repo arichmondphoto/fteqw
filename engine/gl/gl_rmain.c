@@ -2040,7 +2040,7 @@ void GLR_RenderView (void)
 
 	checkglerror();
 
-	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpwidth)
+	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpheight)
 		return;
 
 	//when loading/bugged, its possible that the world is still loading.
