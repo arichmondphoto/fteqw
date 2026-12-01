@@ -163,6 +163,14 @@ ifneq (,$(findstring -Os,$(FTE_CONFIG_EXTRA)))
     CPUOPTIMIZATIONS+=-Os
     BRANDFLAGS:=$(filter-out -O%,$(BRANDFLAGS))
 endif
+#optional cpu tuning for local builds, eg:
+#  make gl-rel FTE_CPU=x86-64-v3 LTO=1   (avx2-era x86_64, runs on most cpus from ~2015 on)
+#  make gl-rel FTE_CPU=znver4 LTO=1      (ryzen 7000/8000 series, including the 780m apus)
+#  make gl-rel FTE_CPU=native LTO=1      (whatever the build machine is. not portable)
+#this swaps the default size-optimised -Os for -O2, which is usually faster for the renderer and physics.
+ifneq ($(FTE_CPU),)
+    CPUOPTIMIZATIONS:=$(filter-out -O%,$(CPUOPTIMIZATIONS)) -O2 -march=$(FTE_CPU)
+endif
 ifneq (,$(findstring DLINK_ODE,$(FTE_CONFIG_EXTRA)))
 	#ode library will be statically linked.
     LINK_ODE=1
