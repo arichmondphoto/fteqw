@@ -77,7 +77,7 @@ jobs:
             fte_target: SDL2
             make_targets: "gl-rel sv-rel qcc-rel"
             args: "ARCH=arm STRIPFLAGS="
-            packages: "sdl2"
+            packages: "sdl2 dylibbundler"
             os: macos-latest
 
     name: make-${{ matrix.name }}
@@ -131,13 +131,31 @@ jobs:
         run: |
           make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1
 
+      - name: Package macOS app
+        run: |
+          BIN="$(ls engine/release/fteqw-glsdl2* | head -n1)"
+          sh dist/macos/make_app.sh "$BIN" engine/release "$(date -u +%Y.%m.%d)"
+          cd engine/release
+          # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
+          ditto -c -k --sequesterRsrc --keepParent FTEQW.app fteqw-macos-arm64.app.zip
+          rm -rf FTEQW.app
+        if: matrix.os == 'macos-latest'
+
       - name: Attach macOS docs
         run: |
           cat <<EOF > engine/release/fte_macos.txt
+          FTEQW.app (fteqw-macos-arm64.app.zip):
+          Unzip it, put FTEQW.app in your Quake folder next to id1, and open it.
+          The app isn't notarised, so macOS will refuse to open it at first. Either right-click it
+          and choose Open, or run:
+          xattr -dr com.apple.quarantine FTEQW.app
+          It includes SDL2, so homebrew isn't needed.
+
+          Standalone binaries:
           To allow executables to run issue for example:
           chmod +x fteqw-glsdl2
           xattr -d com.apple.quarantine fteqw-glsdl2
-          
+
           If you don't have SDL2 installed, run:
           brew install sdl2
           EOF

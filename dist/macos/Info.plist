@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>FTEQW</string>
+	<key>CFBundleExecutable</key>
+	<string>fteqw</string>
+	<key>CFBundleIconFile</key>
+	<string>FTEQW</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.fteqw.fteqw</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>FTEQW</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.action-games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINOS@</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>FTEQW is free software under the GNU General Public License v2. Quake source (c) 1999 id Software.</string>
+	<!-- SDL_GetBasePath() (the engine's binarydir) normally points inside the bundle.
+	     'parent' makes it the folder containing FTEQW.app, so the app can simply be dropped into a Quake folder next to id1. -->
+	<key>SDL_FILESYSTEM_BASE_DIR_TYPE</key>
+	<string>parent</string>
+</dict>
+</plist>
