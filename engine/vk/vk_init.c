@@ -15,7 +15,7 @@ static cvar_t vk_debug							= CVARFD("vk_debug",					"0", CVAR_VIDEOLATCH, "Reg
 static cvar_t vk_dualqueue						= CVARFD("vk_dualqueue",				"", CVAR_VIDEOLATCH, "Attempt to use a separate queue for presentation. Blank for default.");
 static cvar_t vk_busywait						= CVARD ("vk_busywait",					"", "Force busy waiting until the GPU finishes doing its thing.");
 static cvar_t vk_waitfence						= CVARD ("vk_waitfence",				"", "Waits on fences, instead of semaphores. This is more likely to result in gpu stalls while the cpu waits.");
-static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VIDEOLATCH, "Allocates memory pools for sub allocations. Vulkan has a limit to the number of memory allocations allowed so this should always be enabled, however at this time FTE is unable to reclaim pool memory, and would require periodic vid_restarts to flush them.");
+static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VIDEOLATCH, "Allocates memory pools for sub allocations. Vulkan has a limit to the number of memory allocations allowed so this should always be enabled. Freed memory is returned to the pools and reused. Blank for default (enabled), 0 to disable.");
 static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requirements2", "", CVAR_VIDEOLATCH, "Enable extended memory info querires");
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
@@ -1330,29 +1330,130 @@ void VK_UpdateFiltering(image_t *imagelist, int filtermip[3], int filterpic[3], 
 	}
 }
 
+//VKPOOL_RANGES_BEGIN
+//Sub-allocator for pooled device memory.
+//Each pool keeps an offset-sorted list of free ranges. Allocation is first-fit, freeing merges with neighbours,
+//so memory released by textures/buffers gets reused instead of being leaked until vid_restart.
+//All ranges are padded to bufferImageGranularity so linear buffers and optimal-tiled images never share a page.
+static VkDeviceSize VK_Pool_RoundUp(VkDeviceSize v, VkDeviceSize align)
+{
+	if (align <= 1)
+		return v;
+	return ((v + align - 1) / align) * align;	//alignments are powers of two per spec, but don't depend on it.
+}
+//returns true and sets *outoffset if the pool had room.
+static qboolean VK_Pool_AllocRange(struct vk_mempool_s *p, VkDeviceSize size, VkDeviceSize align, VkDeviceSize *outoffset)
+{
+	struct vk_memblock_s **link, *b, *tail;
+	VkDeviceSize start, end;
+	for (link = &p->freeblocks; (b = *link); link = &b->next)
+	{
+		start = VK_Pool_RoundUp(b->offset, align);
+		end = b->offset + b->size;
+		if (start + size > end || start + size < start)
+			continue;
+
+		//split off whatever is left after the allocation.
+		if (start + size < end)
+		{
+			tail = Z_Malloc(sizeof(*tail));
+			tail->offset = start + size;
+			tail->size = end - (start + size);
+			tail->next = b->next;
+			b->next = tail;
+		}
+		//keep the alignment padding in front as its own free range (rather than losing it).
+		if (start > b->offset)
+			b->size = start - b->offset;
+		else
+		{
+			*link = b->next;
+			Z_Free(b);
+		}
+
+		p->used += size;
+		p->allocations++;
+		*outoffset = start;
+		return true;
+	}
+	return false;
+}
+static void VK_Pool_FreeRange(struct vk_mempool_s *p, VkDeviceSize offset, VkDeviceSize size)
+{
+	struct vk_memblock_s *prev = NULL, *next, *n;
+	for (next = p->freeblocks; next && next->offset < offset; next = next->next)
+		prev = next;
+
+	if (prev && prev->offset + prev->size == offset)
+	{	//extends the previous range
+		prev->size += size;
+		n = prev;
+	}
+	else
+	{
+		n = Z_Malloc(sizeof(*n));
+		n->offset = offset;
+		n->size = size;
+		n->next = next;
+		if (prev)
+			prev->next = n;
+		else
+			p->freeblocks = n;
+	}
+	if (next && n->offset + n->size == next->offset)
+	{	//and touches the following one too
+		n->size += next->size;
+		n->next = next->next;
+		Z_Free(next);
+	}
+
+	p->used -= size;
+	p->allocations--;
+}
+//VKPOOL_RANGES_END
+
+//how big each new pool block should be. small enough not to starve an integrated gpu's small device-local heap.
+static VkDeviceSize VK_Pool_BlockSize(uint32_t pooltype)
+{
+	const VkDeviceSize minblock = 16*1024*1024, maxblock = 128*1024*1024;
+	VkDeviceSize heapsize, blocksize;
+	if (pooltype >= vk.memory_properties.memoryTypeCount)
+		return minblock;
+	heapsize = vk.memory_properties.memoryHeaps[vk.memory_properties.memoryTypes[pooltype].heapIndex].size;
+	blocksize = heapsize / 16;
+	if (blocksize < minblock)
+		blocksize = minblock;
+	if (blocksize > maxblock)
+		blocksize = maxblock;
+	return blocksize;
+}
+
 qboolean VK_AllocatePoolMemory(uint32_t pooltype, VkDeviceSize memsize, VkDeviceSize poolalignment, vk_poolmem_t *mem)
 {
 	struct vk_mempool_s *p;
-	VkDeviceSize pad;
+	VkDeviceSize granularity, offset, blocksize;
 
-	if (!vk_usememorypools.ival)
-		return false;
+	if (!vk_usememorypools.ival && *vk_usememorypools.string)
+		return false;	//explicitly disabled. blank means default (enabled).
 
-//	if (memsize > 1024*1024*4)
-//		return false;
+	granularity = max(1, vk.limits.bufferImageGranularity);
+	poolalignment = VK_Pool_RoundUp(max(1, poolalignment), granularity);
+	memsize = VK_Pool_RoundUp(max(1, memsize), granularity);
+
+	blocksize = VK_Pool_BlockSize(pooltype);
+	if (memsize > blocksize/2)
+		return false;	//big things get their own dedicated allocation, so they don't fragment the pools.
+
 	for (p = vk.mempools; p; p = p->next)
 	{
-		if (p->memtype == pooltype)
-		{
-			if (p->memoryoffset + poolalignment + memsize < p->memorysize)
-				break;
-		}
+		if (p->memtype == pooltype && VK_Pool_AllocRange(p, memsize, poolalignment, &offset))
+			break;
 	}
 	if (!p)
 	{
 		VkMemoryAllocateInfo poolai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
 		p = Z_Malloc(sizeof(*p));
-		p->memorysize = poolai.allocationSize = 512*1024*1024;	//lets just allocate big...
+		p->memorysize = poolai.allocationSize = blocksize;
 		p->memtype = poolai.memoryTypeIndex = pooltype;
 
 		if (VK_SUCCESS != vkAllocateMemory(vk.device, &poolai, vkallocationcb, &p->memory))
@@ -1361,26 +1462,75 @@ qboolean VK_AllocatePoolMemory(uint32_t pooltype, VkDeviceSize memsize, VkDevice
 			return false;
 		}
 		DebugSetName(VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)p->memory, "VK_AllocatePoolMemory");
+		p->freeblocks = Z_Malloc(sizeof(*p->freeblocks));
+		p->freeblocks->offset = 0;
+		p->freeblocks->size = p->memorysize;
 		p->next = vk.mempools;
 		vk.mempools = p;
+
+		if (!VK_Pool_AllocRange(p, memsize, poolalignment, &offset))
+			return false;	//shouldn't happen.
 	}
-	pad = ((p->memoryoffset+poolalignment-1)&~(poolalignment-1)) - p->memoryoffset;
-	p->memoryoffset = (p->memoryoffset+poolalignment-1)&~(poolalignment-1);
-	p->gaps += pad;
-	mem->offset = p->memoryoffset;
-	mem->size = memsize;	//FIXME: we have no way to deal with gaps due to alignment
+	mem->offset = offset;
+	mem->size = memsize;	//rounded size, exactly what gets returned to the pool.
 	mem->memory = p->memory;
 	mem->pool = p;
-
-	p->memoryoffset += memsize;
 	return true;
+}
+
+struct vk_poolrelease
+{
+	struct vk_mempool_s *pool;
+	VkDeviceSize offset;
+	VkDeviceSize size;
+};
+static void VK_FreePool(struct vk_mempool_s *p)
+{
+	struct vk_memblock_s *b;
+	vkFreeMemory(vk.device, p->memory, vkallocationcb);
+	while ((b = p->freeblocks))
+	{
+		p->freeblocks = b->next;
+		Z_Free(b);
+	}
+	Z_Free(p);
+}
+static void VK_ReleasePoolMemory_FrameEnd(void *ctx)
+{
+	struct vk_poolrelease *r = ctx;
+	struct vk_mempool_s **link, *p, *o;
+
+	for (link = &vk.mempools; (p = *link); link = &p->next)
+		if (p == r->pool)
+			break;
+	if (!p)
+		return;	//pools already torn down.
+
+	VK_Pool_FreeRange(p, r->offset, r->size);
+
+	if (!p->allocations)
+	{	//give empty blocks back to the driver, but keep one per memory type around to avoid thrashing.
+		for (o = vk.mempools; o; o = o->next)
+			if (o != p && o->memtype == p->memtype)
+				break;
+		if (o)
+		{
+			*link = p->next;
+			VK_FreePool(p);
+		}
+	}
 }
 void VK_ReleasePoolMemory(vk_poolmem_t *mem)
 {
 	if (mem->pool)
 	{
-		//FIXME: track power-of-two holes?
-		mem->pool->gaps += mem->size;
+		//the gpu may still be reading from this range, so only make it reusable once the current frame has completed.
+		struct vk_poolrelease r;
+		r.pool = mem->pool;
+		r.offset = mem->offset;
+		r.size = mem->size;
+		VK_AtFrameEnd(VK_ReleasePoolMemory_FrameEnd, &r, sizeof(r));
+
 		mem->pool = NULL;
 		mem->memory = VK_NULL_HANDLE;
 	}
@@ -5674,11 +5824,9 @@ void VK_Shutdown(void)
 
 	while(vk.mempools)
 	{
-		void *l;
-		vkFreeMemory(vk.device, vk.mempools->memory, vkallocationcb);
-		l = vk.mempools;
-		vk.mempools = vk.mempools->next;
-		Z_Free(l);
+		struct vk_mempool_s *l = vk.mempools;
+		vk.mempools = l->next;
+		VK_FreePool(l);
 	}
 
 	if (vk.device)

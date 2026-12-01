@@ -361,10 +361,15 @@ extern struct vulkaninfo_s
 		uint32_t memtype;
 		VkDeviceMemory memory;
 
-		//FIXME: replace with an ordered list of free blocks.
-		VkDeviceSize gaps;
-		VkDeviceSize memoryoffset;
 		VkDeviceSize memorysize;
+		VkDeviceSize used;			//bytes currently handed out (including granularity padding)
+		unsigned int allocations;	//number of live sub-allocations
+		struct vk_memblock_s
+		{	//free ranges, sorted by offset, adjacent ranges always merged.
+			struct vk_memblock_s *next;
+			VkDeviceSize offset;
+			VkDeviceSize size;
+		} *freeblocks;
 	} *mempools;
 
 	struct descpool
