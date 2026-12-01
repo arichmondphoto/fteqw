@@ -563,6 +563,7 @@ typedef struct programshared_s
 #ifdef VKQUAKE
 	qVkShaderModule vert;		//for slightly faster regeneration
 	qVkShaderModule frag;
+	unsigned char fragoutputs;	//bitmask of the colour output locations the fragment shader actually writes.
 	qVkPipelineLayout layout;	//all permutations share the same layout. I'm too lazy not to.
 	qVkDescriptorSetLayout desclayout;
 	struct pipeline_s *pipelines;

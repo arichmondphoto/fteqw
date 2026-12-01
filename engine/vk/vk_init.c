@@ -129,6 +129,7 @@ static struct vk_rendertarg_cube vk_rt_cubemap;
 static struct vk_rendertarg vk_rt_script;	//target for VF_RT_DESTCOLOUR (csqc/menuqc render-to-texture). results are blitted into the named texture.
 static qboolean vk_rt_script_active;
 static void VK_RT_Script_End(void);
+static qboolean VK_RT_Script_Start(unsigned int w, unsigned int h, image_t *colourtex, image_t **mrttex, unsigned int nummrt, image_t *depthtex);
 
 qboolean VK_SCR_GrabBackBuffer(void);
 
@@ -1614,6 +1615,16 @@ qboolean VK_AllocateBindImageMemory(vk_image_t *image, qboolean dedicated)
 }
 
 
+static qboolean VK_IsDepthEncoding(uploadfmt_t encoding)
+{
+	return encoding == PTI_DEPTH16 || encoding == PTI_DEPTH24 || encoding == PTI_DEPTH32 || encoding == PTI_DEPTH24_8;
+}
+static VkImageAspectFlags VK_DepthFormatAspects(VkFormat fmt)
+{
+	if (fmt == VK_FORMAT_D24_UNORM_S8_UINT || fmt == VK_FORMAT_D32_SFLOAT_S8_UINT || fmt == VK_FORMAT_D16_UNORM_S8_UINT)
+		return VK_IMAGE_ASPECT_DEPTH_BIT|VK_IMAGE_ASPECT_STENCIL_BIT;
+	return VK_IMAGE_ASPECT_DEPTH_BIT;
+}
 vk_image_t VK_CreateTexture2DArray(uint32_t width, uint32_t height, uint32_t layers, uint32_t mips, uploadfmt_t encoding, unsigned int type, qboolean rendertarget, const char *debugname)
 {
 	vk_image_t ret;
@@ -1821,6 +1832,14 @@ vk_image_t VK_CreateTexture2DArray(uint32_t width, uint32_t height, uint32_t lay
 	if (format == VK_FORMAT_UNDEFINED)	//no default case means warnings for unsupported formats above.
 		Sys_Error("VK_CreateTexture2DArray: Unsupported image encoding: %u(%s)\n", encoding, Image_FormatName(encoding));
 
+	if (rendertarget && VK_IsDepthEncoding(encoding) && vk.depthformat != VK_FORMAT_UNDEFINED)
+	{	//depth render targets (VF_RT_DEPTH) are filled by copying our depth buffer, which needs identical formats.
+		VkFormatProperties fp;
+		vkGetPhysicalDeviceFormatProperties(vk.gpu, vk.depthformat, &fp);
+		if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)
+			format = vk.depthformat;
+	}
+
 	ici.flags = (ret.type==PTI_CUBE)?VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT:0;
 	ici.imageType = VK_IMAGE_TYPE_2D;
 	ici.format = format;
@@ -1929,7 +1948,7 @@ vk_image_t VK_CreateTexture2DArray(uint32_t width, uint32_t height, uint32_t lay
 		break;
 #endif
 	}
-	viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	viewInfo.subresourceRange.aspectMask = VK_IsDepthEncoding(encoding)?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;	//can only sample one aspect of depth+stencil formats.
 	viewInfo.subresourceRange.baseMipLevel = 0;
 	viewInfo.subresourceRange.levelCount = mips;
 	viewInfo.subresourceRange.baseArrayLayer = 0;
@@ -2122,6 +2141,68 @@ static void VK_TextureLoaded(void *ctx)
 	vkDestroyBuffer(vk.device, w->stagingbuffer, vkallocationcb);
 	vkFreeMemory(vk.device, w->stagingmemory, vkallocationcb);
 }
+//depth render targets can't be filled from a staging buffer like colour images (and have no data anyway). create (or reuse) and clear to far.
+static qboolean VK_LoadDepthRenderTarget(texid_t tex, const struct pendingtextureinfo *mips)
+{
+	struct vk_fencework *fence;
+	vk_image_t target;
+	VkClearDepthStencilValue clr;
+	VkImageSubresourceRange range;
+	VkImageAspectFlags aspect;
+	uint32_t width = mips->mip[0].width, height = mips->mip[0].height;
+
+	if (mips->type != PTI_2D || !width || !height)
+		return false;
+
+	if (tex->vkimage && (tex->vkimage->width != width || tex->vkimage->height != height || tex->vkimage->encoding != mips->encoding || tex->vkimage->type != mips->type))
+	{
+		VK_AtFrameEnd(VK_DestroyVkTexture_Delayed, tex->vkimage, sizeof(*tex->vkimage));
+		Z_Free(tex->vkimage);
+		tex->vkimage = NULL;
+	}
+	if (tex->vkimage)
+	{
+		target = *tex->vkimage;	//same size, just clear it again.
+		Z_Free(tex->vkimage);
+		tex->vkimage = NULL;
+	}
+	else
+	{
+		target = VK_CreateTexture2DArray(width, height, 1, 1, mips->encoding, mips->type, true, tex->ident);
+		if (target.mem.memory == VK_NULL_HANDLE)
+		{
+			VK_DestroyVkTexture(&target);
+			return false;
+		}
+	}
+
+	aspect = VK_DepthFormatAspects(target.vkformat);
+	fence = VK_FencedBegin(NULL, 0);
+	set_image_layout(fence->cbuf, target.image, aspect,
+			VK_IMAGE_LAYOUT_UNDEFINED,				VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT);
+	clr.depth = 1;
+	clr.stencil = 0;
+	range.aspectMask = aspect;
+	range.baseMipLevel = 0;
+	range.levelCount = 1;
+	range.baseArrayLayer = 0;
+	range.layerCount = 1;
+	vkCmdClearDepthStencilImage(fence->cbuf, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clr, 1, &range);
+	set_image_layout(fence->cbuf, target.image, aspect,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+	VK_FencedSubmit(fence);
+	target.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+	if (!target.sampler)
+		VK_CreateSampler(tex->flags, &target);
+	tex->vkdescriptor = VK_NULL_HANDLE;
+	tex->vkimage = Z_Malloc(sizeof(*tex->vkimage));
+	*tex->vkimage = target;
+	return true;
+}
+
 qboolean VK_LoadTextureMips (texid_t tex, const struct pendingtextureinfo *mips)
 {
 	VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -2154,6 +2235,9 @@ qboolean VK_LoadTextureMips (texid_t tex, const struct pendingtextureinfo *mips)
 	default:
 		return false;
 	}
+
+	if ((tex->flags & IF_RENDERTARGET) && VK_IsDepthEncoding(mips->encoding))
+		return VK_LoadDepthRenderTarget(tex, mips);
 
 	layers = mips->mip[0].depth;
 
@@ -2608,6 +2692,8 @@ static void VK_Shutdown_PostProc(void)
 			VKBE_RT_Gen(&postproc[i], NULL, 0, 0, true, RT_IMAGEFLAGS);
 		vk_rt_script_active = false;
 		vk_rt_script.copytexture = NULL;
+		vk_rt_script.depthcopytexture = NULL;
+		memset(vk_rt_script.mrtcopytexture, 0, sizeof(vk_rt_script.mrtcopytexture));
 		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);
 		VK_R_BloomShutdown();
 	}
@@ -3089,14 +3175,41 @@ void	VK_R_RenderView				(void)
 	float renderscale = r_renderscale.value;
 	shader_t *custompostproc;
 	//when a script has pointed us at a render target, draw straight into it (like gl does), skipping post-processing.
-	qboolean toscripttarget = vk_rt_script_active && vk.rendertarg == &vk_rt_script;
-	int pixwidth = toscripttarget?vk_rt_script.width:vid.pixelwidth;
-	int pixheight = toscripttarget?vk_rt_script.height:vid.pixelheight;
-	int virtwidth = toscripttarget?vk_rt_script.width:vid.width;
-	int virtheight = toscripttarget?vk_rt_script.height:vid.height;
+	qboolean toscripttarget;
+	qboolean depthonlytarget = false;
+	int pixwidth, pixheight, virtwidth, virtheight;
+	texid_t depthtex = r_nulltex;
+	unsigned int dw = 0, dh = 0;
+
+	if (*r_refdef.rt_depth.texname)
+	{	//VF_RT_DEPTH: the scene's depth gets copied into this texture.
+		depthtex = R2D_RT_GetTexture(r_refdef.rt_depth.texname, &dw, &dh);
+		if (!TEXVALID(depthtex) || !depthtex->vkimage || !dw || !dh)
+			depthtex = r_nulltex;
+	}
+	if (vk_rt_script_active && vk.rendertarg == &vk_rt_script)
+	{
+		if (depthtex && (dw != vk_rt_script.width || dh != vk_rt_script.height))
+		{
+			Con_DPrintf(CON_WARNING"RT: destcolour and depth render targets are of different sizes\n");
+			depthtex = r_nulltex;
+		}
+		vk_rt_script.depthcopytexture = depthtex;
+	}
+	else if (depthtex && !*r_refdef.rt_destcolour[0].texname && vk.frame && vk.rendertarg)
+	{	//depth with no colour. use a temporary target just for this view.
+		depthonlytarget = VK_RT_Script_Start(dw, dh, NULL, NULL, 0, depthtex);
+	}
+	toscripttarget = vk_rt_script_active && vk.rendertarg == &vk_rt_script;
+	pixwidth = toscripttarget?vk_rt_script.width:vid.pixelwidth;
+	pixheight = toscripttarget?vk_rt_script.height:vid.pixelheight;
+	virtwidth = toscripttarget?vk_rt_script.width:vid.width;
+	virtheight = toscripttarget?vk_rt_script.height:vid.height;
 
 	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpwidth)
 	{
+		if (depthonlytarget)
+			VK_RT_Script_End();
 		VK_Set2D ();
 		return;
 	}
@@ -3213,7 +3326,14 @@ void	VK_R_RenderView				(void)
 	}
 
 	if (r_refdef.pxrect.width <= 0 || r_refdef.pxrect.height <= 0)
+	{
+		if (depthonlytarget)
+		{
+			VK_RT_Script_End();
+			VK_Set2D();
+		}
 		return;	//you're not allowed to do that, dude.
+	}
 
 	//msaa: the scene is drawn into a multisampled postproc target (see RDF_RENDERSCALE above) which resolves when its renderpass ends.
 	//VF_RT_DESTCOLOUR: handled via vk_rt_script, which is already the active target here.
@@ -3419,6 +3539,12 @@ void	VK_R_RenderView				(void)
 		R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, vk.scenepp_rescale);
 		R2D_Flush();
 	}
+	if (depthonlytarget)
+	{	//copies the depth out, and goes back to whatever we were drawing to before.
+		VK_RT_Script_End();
+		VK_Set2D();
+	}
+
 	//restore whatever source textures the scripts asked for (postproc above borrowed them).
 	VKBE_RenderToTextureUpdate2d(false);
 }
@@ -4301,6 +4427,7 @@ static qboolean VK_RT_IsFloatFormat(VkFormat fmt)
 //finish drawing into the script's render target (blitting the result into its texture).
 static void VK_RT_Script_End(void)
 {
+	unsigned int m;
 	if (!vk_rt_script_active)
 		return;
 	vk_rt_script_active = false;
@@ -4309,52 +4436,107 @@ static void VK_RT_Script_End(void)
 	else
 		Con_DPrintf(CON_WARNING"VK_RT_Script_End: render target was not the active target\n");
 	vk_rt_script.copytexture = NULL;
+	vk_rt_script.depthcopytexture = NULL;
+	for (m = 0; m < countof(vk_rt_script.mrtcopytexture); m++)
+		vk_rt_script.mrtcopytexture[m] = NULL;
 }
-//start drawing into the texture named by rt_destcolour[0], if any.
+//starts drawing into an internal target of the given size, whose contents get copied into the given textures when it ends.
+static qboolean VK_RT_Script_Start(unsigned int w, unsigned int h, image_t *colourtex, image_t **mrttex, unsigned int nummrt, image_t *depthtex)
+{
+	unsigned int rpassflags = 0, m;
+	VkClearAttachment clr[R_MAX_RENDERTARGETS+1];
+	VkClearRect rect;
+	unsigned int numclears = 0;
+
+	//render in fp16 if any of the textures can hold more than 8 bits, otherwise in the same format as the screen so existing pipelines can be used.
+	if (colourtex && VK_RT_IsFloatFormat(colourtex->vkimage->vkformat))
+		rpassflags |= RP_FP16;
+	for (m = 0; m < nummrt; m++)
+		if (VK_RT_IsFloatFormat(mrttex[m]->vkimage->vkformat))
+			rpassflags |= RP_FP16;
+	rpassflags |= nummrt<<RP_MRT_SHIFT;
+
+	if (rpassflags != vk_rt_script.rpassflags)
+		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);	//format changed, force new buffers.
+	vk_rt_script.rpassflags = rpassflags;
+	VKBE_RT_Gen(&vk_rt_script, NULL, w, h, true, RT_IMAGEFLAGS);
+	if (!vk_rt_script.framebuffer || vk_rt_script.nummrt != nummrt)
+		return false;
+
+	vk_rt_script.copytexture = colourtex;
+	for (m = 0; m < countof(vk_rt_script.mrtcopytexture); m++)
+		vk_rt_script.mrtcopytexture[m] = (m < nummrt)?mrttex[m]:NULL;
+	vk_rt_script.depthcopytexture = depthtex;
+	vk_rt_script.preloadtexture = !!colourtex;	//drawing composites on top of whatever was there before, like gl.
+	VKBE_RT_Begin(&vk_rt_script);
+	vk_rt_script_active = true;
+
+	//preloading colour leaves depth (and any mrt targets that had nothing to load) as junk, so clear them now that the pass has started.
+	if (!vk_rt_script.depthcleared)
+	{
+		clr[numclears].aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		clr[numclears].clearValue.depthStencil.depth = 1;
+		clr[numclears].clearValue.depthStencil.stencil = 0;
+		clr[numclears].colorAttachment = 0;
+		numclears++;
+		vk_rt_script.depthcleared = true;
+	}
+	for (m = 0; m < nummrt; m++)
+	{
+		if (vk_rt_script.mrtneedsclear & (1u<<m))
+		{
+			memset(&clr[numclears], 0, sizeof(clr[numclears]));
+			clr[numclears].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			clr[numclears].colorAttachment = 1+m;
+			numclears++;
+		}
+	}
+	vk_rt_script.mrtneedsclear = 0;
+	if (numclears)
+	{
+		rect.rect.offset.x = 0;
+		rect.rect.offset.y = 0;
+		rect.rect.extent.width = w;
+		rect.rect.extent.height = h;
+		rect.layerCount = 1;
+		rect.baseArrayLayer = 0;
+		vkCmdClearAttachments(vk_rt_script.cbuf, numclears, clr, 1, &rect);
+	}
+	return true;
+}
+//start drawing into the textures named by rt_destcolour[], if any.
 static void VK_RT_Script_Begin(void)
 {
-	unsigned int w, h;
-	unsigned int rpassflags;
-	texid_t tex;
+	unsigned int w, h, mw, mh, m, nummrt = 0;
+	texid_t tex, t;
+	image_t *mrttex[R_MAX_RENDERTARGETS-1];
+	static qboolean warned;
 
 	if (!*r_refdef.rt_destcolour[0].texname || !vk.frame || !vk.rendertarg)
 		return;
 	tex = R2D_RT_GetTexture(r_refdef.rt_destcolour[0].texname, &w, &h);
 	if (!TEXVALID(tex) || !tex->vkimage || !tex->vkimage->image || !w || !h)
 		return;
-	//FIXME: rt_destcolour[1+] (mrt) and rt_depth are not written.
 
-	//render in fp16 if the texture can hold more than 8 bits, otherwise in the same format as the screen so existing pipelines can be used.
-	rpassflags = VK_RT_IsFloatFormat(tex->vkimage->vkformat)?RP_FP16:0;
-	if (rpassflags != vk_rt_script.rpassflags)
-		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);	//format changed, force a new colour buffer.
-	vk_rt_script.rpassflags = rpassflags;
-	VKBE_RT_Gen(&vk_rt_script, NULL, w, h, true, RT_IMAGEFLAGS);
-	if (!vk_rt_script.framebuffer)
-		return;
-
-	vk_rt_script.copytexture = tex;
-	vk_rt_script.preloadtexture = true;	//drawing composites on top of whatever was there before, like gl.
-	VKBE_RT_Begin(&vk_rt_script);
-	vk_rt_script_active = true;
-
-	if (!vk_rt_script.depthcleared)
-	{	//we loaded the colour, but depth is junk.
-		VkClearAttachment clr;
-		VkClearRect rect;
-		clr.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-		clr.clearValue.depthStencil.depth = 1;
-		clr.clearValue.depthStencil.stencil = 0;
-		clr.colorAttachment = 0;
-		rect.rect.offset.x = 0;
-		rect.rect.offset.y = 0;
-		rect.rect.extent.width = vk_rt_script.width;
-		rect.rect.extent.height = vk_rt_script.height;
-		rect.layerCount = 1;
-		rect.baseArrayLayer = 0;
-		vkCmdClearAttachments(vk_rt_script.cbuf, 1, &clr, 1, &rect);
-		vk_rt_script.depthcleared = true;
+	//multiple render targets. like gl, the list ends at the first one that isn't set.
+	for (m = 1; m < R_MAX_RENDERTARGETS && *r_refdef.rt_destcolour[m].texname; m++)
+	{
+		t = R2D_RT_GetTexture(r_refdef.rt_destcolour[m].texname, &mw, &mh);
+		if (!TEXVALID(t) || !t->vkimage || !t->vkimage->image || mw != w || mh != h)
+		{
+			Con_DPrintf(CON_WARNING"RT: destcolour%u (%s) is missing or a different size to destcolour0\n", m, r_refdef.rt_destcolour[m].texname);
+			break;
+		}
+		mrttex[nummrt++] = t;
 	}
+	if (nummrt && !vk.independentblend && !warned)
+	{
+		warned = true;
+		Con_Printf(CON_WARNING"Vulkan: gpu lacks independentBlend, so shaders that don't write every render target will leave junk in the others\n");
+	}
+
+	//depth is filled in by 3d views, see VK_R_RenderView.
+	VK_RT_Script_Start(w, h, tex, mrttex, nummrt, NULL);
 }
 void	VKBE_RenderToTextureUpdate2d(qboolean destchanged)
 {
@@ -4390,10 +4572,12 @@ static void VK_DestroyRenderPasses(void)
 VkRenderPass VK_GetRenderPass(int pass)
 {
 	int numattachments;
+	unsigned int nummrt, m;
 	static	VkAttachmentReference color_reference;
 	static	VkAttachmentReference depth_reference;
 	static	VkAttachmentReference resolve_reference;
-	static	VkAttachmentDescription attachments[3] = {{0}};
+	static	VkAttachmentReference colour_references[R_MAX_RENDERTARGETS];	//colour + mrt extras, contiguous as the subpass wants them.
+	static	VkAttachmentDescription attachments[3+R_MAX_RENDERTARGETS-1] = {{0}};
 	static	VkSubpassDescription subpass = {0};
 	static 	VkRenderPassCreateInfo rp_info = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
 
@@ -4404,6 +4588,13 @@ VkRenderPass VK_GetRenderPass(int pass)
 
 	if (vk.multisamplebits == VK_SAMPLE_COUNT_1_BIT)
 		pass &= ~RP_MULTISAMPLE;	//no difference
+
+	nummrt = RP_MRTCOUNT(pass);
+	if ((pass & RP_MULTISAMPLE) || (pass&3)==RP_DEPTHONLY || nummrt >= R_MAX_RENDERTARGETS)
+	{	//not supported together.
+		pass &= ~RP_MRT_MASK;
+		nummrt = 0;
+	}
 
 	if (vk.renderpass[pass] != VK_NULL_HANDLE)
 		return vk.renderpass[pass];	//already built
@@ -4510,6 +4701,20 @@ VkRenderPass VK_GetRenderPass(int pass)
 		attachments[depth_reference.attachment].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 
 		attachments[depth_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+
+	if (nummrt)
+	{	//extra colour attachments come after depth, and behave exactly like the main colour attachment.
+		colour_references[0] = color_reference;
+		for (m = 0; m < nummrt; m++)
+		{
+			colour_references[1+m].attachment = numattachments;
+			colour_references[1+m].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			attachments[numattachments++] = attachments[color_reference.attachment];
+		}
+		subpass.colorAttachmentCount = 1+nummrt;
+		subpass.pColorAttachments = colour_references;
+		rp_info.attachmentCount = numattachments;
 	}
 
 	VkAssert(vkCreateRenderPass(vk.device, &rp_info, vkallocationcb, &vk.renderpass[pass]));
@@ -5643,6 +5848,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		features.samplerAnisotropy			= avail.samplerAnisotropy;
 		features.geometryShader				= avail.geometryShader;
 		features.tessellationShader			= avail.tessellationShader;
+		features.independentBlend			= avail.independentBlend;	//lets mrt pipelines mask off targets a shader doesn't write.
+		vk.independentblend					= avail.independentBlend;
 
 		//Add in the extensions we support
 		for (e = 0; e < countof(knowndevexts); e++)
