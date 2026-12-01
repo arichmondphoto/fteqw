@@ -214,6 +214,22 @@ jobs:
           git config --global --add safe.directory $(pwd)
           echo "SHORT_SHA=`git rev-parse --short HEAD`" >> $GITHUB_ENV
 
+      # The kde-5.15-23.08 image is no longer rebuilt upstream, so its preinstalled runtimes are stale and
+      # flatpak-builder has to update them. They live in a lower overlayfs layer of the container, and on some
+      # runner hosts renaming those directories fails with EXDEV ("Invalid cross-device link"), after which
+      # flatpak-builder segfaults. Copying them into the writable layer first makes the update a normal rename.
+      # (24.08 isn't an option yet: its ffmpeg 7 breaks the build, see the manifest.)
+      - name: Make preinstalled flatpak runtimes writable
+        run: |
+          for d in /var/lib/flatpak "$HOME/.local/share/flatpak"; do
+            [ -d "$d" ] || continue
+            echo "copying $d ($(du -sh "$d" | cut -f1))"
+            cp -a "$d" "$d.copy"
+            rm -rf "$d"
+            mv "$d.copy" "$d"
+          done
+          flatpak list --runtime --columns=application,branch,installation || true
+
       - name: Build flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
