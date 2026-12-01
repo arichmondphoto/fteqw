@@ -1994,7 +1994,12 @@ void VK_FencedCheck(void)
 			if (w->cbuf)
 				vkFreeCommandBuffers(vk.device, vk.cmdpool, 1, &w->cbuf);
 			if (w->fence)
-				vkDestroyFence(vk.device, w->fence, vkallocationcb);
+			{	//recycle the fence rather than paying for vkCreateFence again on the next upload.
+				if (vk.numsparefences < countof(vk.sparefences) && VK_SUCCESS == vkResetFences(vk.device, 1, &w->fence))
+					vk.sparefences[vk.numsparefences++] = w->fence;
+				else
+					vkDestroyFence(vk.device, w->fence, vkallocationcb);
+			}
 			Z_Free(w);
 			continue;
 		}
@@ -2037,8 +2042,11 @@ void VK_FencedSubmit(void *work)
 	//check if we can release anything yet.
 	VK_FencedCheck();
 
-	//FIXME: this seems to be an excessively expensive function.
-	vkCreateFence(vk.device, &fenceinfo, vkallocationcb, &w->fence);
+	//creating fences is expensive on some drivers, so reuse ones from completed work where we can.
+	if (vk.numsparefences)
+		w->fence = vk.sparefences[--vk.numsparefences];
+	else
+		VkAssert(vkCreateFence(vk.device, &fenceinfo, vkallocationcb, &w->fence));
 
 	VK_Submit_Work(w->cbuf, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, w->fence, NULL, w);
 }
@@ -5821,6 +5829,9 @@ void VK_Shutdown(void)
 		vkDestroyPipelineCache(vk.device, vk.pipelinecache, vkallocationcb);
 		vk.pipelinecache = VK_NULL_HANDLE;
 	}
+
+	while (vk.numsparefences)
+		vkDestroyFence(vk.device, vk.sparefences[--vk.numsparefences], vkallocationcb);
 
 	while(vk.mempools)
 	{

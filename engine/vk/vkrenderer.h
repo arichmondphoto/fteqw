@@ -347,6 +347,8 @@ extern struct vulkaninfo_s
 		void (*Passed) (void*);
 		VkCommandBuffer cbuf;
 	} *fencework, *fencework_last;	//callback for each fence as its passed. mostly for loading code or freeing memory.
+	VkFence sparefences[64];	//signalled+reset fences from completed fencework, recycled instead of create/destroy per upload.
+	unsigned int numsparefences;
 
 	int filtermip[3];
 	int filterpic[3];
