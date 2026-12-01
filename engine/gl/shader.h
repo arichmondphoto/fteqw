@@ -936,6 +936,7 @@ void GLBE_Scissor(srect_t *rect);
 void GLBE_SubmitMeshes (batch_t **worldbatches, int start, int stop);
 //void GLBE_RenderToTexture(texid_t sourcecol, texid_t sourcedepth, texid_t destcol, texid_t destdepth, qboolean usedepth);
 void GLBE_RenderToTextureUpdate2d(qboolean destchanged);
+void GLBE_StreamFrameEnd(void);	//advances the streaming ring buffers. call once per frame before swapping.
 void GLBE_VBO_Begin(vbobctx_t *ctx, size_t maxsize);
 void GLBE_VBO_Data(vbobctx_t *ctx, void *data, size_t size, vboarray_t *varray);
 void GLBE_VBO_Finish(vbobctx_t *ctx, void *edata, size_t esize, vboarray_t *earray, void **vbomem, void **ebomem);

@@ -161,6 +161,18 @@ static struct {
 		int streamvao[64];
 		int streamid;
 
+		//persistently mapped ring buffers for dynamic geometry (gl4.4/ARB_buffer_storage + fences).
+		//avoids a glBufferData orphan (or a driver-side copy of client arrays) for every dynamic mesh.
+		struct glstream_s
+		{
+			GLuint buffer;
+			qbyte *ptr;			//persistent+coherent mapping of the whole buffer
+			size_t segsize;		//the buffer is split into GLSTREAM_SEGMENTS of this size, one per frame in flight
+			unsigned int seg;	//segment currently being written
+			size_t pos;			//write position within the current segment
+			void *fence[3];		//signalled once the gpu is done with each segment
+		} ringvbo, ringebo;
+
 		int pendingtexcoordparts[SHADER_TMU_MAX];
 		int pendingtexcoordvbo[SHADER_TMU_MAX];
 		void *pendingtexcoordpointer[SHADER_TMU_MAX];
@@ -1557,6 +1569,90 @@ void GLBE_DestroyFBOs(void)
 	}
 }
 
+
+#define GLSTREAM_SEGMENTS countof(shaderstate.ringvbo.fence)
+#define GLSTREAM_ALIGN 16
+static qboolean GLStream_Create(struct glstream_s *s, size_t segsize)
+{
+#ifdef FTE_TARGET_WEB
+	return false;
+#else
+	const GLbitfield flags = GL_MAP_WRITE_BIT|GL_MAP_PERSISTENT_BIT|GL_MAP_COHERENT_BIT;
+	memset(s, 0, sizeof(*s));
+	if (!qglBufferStorage || !qglMapBufferRange || !qglFenceSync || !qglGenBuffersARB)
+		return false;
+
+	qglGenBuffersARB(1, &s->buffer);
+	GL_DeselectVAO();
+	GL_SelectVBO(s->buffer);	//buffers are untyped in desktop gl, so the index ring is created as an array buffer too (avoids needing a vao for element bindings).
+	qglBufferStorage(GL_ARRAY_BUFFER_ARB, segsize*GLSTREAM_SEGMENTS, NULL, flags);
+	s->ptr = qglMapBufferRange(GL_ARRAY_BUFFER_ARB, 0, segsize*GLSTREAM_SEGMENTS, flags);
+	GL_SelectVBO(0);
+	if (!s->ptr)
+	{
+		qglDeleteBuffersARB(1, &s->buffer);
+		memset(s, 0, sizeof(*s));
+		return false;
+	}
+	s->segsize = segsize;
+	return true;
+#endif
+}
+//reserves space in the current frame's segment. returns NULL if it doesn't fit (caller should fall back to the old paths).
+static qbyte *GLStream_Alloc(struct glstream_s *s, size_t size, size_t *offset)
+{
+	size_t start;
+	if (!s->ptr)
+		return NULL;
+	start = (s->pos + GLSTREAM_ALIGN-1) & ~(size_t)(GLSTREAM_ALIGN-1);
+	if (start + size > s->segsize)
+		return NULL;
+	s->pos = start + size;
+	*offset = s->seg*s->segsize + start;
+	return s->ptr + *offset;
+}
+static void GLStream_NextSegment(struct glstream_s *s)
+{
+	if (!s->ptr)
+		return;
+	//fence off what we wrote this frame, then move on to the oldest segment, waiting if the gpu is still reading it (normally it finished long ago).
+	if (s->fence[s->seg])
+		qglDeleteSync(s->fence[s->seg]);
+	s->fence[s->seg] = qglFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	s->seg = (s->seg + 1) % GLSTREAM_SEGMENTS;
+	if (s->fence[s->seg])
+	{
+		GLenum r;
+		do
+			r = qglClientWaitSync(s->fence[s->seg], GL_SYNC_FLUSH_COMMANDS_BIT, 100*1000*1000);	//100ms chunks
+		while (r == GL_TIMEOUT_EXPIRED);
+		qglDeleteSync(s->fence[s->seg]);
+		s->fence[s->seg] = NULL;
+	}
+	s->pos = 0;
+}
+static void GLStream_Destroy(struct glstream_s *s)
+{	//only valid while the context that made it is still alive (GLDraw_DeInit -> GLBE_Shutdown).
+	size_t i;
+	if (!s->buffer)
+		return;
+	for (i = 0; i < GLSTREAM_SEGMENTS; i++)
+		if (s->fence[i])
+			qglDeleteSync(s->fence[i]);
+	if (shaderstate.currentvbo == (int)s->buffer)
+		GL_SelectVBO(0);
+	if (shaderstate.currentebo == (int)s->buffer)
+		GL_SelectEBO(0);
+	qglDeleteBuffersARB(1, &s->buffer);	//implicitly unmaps.
+	memset(s, 0, sizeof(*s));
+}
+//called once per frame, before the buffer swap.
+void GLBE_StreamFrameEnd(void)
+{
+	GLStream_NextSegment(&shaderstate.ringvbo);
+	GLStream_NextSegment(&shaderstate.ringebo);
+}
+
 void GLBE_Shutdown(void)
 {
 	size_t u;
@@ -1578,6 +1674,10 @@ void GLBE_Shutdown(void)
 	BE_EnableShaderAttributes(0, 0);
 	GL_SelectVBO(0);
 	GL_SelectEBO(0);
+
+	//release the streaming rings while the context is still around (otherwise a vid_reload that keeps the context would leak them).
+	GLStream_Destroy(&shaderstate.ringvbo);
+	GLStream_Destroy(&shaderstate.ringebo);
 
 	for (u = 0; u < countof(shaderstate.currenttextures); u++)
 		GL_LazyBind(u, r_nulltex);
@@ -1718,6 +1818,14 @@ void GLBE_Init(void)
 		qglGenBuffersARB(sizeof(shaderstate.streamebo)/sizeof(shaderstate.streamebo[0]), shaderstate.streamebo);
 		if (qglGenVertexArrays)
 			qglGenVertexArrays(sizeof(shaderstate.streamvao)/sizeof(shaderstate.streamvao[0]), shaderstate.streamvao);
+	}
+
+	//old contexts' objects died with them (shaderstate was wiped above), so just make new ones.
+	if (Cvar_Get("gl_streambuffer", "1", CVAR_RENDERERLATCH, "GL renderer")->ival &&
+		GLStream_Create(&shaderstate.ringvbo, 4*1024*1024))
+	{
+		if (!GLStream_Create(&shaderstate.ringebo, 1*1024*1024))
+			memset(&shaderstate.ringvbo, 0, sizeof(shaderstate.ringvbo));	//want both or neither (leaks the vbo until the context dies, but this shouldn't happen)
 	}
 }
 
@@ -3173,15 +3281,28 @@ static void BE_SubmitMeshChain(qboolean usetesselation)
 					endv = mesh->vbofirstvert+mesh->numvertexes;
 			}
 
-			ilst = alloca(endi*sizeof(index_t));
-			endi = 0;
-			for (m = 0; m < shaderstate.meshcount; m++)
 			{
-				mesh = shaderstate.meshes[m];
-				for (starti = 0; starti < mesh->numindexes; )
-					ilst[endi++] = mesh->vbofirstvert + mesh->indexes[starti++];
+				size_t ioffset;
+				index_t *ring = shaderstate.currentvao?NULL:(index_t*)GLStream_Alloc(&shaderstate.ringebo, endi*sizeof(index_t), &ioffset);
+				if (ring)
+				{	//build the list straight into the mapped ring, so the driver doesn't have to copy client indices.
+					GL_SelectEBO(shaderstate.ringebo.buffer);
+					ilst = ring;
+				}
+				else
+				{
+					ilst = alloca(endi*sizeof(index_t));
+					ring = NULL;
+				}
+				endi = 0;
+				for (m = 0; m < shaderstate.meshcount; m++)
+				{
+					mesh = shaderstate.meshes[m];
+					for (starti = 0; starti < mesh->numindexes; )
+						ilst[endi++] = mesh->vbofirstvert + mesh->indexes[starti++];
+				}
+				qglDrawRangeElements(batchtype, startv, endv - 1, endi, GL_INDEX_TYPE, ring?(index_t*)ioffset:ilst);
 			}
-			qglDrawRangeElements(batchtype, startv, endv - 1, endi, GL_INDEX_TYPE, ilst);
 			RQuantAdd(RQUANT_DRAWS, 1);
 			DRAWCALL("BE_SubmitMeshChain N");
 			RQuantAdd(RQUANT_PRIMITIVEINDICIES, endi);
@@ -4929,6 +5050,80 @@ static void BE_GenTempMeshVBO(vbo_t **vbo, mesh_t *m)
 {
 	*vbo = &shaderstate.dummyvbo;
 
+	if (shaderstate.ringvbo.ptr && m->numvertexes && m->numindexes)
+	{	//write straight into the persistently-mapped ring. one copy, no driver calls besides the draw.
+		struct
+		{
+			const void *src;
+			size_t bytes;
+			vboarray_t *dst;
+		} arr[9];
+		size_t n = 0, i, total = 0, base, ibase;
+		qbyte *out, *iout;
+		const size_t nv = m->numvertexes;
+#define GLSTREAM_ROUND(x) (((x)+GLSTREAM_ALIGN-1)&~(size_t)(GLSTREAM_ALIGN-1))
+#define GLSTREAM_ADD(s,sz,d) do{ if (s) { arr[n].src = (s); arr[n].bytes = (sz)*nv; arr[n].dst = (d); total += GLSTREAM_ROUND(arr[n].bytes); n++; } else { (d)->gl.vbo = 0; (d)->gl.addr = NULL; } }while(0)
+		GLSTREAM_ADD(m->xyz_array,		sizeof(*m->xyz_array),			&shaderstate.dummyvbo.coord);
+		GLSTREAM_ADD(m->xyz2_array,		sizeof(*m->xyz2_array),			&shaderstate.dummyvbo.coord2);
+		GLSTREAM_ADD(m->st_array,		sizeof(*m->st_array),			&shaderstate.dummyvbo.texcoord);
+		if (m->colors4f_array[0])
+		{
+			GLSTREAM_ADD(m->colors4f_array[0],	sizeof(*m->colors4f_array[0]),	&shaderstate.dummyvbo.colours[0]);
+			shaderstate.dummyvbo.colours_bytes = false;
+		}
+		else
+		{
+			GLSTREAM_ADD(m->colors4b_array,	sizeof(*m->colors4b_array),		&shaderstate.dummyvbo.colours[0]);
+			shaderstate.dummyvbo.colours_bytes = true;
+		}
+		GLSTREAM_ADD(m->normals_array,	sizeof(*m->normals_array),		&shaderstate.dummyvbo.normals);
+		GLSTREAM_ADD(m->snormals_array,	sizeof(*m->snormals_array),		&shaderstate.dummyvbo.svector);
+		GLSTREAM_ADD(m->tnormals_array,	sizeof(*m->tnormals_array),		&shaderstate.dummyvbo.tvector);
+		GLSTREAM_ADD(m->bonenums,		sizeof(*m->bonenums),			&shaderstate.dummyvbo.bonenums);
+		GLSTREAM_ADD(m->boneweights,	sizeof(*m->boneweights),		&shaderstate.dummyvbo.boneweights);
+#undef GLSTREAM_ADD
+
+		out = GLStream_Alloc(&shaderstate.ringvbo, total, &base);
+		iout = out?GLStream_Alloc(&shaderstate.ringebo, sizeof(*m->indexes) * m->numindexes, &ibase):NULL;
+		if (out && iout)
+		{
+			for (i = 0; i < n; i++)
+			{
+				memcpy(out, arr[i].src, arr[i].bytes);
+				arr[i].dst->gl.vbo = shaderstate.ringvbo.buffer;
+				arr[i].dst->gl.addr = (void*)base;
+				out += GLSTREAM_ROUND(arr[i].bytes);
+				base += GLSTREAM_ROUND(arr[i].bytes);
+			}
+			memcpy(iout, m->indexes, sizeof(*m->indexes) * m->numindexes);
+			shaderstate.dummyvbo.indicies.gl.vbo = shaderstate.ringebo.buffer;
+			shaderstate.dummyvbo.indicies.gl.addr = (void*)ibase;
+
+			if (shaderstate.streamvao[0])
+			{	//core profiles need a vao. cycle through them like the orphaning path does, so we don't keep re-specifying the same one.
+				shaderstate.streamid = (shaderstate.streamid + 1) & (countof(shaderstate.streamvao) - 1);
+				shaderstate.dummyvbo.vao = shaderstate.streamvao[shaderstate.streamid];
+				shaderstate.dummyvbo.vaodynamic = ~0;
+				shaderstate.dummyvbo.vaoenabled = 0;
+				qglBindVertexArray(shaderstate.dummyvbo.vao);
+				shaderstate.currentvao = shaderstate.dummyvbo.vao;
+				//element bindings are per-vao, so don't trust the cached ebo.
+				shaderstate.currentebo = shaderstate.ringebo.buffer;
+				qglBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, shaderstate.currentebo);
+			}
+			else
+			{
+				shaderstate.dummyvbo.vao = 0;
+				GL_DeselectVAO();
+			}
+			shaderstate.dummyvbo.bones = m->bones;
+			shaderstate.dummyvbo.numbones = m->numbones;
+			return;
+		}
+#undef GLSTREAM_ROUND
+		//ring is full this frame, fall back to the old ways.
+	}
+
 	//this code is shit shit shit.
 	if (shaderstate.streamvbo[0])
 	{
@@ -5088,6 +5283,12 @@ static void BE_GenTempMeshVBO(vbo_t **vbo, mesh_t *m)
 	else
 	{
 		//client memory. may be slower. will probably be faster.
+		//clear any buffer names left from the ring path, or the addresses would be treated as offsets.
+		shaderstate.dummyvbo.vao = 0;
+		shaderstate.dummyvbo.coord.gl.vbo = shaderstate.dummyvbo.coord2.gl.vbo = shaderstate.dummyvbo.texcoord.gl.vbo = 0;
+		shaderstate.dummyvbo.indicies.gl.vbo = shaderstate.dummyvbo.normals.gl.vbo = shaderstate.dummyvbo.svector.gl.vbo = 0;
+		shaderstate.dummyvbo.tvector.gl.vbo = shaderstate.dummyvbo.colours[0].gl.vbo = 0;
+		shaderstate.dummyvbo.bonenums.gl.vbo = shaderstate.dummyvbo.boneweights.gl.vbo = 0;
 		shaderstate.dummyvbo.coord.gl.addr = m->xyz_array;
 		shaderstate.dummyvbo.coord2.gl.addr = m->xyz2_array;
 		shaderstate.dummyvbo.texcoord.gl.addr = m->st_array;

@@ -123,6 +123,7 @@ qboolean GLSCR_UpdateScreen (void)
 				SCR_DrawConsole(false);
 			if (R2D_Flush)
 				R2D_Flush();
+			GLBE_StreamFrameEnd();
 			VID_SwapBuffers();
 			return true;
 		}
@@ -231,6 +232,7 @@ qboolean GLSCR_UpdateScreen (void)
 	if (R2D_Flush)
 		R2D_Flush();
 
+	GLBE_StreamFrameEnd();
 	{
 		RSpeedMark();
 		VID_SwapBuffers();
