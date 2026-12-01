@@ -126,6 +126,9 @@ struct vulkaninfo_s vk;
 static struct vk_rendertarg postproc[4];
 static unsigned int postproc_buf;
 static struct vk_rendertarg_cube vk_rt_cubemap;
+static struct vk_rendertarg vk_rt_script;	//target for VF_RT_DESTCOLOUR (csqc/menuqc render-to-texture). results are blitted into the named texture.
+static qboolean vk_rt_script_active;
+static void VK_RT_Script_End(void);
 
 qboolean VK_SCR_GrabBackBuffer(void);
 
@@ -1828,7 +1831,8 @@ vk_image_t VK_CreateTexture2DArray(uint32_t width, uint32_t height, uint32_t lay
 	ici.arrayLayers = layers;
 	ici.samples = VK_SAMPLE_COUNT_1_BIT;
 	ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-	ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT|(rendertarget?0:VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+	//render targets get written via blits from an internal colour buffer (and read back when drawing on top of them), so they need both transfer bits.
+	ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|(rendertarget?VK_IMAGE_USAGE_TRANSFER_SRC_BIT:0);
 	ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	ici.queueFamilyIndexCount = 0;
 	ici.pQueueFamilyIndices = NULL;
@@ -1836,6 +1840,7 @@ vk_image_t VK_CreateTexture2DArray(uint32_t width, uint32_t height, uint32_t lay
 
 	VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &ret.image));
 	DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)ret.image, debugname);
+	ret.vkformat = format;
 
 	ret.view = VK_NULL_HANDLE;
 	ret.sampler = VK_NULL_HANDLE;
@@ -2512,16 +2517,25 @@ void VK_SetupViewPortProjection(qboolean flipy, const float eyematrix[12], const
 
 void VK_Set2D(void)
 {
-	vid.fbvwidth = vid.width;
-	vid.fbvheight = vid.height;
-	vid.fbpwidth = vid.pixelwidth;
-	vid.fbpheight = vid.pixelheight;
+	if (vk_rt_script_active && vk.rendertarg == &vk_rt_script)
+	{	//drawing into a script's render target. 2d coords are the texture's pixels, like gl.
+		vid.fbvwidth = vid.fbpwidth = vk_rt_script.width;
+		vid.fbvheight = vid.fbpheight = vk_rt_script.height;
+		r_refdef.pxrect.maxheight = vk_rt_script.height;
+	}
+	else
+	{
+		vid.fbvwidth = vid.width;
+		vid.fbvheight = vid.height;
+		vid.fbpwidth = vid.pixelwidth;
+		vid.fbpheight = vid.pixelheight;
+		r_refdef.pxrect.maxheight = vid.pixelheight;
+	}
 
 	r_refdef.pxrect.x = 0;
 	r_refdef.pxrect.y = 0;
 	r_refdef.pxrect.width = vid.fbpwidth;
 	r_refdef.pxrect.height = vid.fbpheight;
-	r_refdef.pxrect.maxheight = vid.pixelheight;
 
 /*
 	{
@@ -2592,6 +2606,9 @@ static void VK_Shutdown_PostProc(void)
 	{
 		for (i = 0; i < countof(postproc); i++)
 			VKBE_RT_Gen(&postproc[i], NULL, 0, 0, true, RT_IMAGEFLAGS);
+		vk_rt_script_active = false;
+		vk_rt_script.copytexture = NULL;
+		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);
 		VK_R_BloomShutdown();
 	}
 
@@ -3071,6 +3088,12 @@ void	VK_R_RenderView				(void)
 	extern	cvar_t r_renderscale, r_postprocshader;
 	float renderscale = r_renderscale.value;
 	shader_t *custompostproc;
+	//when a script has pointed us at a render target, draw straight into it (like gl does), skipping post-processing.
+	qboolean toscripttarget = vk_rt_script_active && vk.rendertarg == &vk_rt_script;
+	int pixwidth = toscripttarget?vk_rt_script.width:vid.pixelwidth;
+	int pixheight = toscripttarget?vk_rt_script.height:vid.pixelheight;
+	int virtwidth = toscripttarget?vk_rt_script.width:vid.width;
+	int virtheight = toscripttarget?vk_rt_script.height:vid.height;
 
 	if (r_norefresh.value || !vid.fbpwidth || !vid.fbpwidth)
 	{
@@ -3082,7 +3105,7 @@ void	VK_R_RenderView				(void)
 
 	Surf_SetupFrame();
 
-	if (vid.vr && vid.vr->Render(VK_R_RenderEye))
+	if (!toscripttarget && vid.vr && vid.vr->Render(VK_R_RenderEye))
 	{
 		VK_Set2D ();
 		return;
@@ -3116,7 +3139,7 @@ void	VK_R_RenderView				(void)
 	}
 
 	custompostproc = NULL;
-	if (r_refdef.flags & RDF_NOWORLDMODEL)
+	if ((r_refdef.flags & RDF_NOWORLDMODEL) || toscripttarget)
 		renderscale = 1;	//with no worldmodel, this is probably meant to be transparent so make sure that there's no post-proc stuff messing up transparencies.
 	else
 	{
@@ -3137,36 +3160,49 @@ void	VK_R_RenderView				(void)
 			r_refdef.flags |= RDF_SCENEGAMMA;
 	}
 
-//	if (vk.multisamplebits != VK_SAMPLE_COUNT_1_BIT)	//these are unsupported right now.
-//		r_refdef.flags &= ~(RDF_CUSTOMPOSTPROC|RDF_ANTIALIAS|RDF_BLOOM);
+	if (toscripttarget)	//not supported when drawing into a script's texture (gl doesn't either).
+		r_refdef.flags &= ~(RDF_ALLPOSTPROC|RDF_RENDERSCALE);
 
 	//
 	// figure out the viewport
 	//
 	{
-		int x = r_refdef.vrect.x * vid.pixelwidth/(int)vid.width;
-		int x2 = (r_refdef.vrect.x + r_refdef.vrect.width) * vid.pixelwidth/(int)vid.width;
-		int y = (r_refdef.vrect.y) * vid.pixelheight/(int)vid.height;
-		int y2 = ((int)(r_refdef.vrect.y + r_refdef.vrect.height)) * vid.pixelheight/(int)vid.height;
+		int x = r_refdef.vrect.x * pixwidth/virtwidth;
+		int x2 = (r_refdef.vrect.x + r_refdef.vrect.width) * pixwidth/virtwidth;
+		int y = (r_refdef.vrect.y) * pixheight/virtheight;
+		int y2 = ((int)(r_refdef.vrect.y + r_refdef.vrect.height)) * pixheight/virtheight;
 
-		// fudge around because of frac screen scale
-		if (x > 0)
-			x--;
-		if (x2 < vid.pixelwidth)
-			x2++;
-		if (y < 0)
-			y--;
-		if (y2 < vid.pixelheight)
-			y2++;
+		if (!toscripttarget)
+		{	// fudge around because of frac screen scale
+			if (x > 0)
+				x--;
+			if (x2 < pixwidth)
+				x2++;
+			if (y < 0)
+				y--;
+			if (y2 < pixheight)
+				y2++;
+		}
+		else
+		{	//keep the scissor inside the texture.
+			if (x < 0)
+				x = 0;
+			if (y < 0)
+				y = 0;
+			if (x2 > pixwidth)
+				x2 = pixwidth;
+			if (y2 > pixheight)
+				y2 = pixheight;
+		}
 
 		r_refdef.pxrect.x = x;
 		r_refdef.pxrect.y = y;
 		r_refdef.pxrect.width = x2 - x;
 		r_refdef.pxrect.height = y2 - y;
-		r_refdef.pxrect.maxheight = vid.pixelheight;
+		r_refdef.pxrect.maxheight = pixheight;
 	}
 
-	if (renderscale != 1.0 || vk.multisamplebits != VK_SAMPLE_COUNT_1_BIT)
+	if (!toscripttarget && (renderscale != 1.0 || vk.multisamplebits != VK_SAMPLE_COUNT_1_BIT))
 	{
 		r_refdef.flags |= RDF_RENDERSCALE;
 		if (renderscale < 0)
@@ -3179,8 +3215,8 @@ void	VK_R_RenderView				(void)
 	if (r_refdef.pxrect.width <= 0 || r_refdef.pxrect.height <= 0)
 		return;	//you're not allowed to do that, dude.
 
-	//FIXME: VF_RT_*
-	//FIXME: if we're meant to be using msaa, render the scene to an msaa target and then resolve.
+	//msaa: the scene is drawn into a multisampled postproc target (see RDF_RENDERSCALE above) which resolves when its renderpass ends.
+	//VF_RT_DESTCOLOUR: handled via vk_rt_script, which is already the active target here.
 
 	postproc_buf = 0;
 	if (r_refdef.flags & (RDF_ALLPOSTPROC|RDF_RENDERSCALE|RDF_SCENEGAMMA))
@@ -3383,7 +3419,8 @@ void	VK_R_RenderView				(void)
 		R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, vk.scenepp_rescale);
 		R2D_Flush();
 	}
-	vk.sourcecolour = r_nulltex;
+	//restore whatever source textures the scripts asked for (postproc above borrowed them).
+	VKBE_RenderToTextureUpdate2d(false);
 }
 
 
@@ -4151,6 +4188,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 
 	if (R2D_Flush)
 		R2D_Flush();
+	VK_RT_Script_End();	//in case something forgot to stop drawing to a render target.
 
 	vkCmdEndRenderPass(vk.rendertarg->cbuf);
 
@@ -4245,8 +4283,96 @@ qboolean	VK_SCR_UpdateScreen			(void)
 	return true;
 }
 
+static qboolean VK_RT_IsFloatFormat(VkFormat fmt)
+{
+	switch(fmt)
+	{
+	case VK_FORMAT_R16G16B16A16_SFLOAT:
+	case VK_FORMAT_R32G32B32A32_SFLOAT:
+	case VK_FORMAT_R16_SFLOAT:
+	case VK_FORMAT_R32_SFLOAT:
+	case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
+	case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32:
+		return true;
+	default:
+		return false;
+	}
+}
+//finish drawing into the script's render target (blitting the result into its texture).
+static void VK_RT_Script_End(void)
+{
+	if (!vk_rt_script_active)
+		return;
+	vk_rt_script_active = false;
+	if (vk.rendertarg == &vk_rt_script)
+		VKBE_RT_End(&vk_rt_script);
+	else
+		Con_DPrintf(CON_WARNING"VK_RT_Script_End: render target was not the active target\n");
+	vk_rt_script.copytexture = NULL;
+}
+//start drawing into the texture named by rt_destcolour[0], if any.
+static void VK_RT_Script_Begin(void)
+{
+	unsigned int w, h;
+	unsigned int rpassflags;
+	texid_t tex;
+
+	if (!*r_refdef.rt_destcolour[0].texname || !vk.frame || !vk.rendertarg)
+		return;
+	tex = R2D_RT_GetTexture(r_refdef.rt_destcolour[0].texname, &w, &h);
+	if (!TEXVALID(tex) || !tex->vkimage || !tex->vkimage->image || !w || !h)
+		return;
+	//FIXME: rt_destcolour[1+] (mrt) and rt_depth are not written.
+
+	//render in fp16 if the texture can hold more than 8 bits, otherwise in the same format as the screen so existing pipelines can be used.
+	rpassflags = VK_RT_IsFloatFormat(tex->vkimage->vkformat)?RP_FP16:0;
+	if (rpassflags != vk_rt_script.rpassflags)
+		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);	//format changed, force a new colour buffer.
+	vk_rt_script.rpassflags = rpassflags;
+	VKBE_RT_Gen(&vk_rt_script, NULL, w, h, true, RT_IMAGEFLAGS);
+	if (!vk_rt_script.framebuffer)
+		return;
+
+	vk_rt_script.copytexture = tex;
+	vk_rt_script.preloadtexture = true;	//drawing composites on top of whatever was there before, like gl.
+	VKBE_RT_Begin(&vk_rt_script);
+	vk_rt_script_active = true;
+
+	if (!vk_rt_script.depthcleared)
+	{	//we loaded the colour, but depth is junk.
+		VkClearAttachment clr;
+		VkClearRect rect;
+		clr.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		clr.clearValue.depthStencil.depth = 1;
+		clr.clearValue.depthStencil.stencil = 0;
+		clr.colorAttachment = 0;
+		rect.rect.offset.x = 0;
+		rect.rect.offset.y = 0;
+		rect.rect.extent.width = vk_rt_script.width;
+		rect.rect.extent.height = vk_rt_script.height;
+		rect.layerCount = 1;
+		rect.baseArrayLayer = 0;
+		vkCmdClearAttachments(vk_rt_script.cbuf, 1, &clr, 1, &rect);
+		vk_rt_script.depthcleared = true;
+	}
+}
 void	VKBE_RenderToTextureUpdate2d(qboolean destchanged)
 {
+	unsigned int width, height;
+	if (destchanged)
+	{
+		if (R2D_Flush)
+			R2D_Flush();
+		VK_RT_Script_End();
+		VK_RT_Script_Begin();
+		if (vk.rendertarg)
+			VK_Set2D();
+	}
+	else
+	{
+		vk.sourcecolour = *r_refdef.rt_sourcecolour.texname?R2D_RT_GetTexture(r_refdef.rt_sourcecolour.texname, &width, &height):r_nulltex;
+		vk.sourcedepth = *r_refdef.rt_depth.texname?R2D_RT_GetTexture(r_refdef.rt_depth.texname, &width, &height):r_nulltex;
+	}
 }
 
 static void VK_DestroyRenderPasses(void)

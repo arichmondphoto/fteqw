@@ -5094,6 +5094,91 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 	clearvalues[1].depthStencil.depth = 1;
 }
 
+//blits between a render target's colour buffer and a regular texture (for script-driven render targets).
+//returns false if the formats don't allow it, in which case nothing is recorded.
+static qboolean VKBE_RT_FormatCanBlit(VkFormat fmt, VkFormatFeatureFlags feature)
+{
+	VkFormatProperties props;
+	if (fmt == VK_FORMAT_UNDEFINED)
+		return false;
+	vkGetPhysicalDeviceFormatProperties(vk.gpu, fmt, &props);
+	return (props.optimalTilingFeatures & feature) == feature;
+}
+static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *targ, vk_image_t *tex, qboolean totexture)
+{
+	VkImageBlit blit;
+	VkImageLayout rtlayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;	//what our (non-multisampled) render passes leave it in.
+	VkFormat rtformat = (targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
+	static VkFormat warnedformat;
+
+	if (!tex || !tex->image || !tex->width || !tex->height)
+		return false;
+	if (!VKBE_RT_FormatCanBlit(tex->vkformat, totexture?VK_FORMAT_FEATURE_BLIT_DST_BIT:VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+		!VKBE_RT_FormatCanBlit(rtformat, totexture?VK_FORMAT_FEATURE_BLIT_SRC_BIT:VK_FORMAT_FEATURE_BLIT_DST_BIT))
+	{
+		if (warnedformat != tex->vkformat)
+		{
+			warnedformat = tex->vkformat;
+			Con_Printf(CON_WARNING"Vulkan: render target format %i can't be blitted on this gpu\n", tex->vkformat);
+		}
+		return false;
+	}
+
+	memset(&blit, 0, sizeof(blit));
+	blit.srcSubresource.aspectMask = blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	blit.srcSubresource.layerCount = blit.dstSubresource.layerCount = 1;
+	blit.srcOffsets[1].z = blit.dstOffsets[1].z = 1;
+
+	if (totexture)
+	{
+		blit.srcOffsets[1].x = targ->width;
+		blit.srcOffsets[1].y = targ->height;
+		blit.dstOffsets[1].x = tex->width;
+		blit.dstOffsets[1].y = tex->height;
+
+		set_image_layout(cbuf, targ->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+				rtlayout,								VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,	VK_ACCESS_TRANSFER_READ_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
+		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_UNDEFINED,				VK_ACCESS_SHADER_READ_BIT,				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,	//we overwrite all of it.
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
+		vkCmdBlitImage(cbuf, targ->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
+				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_ACCESS_SHADER_READ_BIT,				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		set_image_layout(cbuf, targ->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,	VK_ACCESS_TRANSFER_READ_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
+				rtlayout,								VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		tex->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+	else
+	{
+		VkImageLayout texlayout = tex->layout;
+		if (texlayout == VK_IMAGE_LAYOUT_UNDEFINED)
+			return false;	//nothing worth loading.
+		blit.srcOffsets[1].x = tex->width;
+		blit.srcOffsets[1].y = tex->height;
+		blit.dstOffsets[1].x = targ->width;
+		blit.dstOffsets[1].y = targ->height;
+
+		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
+				texlayout,								VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,	VK_ACCESS_TRANSFER_READ_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
+		set_image_layout(cbuf, targ->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_UNDEFINED,				0,										VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT);
+		vkCmdBlitImage(cbuf, tex->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, targ->colour.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		set_image_layout(cbuf, targ->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,	VK_ACCESS_TRANSFER_WRITE_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
+				rtlayout,								VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		set_image_layout(cbuf, tex->image, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,	VK_ACCESS_TRANSFER_READ_BIT,			VK_PIPELINE_STAGE_TRANSFER_BIT,
+				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_ACCESS_SHADER_READ_BIT,				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+		tex->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+	return true;
+}
+
 void VKBE_RT_Begin(struct vk_rendertarg *targ)
 {
 	if (vk.rendertarg == targ)
@@ -5130,6 +5215,23 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 		vkBeginCommandBuffer(targ->cbuf, &begininf);
 	}
 #endif
+
+	if (targ->copytexture && targ->preloadtexture && !(targ->rpassflags&RP_MULTISAMPLE))
+	{	//drawing on top of an existing texture. copy its contents in, then resume instead of clearing.
+		if (VKBE_RT_CopyTexture(targ->cbuf, targ, targ->copytexture->vkimage, false))
+		{
+			VkImageAspectFlags depthaspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+			if (vk.depthformat == VK_FORMAT_D24_UNORM_S8_UINT || vk.depthformat == VK_FORMAT_D32_SFLOAT_S8_UINT || vk.depthformat == VK_FORMAT_D16_UNORM_S8_UINT)
+				depthaspect |= VK_IMAGE_ASPECT_STENCIL_BIT;	//layout transitions must cover both aspects of combined formats.
+			set_image_layout(targ->cbuf, targ->depth.image, depthaspect,
+					VK_IMAGE_LAYOUT_UNDEFINED,							0,												VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+					VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+			targ->restartinfo.renderPass = VK_GetRenderPass(RP_RESUME|targ->rpassflags);
+			targ->restartinfo.clearValueCount = 0;
+			targ->depthcleared = false;	//depth is garbage, needs clearing inside the pass.
+		}
+		targ->preloadtexture = false;
+	}
 
 	targ->prevtarg = vk.rendertarg;
 	vk.rendertarg = targ;
@@ -5177,6 +5279,8 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 #else
 	shaderstate.rc.activepipeline = VK_NULL_HANDLE;
 	vkCmdEndRenderPass(targ->cbuf);
+	if (targ->copytexture && !(targ->rpassflags&RP_MULTISAMPLE))
+		VKBE_RT_CopyTexture(targ->cbuf, targ, targ->copytexture->vkimage, true);
 	vkEndCommandBuffer(targ->cbuf);
 
 	VK_Submit_Work(targ->cbuf, VK_NULL_HANDLE, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, NULL);

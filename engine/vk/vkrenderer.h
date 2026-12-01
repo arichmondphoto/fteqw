@@ -275,6 +275,9 @@ struct vk_rendertarg
 	qboolean firstuse;
 	qboolean externalimage;
 
+	image_t *copytexture;		//if set, the colour buffer is blitted into this texture at VKBE_RT_End (used for script-driven render targets).
+	qboolean preloadtexture;	//if set, copytexture's current contents are blitted into the colour buffer at VKBE_RT_Begin.
+
 	struct vk_rendertarg *prevtarg;
 };
 struct vk_rendertarg_cube
