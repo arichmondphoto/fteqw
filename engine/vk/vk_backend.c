@@ -4958,7 +4958,11 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 		lmsampinfo.compareEnable = VK_FALSE;
 		VK_CreateSamplerInfo(&lmsampinfo, &targ->colour);
 
-		lmsampinfo.compareEnable = VK_TRUE;
+		//depth here is read with plain sampler2D (eg: $refractiondepth in altwater), never shadow samplers, so no comparison mode.
+		//nearest, because linear filtering of depth formats is optional.
+		lmsampinfo.compareEnable = VK_FALSE;
+		lmsampinfo.minFilter = lmsampinfo.magFilter = VK_FILTER_NEAREST;
+		lmsampinfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
 		VK_CreateSamplerInfo(&lmsampinfo, &targ->depth);
 	}
 
@@ -5114,7 +5118,9 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 		lmsampinfo.compareEnable = VK_FALSE;
 		VkAssert(vkCreateSampler(vk.device, &lmsampinfo, NULL, &targ->colour.sampler));
 
-		lmsampinfo.compareEnable = VK_TRUE;
+		lmsampinfo.compareEnable = VK_FALSE;	//as for VKBE_RT_Gen.
+		lmsampinfo.minFilter = lmsampinfo.magFilter = VK_FILTER_NEAREST;
+		lmsampinfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
 		VkAssert(vkCreateSampler(vk.device, &lmsampinfo, NULL, &targ->depth.sampler));
 	}
 
@@ -5173,7 +5179,7 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 		}
 
 		targ->colour.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		targ->depth.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+		targ->depth.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//what RP_SAMPLED passes leave it in.
 
 		{
 			VkFramebufferCreateInfo fbinfo = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
@@ -5203,10 +5209,28 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 //blits between a render target's colour buffer and a regular texture (for script-driven render targets).
 //returns false if the formats don't allow it, in which case nothing is recorded.
 static qboolean VKBE_RT_FormatCanBlit(VkFormat fmt, VkFormatFeatureFlags feature)
-{
+{	//called for every render-target copy, so remember the answers (core formats are all < 256).
+	static VkPhysicalDevice cachedgpu;
+	static VkFormatFeatureFlags cached[256];
+	static qbyte known[256];
 	VkFormatProperties props;
 	if (fmt == VK_FORMAT_UNDEFINED)
 		return false;
+	if (cachedgpu != vk.gpu)
+	{
+		cachedgpu = vk.gpu;
+		memset(known, 0, sizeof(known));
+	}
+	if ((unsigned)fmt < countof(cached))
+	{
+		if (!known[fmt])
+		{
+			vkGetPhysicalDeviceFormatProperties(vk.gpu, fmt, &props);
+			cached[fmt] = props.optimalTilingFeatures;
+			known[fmt] = true;
+		}
+		return (cached[fmt] & feature) == feature;
+	}
 	vkGetPhysicalDeviceFormatProperties(vk.gpu, fmt, &props);
 	return (props.optimalTilingFeatures & feature) == feature;
 }
@@ -5298,6 +5322,7 @@ static qboolean VKBE_RT_CopyDepth(VkCommandBuffer cbuf, struct vk_rendertarg *ta
 {
 	VkImageCopy region;
 	VkImageAspectFlags barrieraspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+	VkImageLayout rtlayout = (targ->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;	//what the renderpass left it in
 	static VkFormat warnedformat;
 	if (!tex || !tex->image || tex->width != targ->width || tex->height != targ->height || (targ->rpassflags&RP_MULTISAMPLE))
 		return false;
@@ -5321,7 +5346,7 @@ static qboolean VKBE_RT_CopyDepth(VkCommandBuffer cbuf, struct vk_rendertarg *ta
 	region.extent.depth = 1;
 
 	set_image_layout(cbuf, targ->depth.image, barrieraspect,
-			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			rtlayout,											VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,				VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT);
 	set_image_layout(cbuf, tex->image, barrieraspect,
 			VK_IMAGE_LAYOUT_UNDEFINED,							VK_ACCESS_SHADER_READ_BIT,						VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -5332,7 +5357,7 @@ static qboolean VKBE_RT_CopyDepth(VkCommandBuffer cbuf, struct vk_rendertarg *ta
 			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,			VK_ACCESS_SHADER_READ_BIT,						VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 	set_image_layout(cbuf, targ->depth.image, barrieraspect,
 			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,				VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+			rtlayout,											VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 	tex->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	return true;
 }
@@ -5383,9 +5408,9 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 			VkImageAspectFlags depthaspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 			if (VKBE_RT_DepthFormatHasStencil(vk.depthformat))
 				depthaspect |= VK_IMAGE_ASPECT_STENCIL_BIT;	//layout transitions must cover both aspects of combined formats.
-			set_image_layout(targ->cbuf, targ->depth.image, depthaspect,
+			set_image_layout(targ->cbuf, targ->depth.image, depthaspect,	//into whatever the RESUME pass expects.
 					VK_IMAGE_LAYOUT_UNDEFINED,							0,												VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-					VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+					(targ->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
 			for (m = 0; m < targ->nummrt; m++)
 			{	//the pass will load these too, so they need to be in the right layout even if there's nothing to load.
 				image_t *mt = targ->mrtcopytexture[m];
@@ -5452,6 +5477,8 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 	vkCmdEndRenderPass(targ->cbuf);
 	if ((targ->rpassflags&RP_SAMPLED) || (targ->rpassflags&RP_MULTISAMPLE && !targ->externalimage))
 		targ->colour.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//what the renderpass left it in, so descriptors say the right thing.
+	if ((targ->rpassflags&RP_SAMPLED) && !(targ->rpassflags&RP_MULTISAMPLE))
+		targ->depth.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	if (!(targ->rpassflags&RP_MULTISAMPLE))
 	{
 		unsigned int m;

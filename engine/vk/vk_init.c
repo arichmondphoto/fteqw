@@ -2141,9 +2141,11 @@ static void VK_TextureLoaded(void *ctx)
 	vkDestroyBuffer(vk.device, w->stagingbuffer, vkallocationcb);
 	vkFreeMemory(vk.device, w->stagingmemory, vkallocationcb);
 }
-//depth render targets can't be filled from a staging buffer like colour images (and have no data anyway). create (or reuse) and clear to far.
-static qboolean VK_LoadDepthRenderTarget(texid_t tex, const struct pendingtextureinfo *mips)
+//depth textures can't go through the colour staging path (wrong aspects everywhere), and in practice they're only ever render targets with no data.
+//create (or reuse) and clear to far.
+static qboolean VK_LoadDepthTexture(texid_t tex, const struct pendingtextureinfo *mips)
 {
+	static qboolean warned;
 	struct vk_fencework *fence;
 	vk_image_t target;
 	VkClearDepthStencilValue clr;
@@ -2153,6 +2155,11 @@ static qboolean VK_LoadDepthRenderTarget(texid_t tex, const struct pendingtextur
 
 	if (mips->type != PTI_2D || !width || !height)
 		return false;
+	if (mips->mip[0].data && !warned)
+	{
+		warned = true;
+		Con_DPrintf(CON_WARNING"%s: uploading depth data isn't supported on vulkan, it'll be cleared instead\n", tex->ident);
+	}
 
 	if (tex->vkimage && (tex->vkimage->width != width || tex->vkimage->height != height || tex->vkimage->encoding != mips->encoding || tex->vkimage->type != mips->type))
 	{
@@ -2168,7 +2175,7 @@ static qboolean VK_LoadDepthRenderTarget(texid_t tex, const struct pendingtextur
 	}
 	else
 	{
-		target = VK_CreateTexture2DArray(width, height, 1, 1, mips->encoding, mips->type, true, tex->ident);
+		target = VK_CreateTexture2DArray(width, height, 1, 1, mips->encoding, mips->type, !!(tex->flags & IF_RENDERTARGET), tex->ident);
 		if (target.mem.memory == VK_NULL_HANDLE)
 		{
 			VK_DestroyVkTexture(&target);
@@ -2236,8 +2243,8 @@ qboolean VK_LoadTextureMips (texid_t tex, const struct pendingtextureinfo *mips)
 		return false;
 	}
 
-	if ((tex->flags & IF_RENDERTARGET) && VK_IsDepthEncoding(mips->encoding))
-		return VK_LoadDepthRenderTarget(tex, mips);
+	if (VK_IsDepthEncoding(mips->encoding))
+		return VK_LoadDepthTexture(tex, mips);
 
 	layers = mips->mip[0].depth;
 
@@ -4704,12 +4711,16 @@ VkRenderPass VK_GetRenderPass(int pass)
 	}
 
 	if ((pass & RP_SAMPLED) && !(pass & RP_MULTISAMPLE) && color_reference.attachment != ~(uint32_t)0)
-	{	//leave our offscreen colour buffers ready to be sampled (they were previously sampled while still in COLOR_ATTACHMENT_OPTIMAL, which is invalid).
+	{	//leave our offscreen colour and depth buffers ready to be sampled (they were previously sampled while still in attachment layouts, which is invalid).
 		attachments[color_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		attachments[depth_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 		if ((pass&3) == RP_RESUME)
+		{
 			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			attachments[depth_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		}
 		else
-			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//cleared or don't-care
+			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//cleared or don't-care (depth is cleared, so already undefined)
 	}
 
 	if (nummrt)
