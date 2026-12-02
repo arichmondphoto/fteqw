@@ -223,6 +223,8 @@ static inline void pwl_buffer_destroy(struct wl_buffer *wl_buffer)		{ pwl_proxy_
 static inline void pwl_surface_attach(struct wl_surface *wl_surface, struct wl_buffer *buffer, int32_t x, int32_t y)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_ATTACH, buffer, x, y); }
 static inline void pwl_surface_damage(struct wl_surface *wl_surface, int32_t x, int32_t y, int32_t width, int32_t height)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_DAMAGE, x, y, width, height); }
 static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_DESTROY); pwl_proxy_destroy((struct wl_proxy *) wl_surface); }
+static inline void pwl_surface_set_buffer_scale(struct wl_surface *wl_surface, int32_t scale)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_SET_BUFFER_SCALE, scale); }
+static inline int pwl_output_add_listener(struct wl_output *wl_output, const struct wl_output_listener *listener, void *data)	{return pwl_proxy_add_listener((struct wl_proxy *) wl_output, (void (**)(void)) listener, data);}
 
 #else
 #define pwl_keyboard_interface		&wl_keyboard_interface
@@ -287,6 +289,8 @@ static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_pro
 #define pwl_surface_attach					wl_surface_attach
 #define pwl_surface_damage					wl_surface_damage
 #define pwl_surface_destroy					wl_surface_destroy
+#define pwl_surface_set_buffer_scale		wl_surface_set_buffer_scale
+#define pwl_output_add_listener				wl_output_add_listener
 
 #define pwl_egl_window_create				wl_egl_window_create
 #define pwl_egl_window_destroy				wl_egl_window_destroy
@@ -350,6 +354,9 @@ static struct wdisplay_s
 	char *csdcaption;
 	qboolean hasssd;	//probably false on gnome.
 	qboolean isfullscreen;	//from the compositor's last xdg_toplevel configure. no csd titlebar while fullscreen.
+	uint32_t compositorversion;
+	int outputscale;	//highest wl_output scale we've been told about (eg: 2 for a 200% desktop).
+	int bufferscale;	//what we told the compositor our buffers are scaled by. window sizes from the compositor are logical, so multiply them by this.
 	int mousex,mousey;
 
 	//window stuff
@@ -604,6 +611,11 @@ void xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *xdg_toplevel
 	{
 		width = w.truewidth;
 		height = w.trueheight;
+	}
+	else if (w.bufferscale > 1)
+	{	//compositor sizes are logical. our buffers are bigger.
+		width *= w.bufferscale;
+		height *= w.bufferscale;
 	}
 
 #if defined(GLQUAKE) && defined(USE_EGL)
@@ -880,8 +892,8 @@ static void WL_pointer_handle_leave(void *data, struct wl_pointer *pointer, uint
 static void WL_pointer_handle_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
 {
 	struct wdisplay_s *s = data;
-	double x = wl_fixed_to_double(sx);
-	double y = wl_fixed_to_double(sy);
+	double x = wl_fixed_to_double(sx) * (s->bufferscale>1?s->bufferscale:1);	//surface coords are logical, the game works in buffer pixels.
+	double y = wl_fixed_to_double(sy) * (s->bufferscale>1?s->bufferscale:1);
 	//wayland is shite shite shite.
 	//1.4 still has no relative mouse motion.
 
@@ -1374,12 +1386,56 @@ static struct org_kde_kwin_server_decoration_listener myorg_kde_kwin_server_deco
 };
 #endif
 
+//hidpi: a 200% desktop reports logical sizes (eg: 1920*1080 for a 4k screen). unless we say our buffers are scaled,
+//the compositor shows each of our pixels as 2*2 screen pixels, so a 4k buffer comes out 4x too big.
+static void WL_output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t subpixel, const char *make, const char *model, int32_t transform) {}
+static void WL_output_mode(void *data, struct wl_output *o, uint32_t flags, int32_t width, int32_t height, int32_t refresh) {}
+static void WL_output_done(void *data, struct wl_output *o) {}
+static void WL_output_scale(void *data, struct wl_output *o, int32_t factor)
+{
+	struct wdisplay_s *d = data;
+	if (factor > d->outputscale)
+		d->outputscale = factor;
+}
+static const struct wl_output_listener WL_output_listener =
+{
+	WL_output_geometry,
+	WL_output_mode,
+	WL_output_done,
+	WL_output_scale,
+};
+//call before the surface's first commit (and before sizing any buffers).
+static void WL_ApplyBufferScale(void)
+{
+	int scale = w.outputscale;
+	if (scale < 1 || w.compositorversion < 3)	//set_buffer_scale needs wl_surface v3.
+		scale = 1;
+	w.bufferscale = scale;
+	if (scale > 1)
+	{
+		pwl_surface_set_buffer_scale(w.surface, scale);
+		//buffer sizes must be a multiple of the scale.
+		w.truewidth -= w.truewidth % scale;
+		w.trueheight -= w.trueheight % scale;
+		Con_DPrintf("Wayland: desktop scale %i, using %i*%i buffers\n", scale, w.truewidth, w.trueheight);
+	}
+}
+
 static void WL_handle_global(void *data, struct wl_registry *registry, uint32_t id, const char *interface, uint32_t version)
 {
 	struct wdisplay_s *d = data;
 Con_DLPrintf(0, "Wayland Interface %s id %u version %u\n", interface, id, version);
 	if (strcmp(interface, "wl_compositor") == 0)
-		d->compositor = pwl_registry_bind(registry, id, pwl_compositor_interface, 1);
+	{
+		d->compositorversion = min(version, 3);
+		d->compositor = pwl_registry_bind(registry, id, pwl_compositor_interface, d->compositorversion);
+	}
+	else if (strcmp(interface, "wl_output") == 0 && version >= 2)
+	{	//we only care about its scale (v2+).
+		struct wl_output *o = pwl_registry_bind(registry, id, pwl_output_interface, 2);
+		if (o)
+			pwl_output_add_listener(o, &WL_output_listener, d);
+	}
 	else if (strcmp(interface, "wl_shm") == 0)
 		d->shm = pwl_registry_bind(registry, id, pwl_shm_interface, 1);
 #ifdef WL_SHELL_NAME
@@ -1774,11 +1830,12 @@ static qboolean WL_Init (rendererstate_t *info, unsigned char *palette)
 
 	w.truewidth = info->width?info->width:640;
 	w.trueheight = info->height?info->height:480;
-pwl_display_roundtrip(w.display);
+pwl_display_roundtrip(w.display);	//also collects the wl_output scale events.
+	WL_ApplyBufferScale();
 
 	{
 		struct wl_region *region = pwl_compositor_create_region(w.compositor);
-		pwl_region_add(region, 0, 0, w.truewidth, w.trueheight);
+		pwl_region_add(region, 0, 0, w.truewidth/w.bufferscale, w.trueheight/w.bufferscale);	//regions are logical.
 		pwl_surface_set_opaque_region(w.surface, region);
 		//FIXME: leaks region...
 		//pwl_region_destroy(region);
