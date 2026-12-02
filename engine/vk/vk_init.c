@@ -20,7 +20,7 @@ static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VID
 static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requirements2", "", CVAR_VIDEOLATCH, "Enable extended memory info querires");
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
-static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH, "With vsync off, don't present a frame while the previous one still hasn't reached the screen: render it offscreen instead and carry on. This stops the game waiting for a free swapchain image (macOS/MoltenVK only has 3, and waits for the compositor to return them), uncapping the framerate and showing the newest frame. Blank for default (on for portability drivers like MoltenVK), 0 off, 1 on where VK_KHR_present_wait is available.");
+static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH, "With vsync off, don't present a frame while the previous one still hasn't reached the screen: render it offscreen instead and carry on. This stops the game waiting for a free swapchain image (macOS/MoltenVK only has 3, and waits for the compositor to return them), uncapping the framerate and showing the newest frame. Experimental, default off. 1 to enable where VK_KHR_present_wait is available. With developer 1 it reports how many frames were presented/skipped each second.");
 #ifdef VK_KHR_present_wait
 static PFN_vkWaitForPresentKHR qvkWaitForPresentKHR;
 #endif
@@ -1044,7 +1044,7 @@ static qboolean VK_CreateSwapChain(void)
 	{	//present skipping needs an extra offscreen 'backbuffer' (identical apart from owning its colour image), plus present_wait to know when to use it.
 		qboolean wantskip;
 		if (!*vk_presentskip.string)
-			wantskip = vk.khr_portability_subset;	//default: only where it's known to matter (MoltenVK).
+			wantskip = false;	//default off for now: still causes stutter on MoltenVK. use 1 to try it.
 		else
 			wantskip = !!vk_presentskip.ival;
 #ifdef VK_KHR_present_wait
@@ -4031,30 +4031,45 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 //we present about once per display refresh, so a swapchain image is (almost) always free and we never block waiting for
 //one (on MoltenVK that wait is CAMetalLayer nextDrawable, which capped us at the compositor's pace).
 float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown).
+static struct
+{
+	double since;
+	unsigned int presented, skipped, safety;
+} vk_presentstats;
 static qboolean VK_ShouldSkipPresent(void)
 {
 #ifdef VK_KHR_present_wait
 	double now, interval;
-	if (!vk.skipbuf || !qvkWaitForPresentKHR || vk.vsync || vk.neednewswapchain)
+	qboolean skip;
+	if (!vk.skipbuf || vk.vsync || vk.neednewswapchain)
 		return false;
-	if (!vk.presentqueued)
-		return false;	//nothing presented yet on this swapchain.
 	now = Sys_DoubleTime();
-	if (now - vk.lastpresenttime > 0.1)
-		return false;	//safety net: never go this long without presenting.
+	if (!vk.presentqueued)
+		skip = false;	//nothing presented yet on this swapchain.
+	else if (now - vk.lastpresenttime > 0.1)
+	{	//safety net: never go this long without presenting. (shouldn't happen with timed pacing)
+		skip = false;
+		vk_presentstats.safety++;
+	}
+	else
+	{	//present once per display refresh, render the frames in between offscreen.
+		//(present_wait completions were too irregular on MoltenVK to pace by, so this is purely timed.)
+		interval = 1.0 / ((vk_displayhz > 0)?vk_displayhz:60);
+		skip = (now - vk.lastpresenttime < interval*0.95);
+	}
 
-	//pace presents to the display's refresh rate. waiting for each present to be reported as shown (present_wait)
-	//was too irregular on MoltenVK, giving visible stutter/freezes. timing them gives steady pacing instead.
-	interval = 1.0 / ((vk_displayhz > 0)?vk_displayhz:60);
-	if (now - vk.lastpresenttime < interval*0.95)
-		return true;	//already presented a frame for this refresh. render offscreen.
-
-	//time for a new one, but don't pile presents up: with 3 drawables, if the last 2 still haven't been shown then a
-	//new present would just make us wait for a drawable again. (note: the swapchain is also used by the submission
-	//thread's presents. MoltenVK's wait is internally synchronised.)
-	if (vk.presentqueued >= 2 && qvkWaitForPresentKHR(vk.device, vk.swapchain, vk.presentqueued-1, 0) != VK_SUCCESS)
-		return true;
-	return false;
+	if (skip)
+		vk_presentstats.skipped++;
+	else
+		vk_presentstats.presented++;
+	if (now - vk_presentstats.since >= 1)
+	{
+		if (developer.ival && vk_presentstats.since)
+			Con_Printf("vk_presentskip: %u presented, %u offscreen, %u forced (%.0fHz pacing)\n", vk_presentstats.presented, vk_presentstats.skipped, vk_presentstats.safety, (vk_displayhz > 0)?vk_displayhz:60);
+		memset(&vk_presentstats, 0, sizeof(vk_presentstats));
+		vk_presentstats.since = now;
+	}
+	return skip;
 #else
 	return false;
 #endif
@@ -5965,7 +5980,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		vk.khr_fragment_shading_rate = false;
 #endif
 	{	//present id+wait are only wanted for vk_presentskip. keep them off elsewhere so other drivers are unaffected.
-		qboolean want = *vk_presentskip.string?!!vk_presentskip.ival:vk.khr_portability_subset;
+		qboolean want = !!vk_presentskip.ival;	//(default off, see VK_CreateSwapChain)
 #ifndef VK_KHR_present_wait
 		want = false;
 #endif
