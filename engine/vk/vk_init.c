@@ -5835,6 +5835,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 				{
 					if (knowndevexts[e].var)
 						*knowndevexts[e].flag = !!knowndevexts[e].var->ival || (!*knowndevexts[e].var->string && knowndevexts[e].def);
+					else if (knowndevexts[e].flag != &vk.khr_swapchain)	//swapchain is decided separately (it depends on the surface).
+						*knowndevexts[e].flag = knowndevexts[e].def;	//no cvar: just use the default (eg: portability_subset, which must be enabled when offered).
 					knowndevexts[e].supported = true;
 				}
 			}
