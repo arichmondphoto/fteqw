@@ -63,6 +63,16 @@ jobs:
             make_targets: "m-rel gl-rel sv-rel qtv-rel qcc-rel"
             os: ubuntu-latest
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
+          # tuned for AMD Zen 4 laptops like the Ryzen 7 7840HS (Radeon 780M). won't run on older cpus (needs AVX-512).
+          # one binary with both the OpenGL and Vulkan renderers (vid_renderer gl / vk).
+          - name: linux64-znver4
+            fte_target: linux64
+            make_targets: "m-rel"
+            args: "FTE_CPU=znver4 LTO=1"
+            os: ubuntu-latest
+            packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
+            # dependencies get built with -march=znver4 too, so they mustn't share the generic linux64 cache.
+            cache_suffix: "-znver4"
           - name: win32
             fte_target: win32
             make_targets: "m-rel sv-rel qcc-rel"
@@ -173,6 +183,24 @@ jobs:
           brew install sdl2
           EOF
         if: matrix.os == 'macos-latest'
+
+      - name: Name and describe the Zen 4 build
+        if: matrix.name == 'linux64-znver4'
+        run: |
+          cd engine/release
+          mv fteqw64 fteqw64-znver4
+          cat <<EOF > fte_linux64_znver4.txt
+          fteqw64-znver4: FTEQW for x86_64 Linux, compiled for AMD Zen 4 CPUs (-O2 -march=znver4, LTO),
+          eg: Ryzen 7 7840HS / Radeon 780M laptops. It needs AVX-512, so it won't start on older CPUs
+          (use the regular fteqw-linux64 build for those).
+
+          Includes both renderers:
+            ./fteqw64-znver4 +vid_renderer vk     (Vulkan)
+            ./fteqw64-znver4 +vid_renderer gl     (OpenGL)
+
+          chmod +x fteqw64-znver4 first if your unzip tool dropped the executable bit.
+          EOF
+          ls -la
 
       - name: Get version
         id: version
