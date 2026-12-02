@@ -4250,10 +4250,93 @@ void VK_UploadLightmap(lightmapinfo_t *lm)
 	lm->rectchange.b = 0;
 	lm->modified = false;
 }
+//per-frame dynamic lightmap updates (r_dynamic, lightstyles). only the changed rectangle is copied, via this frame's
+//staging memory and one small command buffer that's submitted ahead of the frame's own (copies aren't allowed inside
+//the render pass we're in when this gets called). the old fallback re-uploaded each modified lightmap in full through
+//VK_LoadTextureMips, with a fresh staging allocation and submit for every one, every frame.
+static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
+{
+	vk_image_t *img;
+	VkBufferImageCopy bic;
+	VkBuffer buf;
+	VkDeviceSize offset;
+	qbyte *data;
+	size_t x, y, w, h, i, pb, rowbytes, datasize;
+	struct dynbuffer *db;
+
+	if (!vk.frame || lm->external || !TEXVALID(lm->lightmap_texture))
+		return false;
+	img = lm->lightmap_texture->vkimage;
+	if (!img || !img->image || img->width != lm->width || img->height != lm->height || img->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+		return false;	//not created yet (or reformatted). let the slow path (re)create it.
+	pb = lm->pixbytes;
+	if (!pb || lm->rectchange.r <= lm->rectchange.l || lm->rectchange.b <= lm->rectchange.t)
+		return false;
+	{	//the image must store texels exactly as the lightmap does (eg: 24bit lightmaps get converted, so leave those to the slow path).
+		unsigned int bb, bw, bh, bd;
+		Image_BlockSizeForEncoding(img->encoding, &bb, &bw, &bh, &bd);
+		if (bb != pb || bw != 1 || bh != 1 || bd != 1)
+			return false;
+	}
+
+	x = lm->rectchange.l;
+	y = lm->rectchange.t;
+	w = lm->rectchange.r - lm->rectchange.l;
+	h = lm->rectchange.b - lm->rectchange.t;
+	rowbytes = w*pb;
+	datasize = (rowbytes*h + 15) & ~(size_t)15;	//keep later offsets aligned (copies need multiples of 4 and of the texel size)
+
+	data = VKBE_AllocateStreamingSpace(DB_STAGING, datasize, &buf, &offset);
+	if (w == lm->width)
+		memcpy(data, lm->lightmaps + pb*(y*lm->width), rowbytes*h);
+	else for (i = 0; i < h; i++)
+		memcpy(data + i*rowbytes, lm->lightmaps + pb*((y+i)*lm->width + x), rowbytes);
+	db = vk.dynbuf[DB_STAGING];
+	if (db && !db->stagingcoherent)
+	{	//this gets submitted before the frame's own flush.
+		VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+		range.memory = db->stagingmemory;
+		range.offset = 0;
+		range.size = VK_WHOLE_SIZE;
+		vkFlushMappedMemoryRanges(vk.device, 1, &range);
+	}
+
+	if (!*fw)
+		*fw = VK_FencedBegin(NULL, 0);
+
+	memset(&bic, 0, sizeof(bic));
+	bic.bufferOffset = offset;
+	bic.bufferRowLength = w;
+	bic.bufferImageHeight = h;
+	bic.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	bic.imageSubresource.layerCount = 1;
+	bic.imageOffset.x = x;
+	bic.imageOffset.y = y;
+	bic.imageExtent.width = w;
+	bic.imageExtent.height = h;
+	bic.imageExtent.depth = 1;
+
+	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT);
+	vkCmdCopyBufferToImage((*fw)->cbuf, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
+	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+	lm->rectchange.l = lm->width;
+	lm->rectchange.t = lm->height;
+	lm->rectchange.r = 0;
+	lm->rectchange.b = 0;
+	lm->modified = false;
+	return true;
+}
+
 /*upload all lightmaps at the start to reduce lags*/
 static void BE_UploadLightmaps(qboolean force)
 {
 	int i;
+	struct vk_fencework *fw = NULL;
 
 	for (i = 0; i < numlightmaps; i++)
 	{
@@ -4271,9 +4354,12 @@ static void BE_UploadLightmaps(qboolean force)
 
 		if (lightmap[i]->modified)
 		{
-			VK_UploadLightmap(lightmap[i]);
+			if (force || !VK_StreamLightmap(lightmap[i], &fw))
+				VK_UploadLightmap(lightmap[i]);
 		}
 	}
+	if (fw)
+		VK_FencedSubmit(fw);
 }
 
 void VKBE_UploadAllLightmaps(void)
