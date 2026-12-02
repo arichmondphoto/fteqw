@@ -1,6 +1,7 @@
 #include "quakedef.h"
 #ifdef VKQUAKE
 #include "vkrenderer.h"
+#include <limits.h>	//UINT_MAX (glibc headers happen to pull it in, macOS ones do not)
 #include "gl_draw.h"
 #include "shader.h"
 #include "renderque.h"	//is anything still using this?
