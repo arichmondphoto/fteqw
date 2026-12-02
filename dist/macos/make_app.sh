@@ -45,11 +45,12 @@ FTEQW.app keeps its game data inside the app:
      and copy your Quake id1 folder in there. (If you just open the app without id1,
      it opens that folder for you.)
 
-Do step 2 before step 3: adding id1 changes the app's contents, which macOS would
-otherwise treat as a damaged download.
+Do step 2 before step 3: macOS checks a downloaded app's contents on first launch,
+and would treat one with extra files in it as damaged.
 
-Settings and saves go in ~/Library/Application Support/fte, so replacing the app with
-a newer build keeps them (copy id1 into the new one).
+Settings and saves are stored next to id1, inside the app. When you replace the app
+with a newer build, copy them across along with id1 (if Contents/Resources isn't
+writable, eg: on a standard user account, they go in ~/Library/Application Support/fte).
 
 To use game data from somewhere else instead:
     open /Applications/FTEQW.app --args -basedir "/path/to/quake"

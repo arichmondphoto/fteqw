@@ -161,7 +161,8 @@ jobs:
           3. Copy your Quake id1 folder into FTEQW.app/Contents/Resources
              (right-click the app > Show Package Contents). Opening the app without
              id1 opens that folder for you.
-          Settings and saves go in ~/Library/Application Support/fte.
+          Settings and saves are kept inside the app next to id1, so copy them across
+          along with id1 when you replace it with a newer build.
 
           Standalone binaries:
           To allow executables to run issue for example:
