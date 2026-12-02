@@ -197,6 +197,8 @@ jobs:
           Includes both renderers:
             ./fteqw64-znver4 +vid_renderer vk     (Vulkan)
             ./fteqw64-znver4 +vid_renderer gl     (OpenGL)
+          On a Wayland desktop both run natively on Wayland (no XWayland); on X11 they use X11.
+          To force one: vid_renderer wlvk / wlgl (Wayland) or xvk / egl (X11).
 
           chmod +x fteqw64-znver4 first if your unzip tool dropped the executable bit.
           EOF

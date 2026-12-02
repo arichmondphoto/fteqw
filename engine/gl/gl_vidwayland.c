@@ -1859,6 +1859,8 @@ rendererinfo_t rendererinfo_wayland_gl =
 	{
 		"wlgl",
 		"wayland",
+		"gl",		//so 'vid_renderer gl' runs natively on wayland sessions too (like 'vk' already does), instead of via xwayland.
+		"opengl",	//WL_GetPriority puts us below x11 on x11 sessions, so this doesn't change anything there.
 	},
 	QR_OPENGL,
 
