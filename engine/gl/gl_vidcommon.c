@@ -227,6 +227,9 @@ void (APIENTRY *qglBufferSubDataARB)(GLenum target, GLint offset, GLsizei size, 
 void *(APIENTRY *qglMapBufferARB)(GLenum target, GLenum access);
 GLboolean (APIENTRY *qglUnmapBufferARB)(GLenum target);
 void *(APIENTRY *qglMapBufferRange)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+void *(APIENTRY *qglFenceSync)(GLenum condition, GLbitfield flags);
+GLenum (APIENTRY *qglClientWaitSync)(void *sync, GLbitfield flags, unsigned long long timeout);
+void (APIENTRY *qglDeleteSync)(void *sync);
 void (APIENTRY *qglBufferStorage)(GLenum target, GLsizeiptr size, const GLvoid *data, GLbitfield flags);
 
 void (APIENTRY *qglTexStorage2D)(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height);		//gl4.2
@@ -1017,6 +1020,19 @@ static qboolean GL_CheckExtensions (void *(*getglfunction) (char *name))
 		if ((!gl_config.gles && gl_config.glversion >= 4.4) || GL_CheckExtension("GL_ARB_buffer_storage"))
 			if (gl_immutable_buffers.ival)
 				qglBufferStorage = (void *)getglext("glBufferStorage");	//no arb postfix even with the extension form of it.
+	}
+
+	//fences, for streaming geometry through persistently mapped buffers. core in gl3.2 / gles3.0, no postfix on the extension either.
+	qglFenceSync = NULL;
+	qglClientWaitSync = NULL;
+	qglDeleteSync = NULL;
+	if ((gl_config.gles?gl_config.glversion >= 3.0:gl_config.glversion >= 3.2) || GL_CheckExtension("GL_ARB_sync"))
+	{
+		qglFenceSync = (void *)getglext("glFenceSync");
+		qglClientWaitSync = (void *)getglext("glClientWaitSync");
+		qglDeleteSync = (void *)getglext("glDeleteSync");
+		if (!qglFenceSync || !qglClientWaitSync || !qglDeleteSync)
+			qglFenceSync = NULL;
 	}
 
 #ifdef GL_STATIC

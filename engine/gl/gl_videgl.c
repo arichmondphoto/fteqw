@@ -336,7 +336,8 @@ qboolean EGL_InitDisplay (rendererstate_t *info, int eglplat, void *ndpy, EGLNat
 //		EGL_SAMPLES, info->multisample,
 //		EGL_STENCIL_SIZE, 8,
 //		EGL_ALPHA_MASK_SIZE, 0,
-		EGL_DEPTH_SIZE, info->depthbits?info->depthbits:16,
+		EGL_DEPTH_SIZE, info->depthbits?info->depthbits:24,	//16 isn't enough for quake: doors/buttons/lifts sit a few units in front of walls, and at range they lose the depth test and vanish (glx and vulkan use 24+).
+#define EGL_ATTRIB_DEPTH_INDEX 3
 		EGL_RED_SIZE, 4,
 		EGL_GREEN_SIZE, 4,
 		EGL_BLUE_SIZE, 4,
@@ -387,15 +388,40 @@ qboolean EGL_InitDisplay (rendererstate_t *info, int eglplat, void *ndpy, EGLNat
 	}
 */
 
-	if (!qeglChooseConfig(egldpy, attrib, &cfg, 1, &numconfig))
 	{
-		Con_Printf(CON_ERROR "EGL: can't choose config!\n");
-		return false;
-	}
-	if (!numconfig)
-	{
-		Con_Printf(CON_ERROR "EGL: no configs!\n");
-		return false;
+		//eglChooseConfig sorts deeper colour first, so with our minimal size request mesa hands back a 10:10:10:2
+		//config, which has no sRGB variant (eglCreateWindowSurface then fails with BAD_MATCH when vid_srgb is set).
+		//prefer an 8-bit-per-channel config unless the user explicitly asked for 30bpp.
+		EGLConfig cfgs[64];
+		EGLint i, r;
+		if (!qeglChooseConfig(egldpy, attrib, cfgs, countof(cfgs), &numconfig))
+		{
+			Con_Printf(CON_ERROR "EGL: can't choose config!\n");
+			return false;
+		}
+		if (!numconfig && !info->depthbits)
+		{	//no 24bit depth? settle for 16.
+			attrib[EGL_ATTRIB_DEPTH_INDEX] = 16;
+			if (!qeglChooseConfig(egldpy, attrib, cfgs, countof(cfgs), &numconfig))
+				numconfig = 0;
+		}
+		if (!numconfig)
+		{
+			Con_Printf(CON_ERROR "EGL: no configs!\n");
+			return false;
+		}
+		cfg = cfgs[0];
+		if (info->bpp != 30)
+		{
+			for (i = 0; i < numconfig; i++)
+			{
+				if (qeglGetConfigAttrib(egldpy, cfgs[i], EGL_RED_SIZE, &r) && r == 8)
+				{
+					cfg = cfgs[i];
+					break;
+				}
+			}
+		}
 	}
 
 //	EGL_ShowConfig(egldpy, cfg);
@@ -439,6 +465,13 @@ qboolean EGL_InitWindow (rendererstate_t *info, int eglplat, void *nwindow, EGLN
 		wndattrib[i++] = EGL_NONE;
 		wndattrib[i++] = EGL_NONE;
 		eglsurf = qeglCreatePlatformWindowSurface(egldpy, cfg, nwindow, wndattrib);
+		if (eglsurf == EGL_NO_SURFACE && info->srgb && qeglGetError() == EGL_BAD_MATCH)
+		{	//this config can't do an sRGB window surface. run without (the engine falls back to shader-based srgb handling).
+			Con_Printf(CON_WARNING "EGL: sRGB window surface not supported with this config, continuing without\n");
+			memmove(wndattrib, wndattrib+2, sizeof(wndattrib)-2*sizeof(wndattrib[0]));
+			info->srgb = false;
+			eglsurf = qeglCreatePlatformWindowSurface(egldpy, cfg, nwindow, wndattrib);
+		}
 	}
 	else
 	{
@@ -450,6 +483,9 @@ qboolean EGL_InitWindow (rendererstate_t *info, int eglplat, void *nwindow, EGLN
 		};
 		eglsurf = qeglCreateWindowSurface(egldpy, cfg, windowid, info->srgb?wndattrib:NULL);
 	}
+	vid.flags &= ~VID_SRGB_CAPABLE;
+	if (eglsurf != EGL_NO_SURFACE && info->srgb && eglplat != EGL_PLATFORM_DEVICE_EXT && qeglCreatePlatformWindowSurface)
+		vid.flags |= VID_SRGB_CAPABLE;	//we got an sRGB window surface, so GLDraw_Init can turn on GL_FRAMEBUFFER_SRGB and go sRGB-aware like glx/sdl/vulkan do.
 	if (eglsurf == EGL_NO_SURFACE)
 	{
 		int err = qeglGetError();

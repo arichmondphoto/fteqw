@@ -1209,7 +1209,7 @@ static void D3D9_SetupViewPortProjection(void)
 		x--;
 	if (x2 < vid.pixelwidth)
 		x2++;
-	if (y < 0)
+	if (y > 0)
 		y--;
 	if (y2 < vid.pixelheight)
 		y2++;

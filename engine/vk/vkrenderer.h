@@ -275,6 +275,16 @@ struct vk_rendertarg
 	qboolean firstuse;
 	qboolean externalimage;
 
+	image_t *copytexture;		//if set, the colour buffer is blitted into this texture at VKBE_RT_End (used for script-driven render targets).
+	qboolean preloadtexture;	//if set, copytexture's current contents are blitted into the colour buffer at VKBE_RT_Begin.
+
+	//extra colour attachments, for multiple render targets (count is RP_MRTCOUNT(rpassflags)). same size+format as colour.
+	unsigned int nummrt;		//how many mrtcolour images currently exist.
+	vk_image_t mrtcolour[R_MAX_RENDERTARGETS-1];
+	image_t *mrtcopytexture[R_MAX_RENDERTARGETS-1];	//blitted to/from like copytexture.
+	unsigned int mrtneedsclear;	//bitmask of mrt attachments that couldn't be preloaded and need clearing once the pass has begun.
+	image_t *depthcopytexture;	//if set, the depth buffer is copied into this texture at VKBE_RT_End (VF_RT_DEPTH).
+
 	struct vk_rendertarg *prevtarg;
 };
 struct vk_rendertarg_cube
@@ -300,6 +310,7 @@ extern struct vulkaninfo_s
 	qboolean		khr_get_memory_requirements2;	//slightly richer info
 	qboolean		khr_dedicated_allocation;		//standardised version of the above where the driver decides whether a resource is worth a dedicated allocation.
 	qboolean		khr_push_descriptor;			//more efficient descriptor streaming
+	qboolean		independentblend;				//per-attachment blend/write masks, needed to leave mrt targets alone when a shader doesn't write them
 	qboolean		amd_rasterization_order;		//allows primitives to draw in any order
 #ifdef VK_EXT_astc_decode_mode
 	qboolean		ext_astc_decode_mode;			//small perf boost
@@ -347,6 +358,8 @@ extern struct vulkaninfo_s
 		void (*Passed) (void*);
 		VkCommandBuffer cbuf;
 	} *fencework, *fencework_last;	//callback for each fence as its passed. mostly for loading code or freeing memory.
+	VkFence sparefences[64];	//signalled+reset fences from completed fencework, recycled instead of create/destroy per upload.
+	unsigned int numsparefences;
 
 	int filtermip[3];
 	int filterpic[3];
@@ -361,10 +374,15 @@ extern struct vulkaninfo_s
 		uint32_t memtype;
 		VkDeviceMemory memory;
 
-		//FIXME: replace with an ordered list of free blocks.
-		VkDeviceSize gaps;
-		VkDeviceSize memoryoffset;
 		VkDeviceSize memorysize;
+		VkDeviceSize used;			//bytes currently handed out (including granularity padding)
+		unsigned int allocations;	//number of live sub-allocations
+		struct vk_memblock_s
+		{	//free ranges, sorted by offset, adjacent ranges always merged.
+			struct vk_memblock_s *next;
+			VkDeviceSize offset;
+			VkDeviceSize size;
+		} *freeblocks;
 	} *mempools;
 
 	struct descpool
@@ -419,7 +437,11 @@ extern struct vulkaninfo_s
 #define RP_PRESENTABLE	(1u<<3)
 #define RP_FP16			(1u<<4)
 #define RP_VR			(1u<<5)	//potentially a different colour format.
-	VkRenderPass renderpass[1u<<6];
+#define RP_MRT_SHIFT	6		//3 bits: number of extra colour attachments (for VF_RT_DESTCOLOUR1+). never combined with RP_MULTISAMPLE.
+#define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
+#define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
+#define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
+	VkRenderPass renderpass[1u<<10];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 
@@ -469,7 +491,7 @@ extern struct vulkaninfo_s
 struct pipeline_s
 {
 	struct pipeline_s *next;
-	unsigned int permu:16;	//matches the permutation (masked by permutations that are supposed to be supported)
+	unsigned int permu;		//matches the permutation (masked by permutations that are supposed to be supported), plus PERMUTATION_BEM_* bits.
 	unsigned int flags:16;	//matches the shader flags (cull etc)
 	unsigned int blendbits; //matches blend state.
 	VkPipeline pipeline;

@@ -25,6 +25,8 @@ kwin unstable protocools:
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <poll.h>
+#include <errno.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include "quakedef.h"
@@ -68,6 +70,11 @@ static void (*pwl_display_disconnect)(struct wl_display *display);
 static int (*pwl_display_dispatch)(struct wl_display *display);
 static int (*pwl_display_dispatch_pending)(struct wl_display *display);
 static int (*pwl_display_roundtrip)(struct wl_display *display);
+static int (*pwl_display_prepare_read)(struct wl_display *display);
+static int (*pwl_display_read_events)(struct wl_display *display);
+static void (*pwl_display_cancel_read)(struct wl_display *display);
+static int (*pwl_display_flush)(struct wl_display *display);
+static int (*pwl_display_get_fd)(struct wl_display *display);
 
 static struct wl_proxy *(*pwl_proxy_marshal_constructor)(struct wl_proxy *proxy, uint32_t opcode, const struct wl_interface *interface, ...);
 static struct wl_proxy *(*pwl_proxy_marshal_constructor_versioned)(struct wl_proxy *proxy, uint32_t opcode, const struct wl_interface *interface, uint32_t version, ...);
@@ -99,6 +106,11 @@ static dllfunction_t waylandexports_wl[] =
 	{(void**)&pwl_display_dispatch,						"wl_display_dispatch"},
 	{(void**)&pwl_display_dispatch_pending,				"wl_display_dispatch_pending"},
 	{(void**)&pwl_display_roundtrip,					"wl_display_roundtrip"},
+	{(void**)&pwl_display_prepare_read,					"wl_display_prepare_read"},
+	{(void**)&pwl_display_read_events,					"wl_display_read_events"},
+	{(void**)&pwl_display_cancel_read,					"wl_display_cancel_read"},
+	{(void**)&pwl_display_flush,						"wl_display_flush"},
+	{(void**)&pwl_display_get_fd,						"wl_display_get_fd"},
 	{(void**)&pwl_proxy_marshal_constructor,			"wl_proxy_marshal_constructor"},
 	{(void**)&pwl_proxy_marshal_constructor_versioned,	"wl_proxy_marshal_constructor_versioned"},
 	{(void**)&pwl_proxy_destroy,						"wl_proxy_destroy"},
@@ -211,6 +223,8 @@ static inline void pwl_buffer_destroy(struct wl_buffer *wl_buffer)		{ pwl_proxy_
 static inline void pwl_surface_attach(struct wl_surface *wl_surface, struct wl_buffer *buffer, int32_t x, int32_t y)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_ATTACH, buffer, x, y); }
 static inline void pwl_surface_damage(struct wl_surface *wl_surface, int32_t x, int32_t y, int32_t width, int32_t height)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_DAMAGE, x, y, width, height); }
 static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_DESTROY); pwl_proxy_destroy((struct wl_proxy *) wl_surface); }
+static inline void pwl_surface_set_buffer_scale(struct wl_surface *wl_surface, int32_t scale)		{ pwl_proxy_marshal((struct wl_proxy *) wl_surface, WL_SURFACE_SET_BUFFER_SCALE, scale); }
+static inline int pwl_output_add_listener(struct wl_output *wl_output, const struct wl_output_listener *listener, void *data)	{return pwl_proxy_add_listener((struct wl_proxy *) wl_output, (void (**)(void)) listener, data);}
 
 #else
 #define pwl_keyboard_interface		&wl_keyboard_interface
@@ -232,6 +246,11 @@ static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_pro
 #define pwl_display_dispatch				wl_display_dispatch
 #define pwl_display_dispatch_pending		wl_display_dispatch_pending
 #define pwl_display_roundtrip				wl_display_roundtrip
+#define pwl_display_prepare_read			wl_display_prepare_read
+#define pwl_display_read_events				wl_display_read_events
+#define pwl_display_cancel_read				wl_display_cancel_read
+#define pwl_display_flush					wl_display_flush
+#define pwl_display_get_fd					wl_display_get_fd
 
 #define pwl_proxy_marshal					wl_proxy_marshal
 #define pwl_proxy_marshal_constructor		wl_proxy_marshal_constructor
@@ -270,6 +289,8 @@ static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_pro
 #define pwl_surface_attach					wl_surface_attach
 #define pwl_surface_damage					wl_surface_damage
 #define pwl_surface_destroy					wl_surface_destroy
+#define pwl_surface_set_buffer_scale		wl_surface_set_buffer_scale
+#define pwl_output_add_listener				wl_output_add_listener
 
 #define pwl_egl_window_create				wl_egl_window_create
 #define pwl_egl_window_destroy				wl_egl_window_destroy
@@ -332,6 +353,10 @@ static struct wdisplay_s
 	int csdsize;
 	char *csdcaption;
 	qboolean hasssd;	//probably false on gnome.
+	qboolean isfullscreen;	//from the compositor's last xdg_toplevel configure. no csd titlebar while fullscreen.
+	uint32_t compositorversion;
+	int outputscale;	//highest wl_output scale we've been told about (eg: 2 for a 200% desktop).
+	int bufferscale;	//what we told the compositor our buffers are scaled by. window sizes from the compositor are logical, so multiply them by this.
 	int mousex,mousey;
 
 	//window stuff
@@ -576,10 +601,21 @@ static const struct xdg_surface_listener myxdg_surface_listener =
 
 void xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *xdg_toplevel, int32_t width, int32_t height, struct wl_array *states)
 {
+	size_t i;
+	w.isfullscreen = false;
+	if (states)
+		for (i = 0; i < states->size/sizeof(uint32_t); i++)
+			if (((const uint32_t*)states->data)[i] == 2/*XDG_TOPLEVEL_STATE_FULLSCREEN*/)
+				w.isfullscreen = true;
 	if (!width || !height)
 	{
 		width = w.truewidth;
 		height = w.trueheight;
+	}
+	else if (w.bufferscale > 1)
+	{	//compositor sizes are logical. our buffers are bigger.
+		width *= w.bufferscale;
+		height *= w.bufferscale;
 	}
 
 #if defined(GLQUAKE) && defined(USE_EGL)
@@ -856,8 +892,8 @@ static void WL_pointer_handle_leave(void *data, struct wl_pointer *pointer, uint
 static void WL_pointer_handle_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
 {
 	struct wdisplay_s *s = data;
-	double x = wl_fixed_to_double(sx);
-	double y = wl_fixed_to_double(sy);
+	double x = wl_fixed_to_double(sx) * (s->bufferscale>1?s->bufferscale:1);	//surface coords are logical, the game works in buffer pixels.
+	double y = wl_fixed_to_double(sy) * (s->bufferscale>1?s->bufferscale:1);
 	//wayland is shite shite shite.
 	//1.4 still has no relative mouse motion.
 
@@ -1350,12 +1386,56 @@ static struct org_kde_kwin_server_decoration_listener myorg_kde_kwin_server_deco
 };
 #endif
 
+//hidpi: a 200% desktop reports logical sizes (eg: 1920*1080 for a 4k screen). unless we say our buffers are scaled,
+//the compositor shows each of our pixels as 2*2 screen pixels, so a 4k buffer comes out 4x too big.
+static void WL_output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t subpixel, const char *make, const char *model, int32_t transform) {}
+static void WL_output_mode(void *data, struct wl_output *o, uint32_t flags, int32_t width, int32_t height, int32_t refresh) {}
+static void WL_output_done(void *data, struct wl_output *o) {}
+static void WL_output_scale(void *data, struct wl_output *o, int32_t factor)
+{
+	struct wdisplay_s *d = data;
+	if (factor > d->outputscale)
+		d->outputscale = factor;
+}
+static const struct wl_output_listener WL_output_listener =
+{
+	WL_output_geometry,
+	WL_output_mode,
+	WL_output_done,
+	WL_output_scale,
+};
+//call before the surface's first commit (and before sizing any buffers).
+static void WL_ApplyBufferScale(void)
+{
+	int scale = w.outputscale;
+	if (scale < 1 || w.compositorversion < 3)	//set_buffer_scale needs wl_surface v3.
+		scale = 1;
+	w.bufferscale = scale;
+	if (scale > 1)
+	{
+		pwl_surface_set_buffer_scale(w.surface, scale);
+		//buffer sizes must be a multiple of the scale.
+		w.truewidth -= w.truewidth % scale;
+		w.trueheight -= w.trueheight % scale;
+		Con_DPrintf("Wayland: desktop scale %i, using %i*%i buffers\n", scale, w.truewidth, w.trueheight);
+	}
+}
+
 static void WL_handle_global(void *data, struct wl_registry *registry, uint32_t id, const char *interface, uint32_t version)
 {
 	struct wdisplay_s *d = data;
 Con_DLPrintf(0, "Wayland Interface %s id %u version %u\n", interface, id, version);
 	if (strcmp(interface, "wl_compositor") == 0)
-		d->compositor = pwl_registry_bind(registry, id, pwl_compositor_interface, 1);
+	{
+		d->compositorversion = min(version, 3);
+		d->compositor = pwl_registry_bind(registry, id, pwl_compositor_interface, d->compositorversion);
+	}
+	else if (strcmp(interface, "wl_output") == 0 && version >= 2)
+	{	//we only care about its scale (v2+).
+		struct wl_output *o = pwl_registry_bind(registry, id, pwl_output_interface, 2);
+		if (o)
+			pwl_output_add_listener(o, &WL_output_listener, d);
+	}
 	else if (strcmp(interface, "wl_shm") == 0)
 		d->shm = pwl_registry_bind(registry, id, pwl_shm_interface, 1);
 #ifdef WL_SHELL_NAME
@@ -1418,6 +1498,36 @@ qboolean WL_MayRefresh(void)
 	}
 	return true;
 }
+//non-blocking event pump: send our queued requests (eg: pongs), read whatever the compositor has sent, and dispatch it.
+//dispatch_pending alone never reads the socket. EGL's swap happens to read it for us, but the vulkan WSI doesn't,
+//so without this keyboard/pointer/focus events and xdg_wm_base pings were never seen - the compositor then
+//flags us as unresponsive (greyed out) and input stops.
+extern cvar_t vid_vsync;
+static qboolean WL_PumpEvents(void)
+{
+	struct pollfd pfd;
+	while (pwl_display_prepare_read(w.display) != 0)
+	{
+		if (pwl_display_dispatch_pending(w.display) < 0)
+			return false;
+	}
+	if (pwl_display_flush(w.display) < 0 && errno != EAGAIN)
+	{
+		pwl_display_cancel_read(w.display);
+		return false;
+	}
+	pfd.fd = pwl_display_get_fd(w.display);
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	if (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
+	{
+		if (pwl_display_read_events(w.display) < 0)
+			return false;
+	}
+	else
+		pwl_display_cancel_read(w.display);
+	return pwl_display_dispatch_pending(w.display) >= 0;
+}
 static void frame_handle_done(void *data, struct wl_callback *callback, uint32_t time)
 {
 	pwl_proxy_destroy((struct wl_proxy *)callback);
@@ -1460,8 +1570,11 @@ static void WL_SwapBuffers(void)
 		if (R2D_Flush)
 			R2D_Flush();
 
+		if (!*vid_vsync.string || vid_vsync.ival)
 		{
 			// Register a frame callback to know when we need to draw the next frame
+			// (only with vsync on: WL_MayRefresh then waits for it, which caps us at the compositor's refresh rate
+			// even when the user turned vsync off. with vsync off, eglSwapInterval(0) already stops mesa blocking.)
 			struct wl_callback *callback = pwl_surface_frame(w.surface);
 			w.waylandisblocking = true;
 			pwl_callback_add_listener(callback, &frame_listener, NULL);
@@ -1469,13 +1582,13 @@ static void WL_SwapBuffers(void)
 
 		EGL_SwapBuffers();
 		//wl_surface_damage(w.surface, 0, 0, vid.pixelwidth, vid.pixelheight);
-		if (pwl_display_dispatch_pending(w.display) < 0)
+		if (!WL_PumpEvents())
 		{
 			Con_Printf(CON_ERROR "wayland connection was lost. Restarting video\n");
 			Cbuf_InsertText("vid_restart", RESTRICT_LOCAL, true);
 			return;
 		}
-		if (w.hasssd)
+		if (w.hasssd || w.isfullscreen)
 			w.csdsize = 0;	//kde's implementation-specific/legacy extension doesn't need us to draw crappy lame CSD junk
 		else if (vid.activeapp && w.relative_mouse_active)
 			w.csdsize = 0;	//kill the csd while using relative mouse coords.
@@ -1490,7 +1603,7 @@ static void WL_SwapBuffers(void)
 		break;
 #endif
 	case QR_VULKAN:
-		if (pwl_display_dispatch_pending(w.display) < 0)
+		if (!WL_PumpEvents())
 		{
 			Con_Printf(CON_ERROR "wayland connection was lost. Restarting video\n");
 			Cbuf_InsertText("vid_restart", RESTRICT_LOCAL, true);
@@ -1717,11 +1830,12 @@ static qboolean WL_Init (rendererstate_t *info, unsigned char *palette)
 
 	w.truewidth = info->width?info->width:640;
 	w.trueheight = info->height?info->height:480;
-pwl_display_roundtrip(w.display);
+pwl_display_roundtrip(w.display);	//also collects the wl_output scale events.
+	WL_ApplyBufferScale();
 
 	{
 		struct wl_region *region = pwl_compositor_create_region(w.compositor);
-		pwl_region_add(region, 0, 0, w.truewidth, w.trueheight);
+		pwl_region_add(region, 0, 0, w.truewidth/w.bufferscale, w.trueheight/w.bufferscale);	//regions are logical.
 		pwl_surface_set_opaque_region(w.surface, region);
 		//FIXME: leaks region...
 		//pwl_region_destroy(region);
@@ -1743,6 +1857,23 @@ pwl_display_roundtrip(w.display);
 	case QR_VULKAN:
 		{
 			const char *extnames[] = {VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+			#ifdef XDG_SHELL_NAME
+				if (w.xdg_toplevel)
+				{	//xdg_shell forbids attaching a buffer before the first configure (unconfigured_buffer protocol error).
+					//the vulkan driver attaches+commits on its first present, so do the initial empty commit and wait for
+					//the configure here, otherwise the compositor kills our connection and the window never appears.
+					w.wait_for_configure = true;
+					pwl_surface_commit(w.surface);
+					while (w.wait_for_configure)
+					{
+						if (pwl_display_dispatch(w.display) == -1)
+						{
+							Con_Printf(CON_ERROR "wayland connection lost while waiting for the window to be configured.\n");
+							return false;
+						}
+					}
+				}
+			#endif
 			if (VK_Init(info, extnames, countof(extnames), WLVK_SetupSurface, NULL))
 				return WL_NameAndShame();
 			Con_Printf(CON_ERROR "Unable to initialise vulkan-on-wayland.\n");
@@ -1859,6 +1990,8 @@ rendererinfo_t rendererinfo_wayland_gl =
 	{
 		"wlgl",
 		"wayland",
+		"gl",		//so 'vid_renderer gl' runs natively on wayland sessions too (like 'vk' already does), instead of via xwayland.
+		"opengl",	//WL_GetPriority puts us below x11 on x11 sessions, so this doesn't change anything there.
 	},
 	QR_OPENGL,
 

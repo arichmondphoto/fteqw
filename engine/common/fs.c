@@ -8323,6 +8323,12 @@ static qboolean FS_GetBestHomeDir(ftemanifest_t *man)
 static qboolean FS_GetBestHomeDir(ftemanifest_t *man)
 {
 	qboolean usehome = false;
+#ifdef __APPLE__
+	//running from FTEQW.app with the game data in Contents/Resources (SDL's default base path inside a bundle).
+	//configs and saves still go next to the game data when it's writable (like any other install); this only picks
+	//the usual mac app-data location for when it isn't (eg: a standard user account and /Applications).
+	qboolean appbundle = !!strstr(com_gamepath, ".app/Contents/");
+#endif
 
 	//on unix, we use environment settings.
 	//if $HOME/.fte/ exists then we use that because of legacy reasons.
@@ -8351,6 +8357,10 @@ static qboolean FS_GetBestHomeDir(ftemanifest_t *man)
 		usehome				= (man && man->installation && *man->installation)?true:false; //use it if we're running a game, otherwise don't bother if we're still loading.
 
 		xdghome = getenv("XDG_DATA_HOME");
+#ifdef __APPLE__
+		if (appbundle && (!xdghome || !*xdghome))
+			xdghome = va("%s/Library/Application Support", ev);
+#endif
 		if (!xdghome || !*xdghome)
 			xdghome = va("%s/.local/share", ev);
 		if (xdghome[strlen(xdghome)-1] == '/')
