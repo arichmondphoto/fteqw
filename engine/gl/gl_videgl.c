@@ -387,15 +387,34 @@ qboolean EGL_InitDisplay (rendererstate_t *info, int eglplat, void *ndpy, EGLNat
 	}
 */
 
-	if (!qeglChooseConfig(egldpy, attrib, &cfg, 1, &numconfig))
 	{
-		Con_Printf(CON_ERROR "EGL: can't choose config!\n");
-		return false;
-	}
-	if (!numconfig)
-	{
-		Con_Printf(CON_ERROR "EGL: no configs!\n");
-		return false;
+		//eglChooseConfig sorts deeper colour first, so with our minimal size request mesa hands back a 10:10:10:2
+		//config, which has no sRGB variant (eglCreateWindowSurface then fails with BAD_MATCH when vid_srgb is set).
+		//prefer an 8-bit-per-channel config unless the user explicitly asked for 30bpp.
+		EGLConfig cfgs[64];
+		EGLint i, r;
+		if (!qeglChooseConfig(egldpy, attrib, cfgs, countof(cfgs), &numconfig))
+		{
+			Con_Printf(CON_ERROR "EGL: can't choose config!\n");
+			return false;
+		}
+		if (!numconfig)
+		{
+			Con_Printf(CON_ERROR "EGL: no configs!\n");
+			return false;
+		}
+		cfg = cfgs[0];
+		if (info->bpp != 30)
+		{
+			for (i = 0; i < numconfig; i++)
+			{
+				if (qeglGetConfigAttrib(egldpy, cfgs[i], EGL_RED_SIZE, &r) && r == 8)
+				{
+					cfg = cfgs[i];
+					break;
+				}
+			}
+		}
 	}
 
 //	EGL_ShowConfig(egldpy, cfg);
@@ -439,6 +458,13 @@ qboolean EGL_InitWindow (rendererstate_t *info, int eglplat, void *nwindow, EGLN
 		wndattrib[i++] = EGL_NONE;
 		wndattrib[i++] = EGL_NONE;
 		eglsurf = qeglCreatePlatformWindowSurface(egldpy, cfg, nwindow, wndattrib);
+		if (eglsurf == EGL_NO_SURFACE && info->srgb && qeglGetError() == EGL_BAD_MATCH)
+		{	//this config can't do an sRGB window surface. run without (the engine falls back to shader-based srgb handling).
+			Con_Printf(CON_WARNING "EGL: sRGB window surface not supported with this config, continuing without\n");
+			memmove(wndattrib, wndattrib+2, sizeof(wndattrib)-2*sizeof(wndattrib[0]));
+			info->srgb = false;
+			eglsurf = qeglCreatePlatformWindowSurface(egldpy, cfg, nwindow, wndattrib);
+		}
 	}
 	else
 	{
