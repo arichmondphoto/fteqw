@@ -1717,7 +1717,17 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 
 static void T_Gen_CurrentRender(void)
 {
+	//copies what's been drawn so far into $currentrender.
+	//this used to always copy from the swapchain's backbuffer, even when we were rendering into an offscreen target
+	//(render scaling, post-processing, script targets...). that read the wrong image in the wrong layout, and on
+	//MoltenVK with asynchronous submits it crashed, as the swapchain image's drawable wasn't valid any more.
+	struct vk_rendertarg *rt = vk.rendertarg;
 	vk_image_t *img;
+	VkImage src = rt->colour.image;
+	VkImageLayout srclayout;
+	VkAccessFlags srcaccess;
+	VkPipelineStageFlags srcstage;
+	uint32_t w = rt->width?rt->width:vid.fbpwidth, h = rt->height?rt->height:vid.fbpheight;
 	/*gah... I pitty the gl drivers*/
 	if (!shaderstate.tex_currentrender)
 	{
@@ -1725,21 +1735,40 @@ static void T_Gen_CurrentRender(void)
 		shaderstate.tex_currentrender->vkimage = Z_Malloc(sizeof(*shaderstate.tex_currentrender->vkimage));
 	}
 	img = shaderstate.tex_currentrender->vkimage;
-	if (img->width != vid.fbpwidth || img->height != vid.fbpheight)
+	if (img->width != w || img->height != h)
 	{
 		//FIXME: free the old image when its safe to do so.
-		*img = VK_CreateTexture2DArray(vid.fbpwidth, vid.fbpheight, 1, 1, -vk.backbufformat, PTI_2D, false, shaderstate.tex_currentrender->ident);
+		*img = VK_CreateTexture2DArray(w, h, 1, 1, -vk.backbufformat, PTI_2D, false, shaderstate.tex_currentrender->ident);
 
 		if (!img->sampler)
 			VK_CreateSampler(shaderstate.tex_currentrender->flags, img);
 	}
+	if (!src)
+		return;
 
+	vkCmdEndRenderPass(rt->cbuf);
 
-	vkCmdEndRenderPass(vk.rendertarg->cbuf);
-	
-	//submit now?
+	//the layout rt->colour is left in by the pass we just ended (see VK_GetRenderPass). the resume pass expects the same.
+	if (rt->rpassflags & RP_MULTISAMPLE)
+	{	//colour is the resolve target.
+		srclayout = (rt->rpassflags & RP_PRESENTABLE)?VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		srcaccess = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		srcstage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	}
+	else if (rt->rpassflags & RP_SAMPLED)
+	{
+		srclayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		srcaccess = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		srcstage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	}
+	else
+	{
+		srclayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		srcaccess = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		srcstage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	}
 
-	//copy the backbuffer to our image
+	//copy the current target to our image
 	{
 		VkImageCopy region;
 		region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1749,38 +1778,30 @@ static void T_Gen_CurrentRender(void)
 		region.srcOffset.x = 0;
 		region.srcOffset.y = 0;
 		region.srcOffset.z = 0;
-		region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-		region.dstSubresource.mipLevel = 0;
-		region.dstSubresource.baseArrayLayer = 0;
-		region.dstSubresource.layerCount = 1;
-		region.dstOffset.x = 0;
-		region.dstOffset.y = 0;
-		region.dstOffset.z = 0;
-		region.extent.width = vid.fbpwidth;
-		region.extent.height = vid.fbpheight;
+		region.dstSubresource = region.srcSubresource;
+		region.dstOffset = region.srcOffset;
+		region.extent.width = w;
+		region.extent.height = h;
 		region.extent.depth = 1;
 
-		set_image_layout(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
-				VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+		set_image_layout(rt->cbuf, src, VK_IMAGE_ASPECT_COLOR_BIT,
+				srclayout,					srcaccess,					srcstage,
 				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,		VK_PIPELINE_STAGE_TRANSFER_BIT);
-		set_image_layout(vk.rendertarg->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
+		set_image_layout(rt->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_UNDEFINED,			0,					VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,		VK_PIPELINE_STAGE_TRANSFER_BIT);
-		vkCmdCopyImage(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-		set_image_layout(vk.rendertarg->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
+		vkCmdCopyImage(rt->cbuf, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+		set_image_layout(rt->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,		VK_PIPELINE_STAGE_TRANSFER_BIT,
 				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-		set_image_layout(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+		set_image_layout(rt->cbuf, src, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,		VK_PIPELINE_STAGE_TRANSFER_BIT,
-				VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+				srclayout,					VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
 		img->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	}
 
-
-	//submit now?
-	//barrier?
-	vkCmdBeginRenderPass(vk.rendertarg->cbuf, &vk.rendertarg->restartinfo, VK_SUBPASS_CONTENTS_INLINE);
+	vkCmdBeginRenderPass(rt->cbuf, &rt->restartinfo, VK_SUBPASS_CONTENTS_INLINE);
 	//fixme: viewport+scissor?
 }
 
