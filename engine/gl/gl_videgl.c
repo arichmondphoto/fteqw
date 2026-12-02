@@ -336,7 +336,8 @@ qboolean EGL_InitDisplay (rendererstate_t *info, int eglplat, void *ndpy, EGLNat
 //		EGL_SAMPLES, info->multisample,
 //		EGL_STENCIL_SIZE, 8,
 //		EGL_ALPHA_MASK_SIZE, 0,
-		EGL_DEPTH_SIZE, info->depthbits?info->depthbits:16,
+		EGL_DEPTH_SIZE, info->depthbits?info->depthbits:24,	//16 isn't enough for quake: doors/buttons/lifts sit a few units in front of walls, and at range they lose the depth test and vanish (glx and vulkan use 24+).
+#define EGL_ATTRIB_DEPTH_INDEX 3
 		EGL_RED_SIZE, 4,
 		EGL_GREEN_SIZE, 4,
 		EGL_BLUE_SIZE, 4,
@@ -397,6 +398,12 @@ qboolean EGL_InitDisplay (rendererstate_t *info, int eglplat, void *ndpy, EGLNat
 		{
 			Con_Printf(CON_ERROR "EGL: can't choose config!\n");
 			return false;
+		}
+		if (!numconfig && !info->depthbits)
+		{	//no 24bit depth? settle for 16.
+			attrib[EGL_ATTRIB_DEPTH_INDEX] = 16;
+			if (!qeglChooseConfig(egldpy, attrib, cfgs, countof(cfgs), &numconfig))
+				numconfig = 0;
 		}
 		if (!numconfig)
 		{
