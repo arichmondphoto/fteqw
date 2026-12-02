@@ -6153,6 +6153,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	}
 	if (info->srgb > 0 && (vid.flags & VID_SRGB_FB))
 		vid.flags |= VID_SRGBAWARE;
+	else	//this used to stay set after vid_srgb 0 + vid_restart, keeping linear lighting and hdr (e5bgr9) lightmaps.
+		vid.flags &= ~VID_SRGBAWARE;
 
 	Q_snprintfz(info->subrenderer, sizeof(info->subrenderer), "GPU%i", gpuidx);
 

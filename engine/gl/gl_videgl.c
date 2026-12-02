@@ -476,6 +476,9 @@ qboolean EGL_InitWindow (rendererstate_t *info, int eglplat, void *nwindow, EGLN
 		};
 		eglsurf = qeglCreateWindowSurface(egldpy, cfg, windowid, info->srgb?wndattrib:NULL);
 	}
+	vid.flags &= ~VID_SRGB_CAPABLE;
+	if (eglsurf != EGL_NO_SURFACE && info->srgb && eglplat != EGL_PLATFORM_DEVICE_EXT && qeglCreatePlatformWindowSurface)
+		vid.flags |= VID_SRGB_CAPABLE;	//we got an sRGB window surface, so GLDraw_Init can turn on GL_FRAMEBUFFER_SRGB and go sRGB-aware like glx/sdl/vulkan do.
 	if (eglsurf == EGL_NO_SURFACE)
 	{
 		int err = qeglGetError();
