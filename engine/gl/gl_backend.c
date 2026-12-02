@@ -5850,15 +5850,30 @@ void GLBE_UpdateLightmaps(void)
 			}
 			else
 			{
+				//only send the columns that changed too, not just the rows (a dlight usually touches a small patch of a large lightmap).
+				//needs GL_UNPACK_ROW_LENGTH (gl1.1, gles3), otherwise send whole rows like before.
+				int l = lm->rectchange.l, r = lm->rectchange.r;
+				qboolean subrect = (!gl_config.gles || gl_config.glversion >= 3.0) && (l > 0 || r < lm->width);
+				if (l < 0 || r > lm->width || l >= r)
+					subrect = false;
+				if (!subrect)
+				{
+					l = 0;
+					r = lm->width;
+				}
 				GL_MTBind(0, GL_TEXTURE_2D, lm->lightmap_texture);
+				if (subrect)
+					qglPixelStorei(GL_UNPACK_ROW_LENGTH, lm->width);
 				if (lm->pbo_handle)
 				{
 					qglBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, lm->pbo_handle);
-					qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, t, lm->width, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, (char*)NULL + t*lm->width*lm->pixbytes);
+					qglTexSubImage2D(GL_TEXTURE_2D, 0, l, t, r-l, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, (char*)NULL + (t*lm->width+l)*lm->pixbytes);
 					qglBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, 0);
 				}
 				else
-					qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, t, lm->width, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, lm->lightmaps+t*lm->width*lm->pixbytes);
+					qglTexSubImage2D(GL_TEXTURE_2D, 0, l, t, r-l, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, lm->lightmaps+(t*lm->width+l)*lm->pixbytes);
+				if (subrect)
+					qglPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 			}
 			lm->modified = false;
 			lm->rectchange.l = lm->width;
