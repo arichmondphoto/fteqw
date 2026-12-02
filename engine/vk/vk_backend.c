@@ -271,6 +271,8 @@ typedef struct
 	batch_t *wbatches;
 
 	VkDescriptorBufferInfo ubo_entity;
+	vkcbuf_entity_t ubo_entity_cpu;	//cpu-side copy of what's in ubo_entity, so per-batch tweaks (lightstyles) can make a modified copy without reading back from mapped memory.
+	float ubo_entity_lmbase;		//lightmap scale for the current entity, before any lightstyle scaling.
 	VkDescriptorBufferInfo ubo_light;
 	vec4_t lightinfo;	//org+radius
 
@@ -790,7 +792,10 @@ void VKBE_Init(void)
 	memset(&shaderstate, 0, sizeof(shaderstate));
 	shaderstate.inited = true;
 	for (i = 0; i < MAXRLIGHTMAPS; i++)
+	{
 		shaderstate.dummybatch.lightmap[i] = -1;
+		shaderstate.dummybatch.lmlightstyle[i] = INVALID_LIGHTSTYLE;
+	}
 
 	shaderstate.identitylighting = 1;
 	shaderstate.identitylightmap = 1;
@@ -3146,6 +3151,53 @@ static void BE_SetupAccelerationDescriptor(VkDescriptorSet set, VkWriteDescripto
 }
 #endif
 
+//e_lmscale depends on the batch's lightstyles, which aren't known when the entity's ubo is written (BE_RotateForEntity).
+//work out what this batch needs (matching gl's SP_E_LMSCALE) and, if it differs, stream a modified copy of the entity ubo.
+static void BE_ApplyBatchLightmapScale(int perm)
+{
+	vec4_t want[MAXRLIGHTMAPS];
+	const batch_t *b = shaderstate.curbatch;
+	float base = shaderstate.ubo_entity_lmbase;
+	int j;
+	lightstyleindex_t st;
+	vkcbuf_entity_t *cbe;
+
+	if (!b)
+		return;
+#if MAXRLIGHTMAPS > 1
+	if (perm & PERMUTATION_LIGHTSTYLES)
+	{	//each lightmap is scaled by its own style's current value; unused slots contribute nothing.
+		for (j = 0; j < MAXRLIGHTMAPS; j++)
+		{
+			st = b->lmlightstyle[j];
+			if (st == INVALID_LIGHTSTYLE || st >= cl_max_lightstyles)
+			{
+				for (; j < MAXRLIGHTMAPS; j++)
+					Vector4Set(want[j], 0, 0, 0, 1);
+				break;
+			}
+			Vector4Set(want[j], base*d_lightstylevalue[st]/256.0f, base*d_lightstylevalue[st]/256.0f, base*d_lightstylevalue[st]/256.0f, 1);
+		}
+	}
+	else
+#endif
+	{	//a single lightmap. cpu-composited lightmaps have no style (already scaled), otherwise apply the one style.
+		float sc = base;
+		st = b->lmlightstyle[0];
+		if (st != INVALID_LIGHTSTYLE && st < cl_max_lightstyles)
+			sc *= d_lightstylevalue[st]/256.0f;
+		for (j = 0; j < MAXRLIGHTMAPS; j++)
+			Vector4Set(want[j], sc, sc, sc, 1);
+	}
+
+	if (!memcmp(want, shaderstate.ubo_entity_cpu.e_lmscale, sizeof(want)))
+		return;	//already what's bound (the common case: cpu lightmaps, or the same style as the last batch).
+	memcpy(shaderstate.ubo_entity_cpu.e_lmscale, want, sizeof(want));
+	cbe = VKBE_AllocateStreamingSpace(DB_UBO, (sizeof(*cbe) + 0x0ff) & ~0xff, &shaderstate.ubo_entity.buffer, &shaderstate.ubo_entity.offset);
+	memcpy(cbe, &shaderstate.ubo_entity_cpu, sizeof(*cbe));
+	shaderstate.ubo_entity.range = sizeof(*cbe);
+}
+
 static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned int shaderbits, unsigned int idxcount)
 {
 	int perm = 0;
@@ -3164,7 +3216,12 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 		perm |= PERMUTATION_FOG;
 //	if (r_glsl_offsetmapping.ival && TEXLOADED(shaderstate.curtexnums->bump))
 //		perm |= PERMUTATION_OFFSET;
+#if MAXRLIGHTMAPS > 1
+	if (shaderstate.curbatch->lightmap[1] >= 0)	//gpu-blended lightstyles (eg: q3/rbsp maps with multiple lightmaps per surface), as gl does.
+		perm |= PERMUTATION_LIGHTSTYLES;
+#endif
 	perm &= p->supportedpermutations;
+	BE_ApplyBatchLightmapScale(perm);
 
 	BE_BindPipeline(p, shaderbits, VKBE_ApplyShaderBits(pass->shaderbits), perm);
 	if (!shaderstate.rc.activepipeline)
@@ -4480,8 +4537,7 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 	float modelmatrix[16];
 	float *m = modelmatrix;
 	float *proj;
-	vkcbuf_entity_t *fte_restrict cbe = VKBE_AllocateStreamingSpace(DB_UBO, (sizeof(*cbe) + 0x0ff) & ~0xff, &shaderstate.ubo_entity.buffer, &shaderstate.ubo_entity.offset);
-	shaderstate.ubo_entity.range = sizeof(*cbe);
+	vkcbuf_entity_t *fte_restrict cbe = &shaderstate.ubo_entity_cpu;	//built here, then copied to the gpu at the end.
 
 	shaderstate.curentity = e;
 
@@ -4700,6 +4756,7 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 //		sc *= d_lightstylevalue[s]/256.0f;
 
 		Vector4Set(cbe->e_lmscale[i], sc, sc, sc, 1);
+		shaderstate.ubo_entity_lmbase = sc;
 	}
 
 	R_FetchPlayerColour(e->topcolour, cbe->e_uppercolour);		cbe->pad4 = 0;
@@ -4716,6 +4773,9 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 	cbe->w_fogdensity = r_refdef.globalfog.density;
 	cbe->w_fogdepthbias = r_refdef.globalfog.depthbias;
 	Vector2Set(cbe->pad7, 0, 0);
+
+	memcpy(VKBE_AllocateStreamingSpace(DB_UBO, (sizeof(*cbe) + 0x0ff) & ~0xff, &shaderstate.ubo_entity.buffer, &shaderstate.ubo_entity.offset), cbe, sizeof(*cbe));
+	shaderstate.ubo_entity.range = sizeof(*cbe);
 
 	/*ndr = (e->flags & RF_DEPTHHACK)?0.333:1;
 	if (ndr != shaderstate.rc.depthrange)
