@@ -2715,6 +2715,7 @@ static void VK_Shutdown_PostProc(void)
 
 	vk.scenepp_waterwarp = NULL;
 	vk.scenepp_antialias = NULL;
+	vk.scenepp_rescale = NULL;	//was missed, so it dangled after the shaders were flushed (eg: gl->vk vid_restart) and crashed in R2D_Image.
 }
 static void VK_Init_PostProc(void)
 {
@@ -3540,8 +3541,8 @@ void	VK_R_RenderView				(void)
 	}
 	else if (r_refdef.flags & RDF_RENDERSCALE)
 	{
-		if (!vk.scenepp_rescale)
-			vk.scenepp_rescale = R_RegisterShader("fte_rescaler", 0, 
+		//look it up every time: it's a cheap hash lookup, and a cached pointer goes stale whenever the shader system is flushed.
+		vk.scenepp_rescale = R_RegisterShader("fte_rescaler", 0, 
 				"{\n"
 					"program default2d\n"
 					"{\n"
