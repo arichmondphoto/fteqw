@@ -2,6 +2,11 @@
 
 #include "quakedef.h"
 #include "winquake.h"
+#if defined(__APPLE__) && !defined(FTE_TARGET_WEB)
+#include <spawn.h>
+#include <sys/wait.h>
+extern char **environ;
+#endif
 #include "fs.h"
 
 
@@ -4472,6 +4477,32 @@ void M_Menu_ModelViewer_f(void)
 }
 #endif
 
+#if defined(__APPLE__) && !defined(FTE_TARGET_WEB)
+//when running from FTEQW.app, SDL's base path (our binarydir) is the bundle's Contents/Resources, which is where id1 goes.
+static const char *Mods_AppBundleDataPath(void)
+{
+	if (host_parms.binarydir && strstr(host_parms.binarydir, ".app/Contents/"))
+		return host_parms.binarydir;
+	return NULL;
+}
+//running from FTEQW.app with no game data: show the user the folder to copy id1 into (just once).
+static void Mods_OpenAppBundleFolder(void)
+{
+	static qboolean opened;
+	char *argv[3];
+	pid_t pid;
+	const char *path = Mods_AppBundleDataPath();
+	if (opened || !path)
+		return;
+	opened = true;
+	argv[0] = "/usr/bin/open";
+	argv[1] = (char*)path;
+	argv[2] = NULL;
+	if (!posix_spawn(&pid, argv[0], NULL, NULL, argv, environ))
+		waitpid(pid, NULL, 0);	//open returns straight away, this just avoids leaving a zombie.
+}
+#endif
+
 static void Mods_Draw(int x, int y, struct menucustom_s *c, struct emenu_s *m)
 {
 	int i = c->dint;
@@ -4480,6 +4511,10 @@ static void Mods_Draw(int x, int y, struct menucustom_s *c, struct emenu_s *m)
 	if (!mod && !i)
 	{
 		float scale[] = {8,8};
+
+#if defined(__APPLE__) && !defined(FTE_TARGET_WEB)
+		Mods_OpenAppBundleFolder();
+#endif
 
 		m->height = vid.height;
 
@@ -4510,10 +4545,17 @@ static void Mods_Draw(int x, int y, struct menucustom_s *c, struct emenu_s *m)
 					"Try providing packages/gamedirs via drag+drop.\n"
 					"%s", Cmd_Exists("sys_openfile")?"Or click to add a package\n":""
 #else
-	#ifndef ANDROID
+	#if defined(__APPLE__)
+					"%s"
+					"\nExpected data path:\n^a%s",
+						Mods_AppBundleDataPath()?"Copy your Quake id1 folder into the folder that just opened.\n(the pak files inside must be lower case: pak0.pak, pak1.pak)\n":"You may need to use -basedir $PATHTOGAME on the commandline.\n",
+						Mods_AppBundleDataPath()?Mods_AppBundleDataPath():com_gamepath
+	#else
+		#ifndef ANDROID
 					"You may need to use -basedir $PATHTOGAME on the commandline.\n"
-	#endif
+		#endif
 					"\nExpected data path:\n^a%s", com_gamepath
+	#endif
 #endif
 					), CON_WHITEMASK, 0, font_default, scale);
 		return;

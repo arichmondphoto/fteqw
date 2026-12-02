@@ -154,12 +154,14 @@ jobs:
       - name: Attach macOS docs
         run: |
           cat <<EOF > engine/release/fte_macos.txt
-          FTEQW.app (fteqw-macos-arm64.app.zip):
-          Unzip it, put FTEQW.app in your Quake folder next to id1, and open it.
-          The app isn't notarised, so macOS will refuse to open it at first. Either right-click it
-          and choose Open, or run:
-          xattr -dr com.apple.quarantine FTEQW.app
-          It includes SDL2 and needs macOS 11 or later, so homebrew isn't needed.
+          FTEQW.app (fteqw-macos-arm64.app.zip), macOS 11 or later, no homebrew needed:
+          1. Unzip it and move FTEQW.app to your Applications folder.
+          2. The app isn't notarised, so clear the download quarantine first:
+             xattr -dr com.apple.quarantine /Applications/FTEQW.app
+          3. Copy your Quake id1 folder into FTEQW.app/Contents/Resources
+             (right-click the app > Show Package Contents). Opening the app without
+             id1 opens that folder for you.
+          Settings and saves go in ~/Library/Application Support/fte.
 
           Standalone binaries:
           To allow executables to run issue for example:

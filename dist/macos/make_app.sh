@@ -35,14 +35,24 @@ cp "$BIN" "$EXE"
 chmod 755 "$EXE"
 cp "$HERE/FTEQW.icns" "$APP/Contents/Resources/FTEQW.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+printf '%s\n' "Copy the id1 folder from your Steam/GOG/CD install of Quake into this folder (FTEQW.app/Contents/Resources). The files inside should be lower case: id1/pak0.pak and id1/pak1.pak." > "$APP/Contents/Resources/put_id1_here.txt"
 cat > "$APP/Contents/Resources/README.txt" <<'EOF'
-Put FTEQW.app in your Quake folder, next to the id1 folder (the one containing pak0.pak),
-and double-click it.
+FTEQW.app keeps its game data inside the app:
+  1. Move FTEQW.app to your Applications folder.
+  2. Clear the download quarantine (the app isn't notarised), in Terminal:
+         xattr -dr com.apple.quarantine /Applications/FTEQW.app
+  3. Right-click FTEQW.app, choose Show Package Contents, open Contents/Resources,
+     and copy your Quake id1 folder in there. (If you just open the app without id1,
+     it opens that folder for you.)
 
-To use game data somewhere else, run for example:
-    open FTEQW.app --args -basedir "/path/to/quake"
+Do step 2 before step 3: adding id1 changes the app's contents, which macOS would
+otherwise treat as a damaged download.
 
-Settings and saves go in the game folder, or in ~/.local/share/fte if the game folder isn't writable.
+Settings and saves go in ~/Library/Application Support/fte, so replacing the app with
+a newer build keeps them (copy id1 into the new one).
+
+To use game data from somewhere else instead:
+    open /Applications/FTEQW.app --args -basedir "/path/to/quake"
 EOF
 
 # copy in homebrew (or other non-system) libraries and rewrite the load paths to point inside the bundle.
