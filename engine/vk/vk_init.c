@@ -861,11 +861,13 @@ static qboolean VK_CreateSwapChain(void)
 			//always favour colour spaces we actually understand. (this used to be &&'d together, which can never be true,
 			//so the colour space was ignored and with compositors that expose colour management (eg: kde 6)
 			//we could end up on a bt709/p3/passthrough colour space, making everything look washed out or off.)
-			if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)				//sRGB
-				priority += 1024;
-			else if (vid_srgb.ival > 1 && (
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT ||		//scRGB
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT))			//linear vaugely like sRGB
+			//with vid_srgb 2+ we want the extended (scRGB/HDR-capable) spaces ahead of plain sRGB, so an HDR desktop gets
+			//values above 1.0 passed through instead of clamped.
+			if (vid_srgb.ival > 1 && (
+				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT ||		//linear scRGB (fp16)
+				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT))		//nonlinear scRGB
+				priority += 2048;
+			else if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)		//sRGB
 				priority += 1024;
 
 			if (priority > curpri)
