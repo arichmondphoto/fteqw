@@ -4028,21 +4028,33 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 }
 
 //vk_presentskip: should this frame be rendered offscreen and not presented?
-//we present only when the previous present has reached the screen, so a swapchain image is always free and we never
-//block waiting for one (on MoltenVK that wait is CAMetalLayer nextDrawable, which capped us at the compositor's pace).
+//we present about once per display refresh, so a swapchain image is (almost) always free and we never block waiting for
+//one (on MoltenVK that wait is CAMetalLayer nextDrawable, which capped us at the compositor's pace).
+float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown).
 static qboolean VK_ShouldSkipPresent(void)
 {
 #ifdef VK_KHR_present_wait
+	double now, interval;
 	if (!vk.skipbuf || !qvkWaitForPresentKHR || vk.vsync || vk.neednewswapchain)
 		return false;
 	if (!vk.presentqueued)
 		return false;	//nothing presented yet on this swapchain.
-	//note: the swapchain is also used by the submission thread's presents. MoltenVK's wait is internally synchronised.
-	if (qvkWaitForPresentKHR(vk.device, vk.swapchain, vk.presentqueued, 0) == VK_SUCCESS)
-		return false;	//the last one we sent has been shown. present this one.
-	if (Sys_DoubleTime() - vk.lastpresenttime > 0.1)
-		return false;	//safety net: nothing has reached the screen for a while (hidden window?). present anyway.
-	return true;
+	now = Sys_DoubleTime();
+	if (now - vk.lastpresenttime > 0.1)
+		return false;	//safety net: never go this long without presenting.
+
+	//pace presents to the display's refresh rate. waiting for each present to be reported as shown (present_wait)
+	//was too irregular on MoltenVK, giving visible stutter/freezes. timing them gives steady pacing instead.
+	interval = 1.0 / ((vk_displayhz > 0)?vk_displayhz:60);
+	if (now - vk.lastpresenttime < interval*0.95)
+		return true;	//already presented a frame for this refresh. render offscreen.
+
+	//time for a new one, but don't pile presents up: with 3 drawables, if the last 2 still haven't been shown then a
+	//new present would just make us wait for a drawable again. (note: the swapchain is also used by the submission
+	//thread's presents. MoltenVK's wait is internally synchronised.)
+	if (vk.presentqueued >= 2 && qvkWaitForPresentKHR(vk.device, vk.swapchain, vk.presentqueued-1, 0) != VK_SUCCESS)
+		return true;
+	return false;
 #else
 	return false;
 #endif

@@ -545,6 +545,15 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 
 	SDL_SetWindowMinimumSize(sdlwindow, 320, 200);
 
+#if defined(VKQUAKE) && !SDL_VERSION_ATLEAST(3,0,0)
+	{	//vk_presentskip paces presented frames to the display's refresh rate.
+		extern float vk_displayhz;
+		SDL_DisplayMode dm;
+		int d = SDL_GetWindowDisplayIndex(sdlwindow);
+		vk_displayhz = (d >= 0 && !SDL_GetCurrentDisplayMode(d, &dm) && dm.refresh_rate > 0)?dm.refresh_rate:0;
+	}
+#endif
+
 	if (usemode)
 	{
 #if SDL_VERSION_ATLEAST(3,0,0)
