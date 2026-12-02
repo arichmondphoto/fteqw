@@ -858,10 +858,15 @@ static qboolean VK_CreateSwapChain(void)
 				break;
 			}
 
-			if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR &&				//sRGB
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT &&	//scRGB
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)			//linear vaugely like sRGB
-				priority += 512;	//always favour supported colour spaces.
+			//always favour colour spaces we actually understand. (this used to be &&'d together, which can never be true,
+			//so the colour space was ignored and with compositors that expose colour management (eg: kde 6)
+			//we could end up on a bt709/p3/passthrough colour space, making everything look washed out or off.)
+			if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)				//sRGB
+				priority += 1024;
+			else if (vid_srgb.ival > 1 && (
+				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT ||		//scRGB
+				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT))			//linear vaugely like sRGB
+				priority += 1024;
 
 			if (priority > curpri)
 			{
@@ -881,6 +886,7 @@ static qboolean VK_CreateSwapChain(void)
 				swapinfo.imageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 		}
 
+		Con_DPrintf("Vulkan swapchain format %i, colour space %i\n", swapinfo.imageFormat, swapinfo.imageColorSpace);
 		if (vk.backbufformat != swapinfo.imageFormat)
 		{
 			VK_DestroyRenderPasses();
