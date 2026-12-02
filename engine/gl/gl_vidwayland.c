@@ -1743,6 +1743,23 @@ pwl_display_roundtrip(w.display);
 	case QR_VULKAN:
 		{
 			const char *extnames[] = {VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+			#ifdef XDG_SHELL_NAME
+				if (w.xdg_toplevel)
+				{	//xdg_shell forbids attaching a buffer before the first configure (unconfigured_buffer protocol error).
+					//the vulkan driver attaches+commits on its first present, so do the initial empty commit and wait for
+					//the configure here, otherwise the compositor kills our connection and the window never appears.
+					w.wait_for_configure = true;
+					pwl_surface_commit(w.surface);
+					while (w.wait_for_configure)
+					{
+						if (pwl_display_dispatch(w.display) == -1)
+						{
+							Con_Printf(CON_ERROR "wayland connection lost while waiting for the window to be configured.\n");
+							return false;
+						}
+					}
+				}
+			#endif
 			if (VK_Init(info, extnames, countof(extnames), WLVK_SetupSurface, NULL))
 				return WL_NameAndShame();
 			Con_Printf(CON_ERROR "Unable to initialise vulkan-on-wayland.\n");
