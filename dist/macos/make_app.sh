@@ -4,6 +4,11 @@
 # usage: dist/macos/make_app.sh <engine binary> <output dir> [version]
 #   eg:  dist/macos/make_app.sh engine/release/fteqw-glsdl2 engine/release 1.06
 #
+# optional: SDL2_LIB=/path/to/SDL2.framework/Versions/A/SDL2 bundles that SDL2 instead of the one the binary
+# was linked against. homebrew's 'sdl2' is now sdl2-compat, a shim that dlopens homebrew's SDL3 at runtime
+# (which dylibbundler can't see) and is built for the build machine's macOS version, so release builds
+# should use the official SDL2 framework from libsdl.org instead.
+#
 # needs: dylibbundler (brew install dylibbundler) plus the Xcode command line tools (otool, codesign).
 # Non-system dylibs the binary links against (homebrew's SDL2, etc) get copied into
 # Contents/Frameworks and the binary is pointed at them, so the app runs without homebrew.
@@ -42,6 +47,24 @@ EOF
 
 # copy in homebrew (or other non-system) libraries and rewrite the load paths to point inside the bundle.
 dylibbundler -cd -of -b -x "$EXE" -d "$FW/" -p @executable_path/../Frameworks/
+
+SDLDST="$FW/libSDL2-2.0.0.dylib"
+if [ -n "$SDL2_LIB" ] && [ -e "$SDLDST" ]; then
+	# swap in the requested SDL2 (thinned to the binary's architecture), keeping the name the binary now expects.
+	rm -f "$SDLDST"
+	ARCH="$(lipo -archs "$EXE" | awk '{print $1}')"
+	if lipo -archs "$SDL2_LIB" | grep -qw "$ARCH" && [ "$(lipo -archs "$SDL2_LIB" | wc -w)" -gt 1 ]; then
+		lipo "$SDL2_LIB" -thin "$ARCH" -output "$SDLDST"
+	else
+		cp "$SDL2_LIB" "$SDLDST"
+	fi
+	chmod 755 "$SDLDST"
+	install_name_tool -id @executable_path/../Frameworks/libSDL2-2.0.0.dylib "$SDLDST"
+	echo "bundled SDL2 from $SDL2_LIB"
+elif [ -e "$SDLDST" ] && otool -l "$SDLDST" | grep -q 'sdl3'; then
+	echo "error: the bundled SDL2 is homebrew's sdl2-compat, which needs SDL3 at runtime. set SDL2_LIB to a real SDL2." >&2
+	exit 1
+fi
 
 # the minimum macOS version is whatever the newest piece needs (homebrew bottles target the os they were built on).
 minos() {
