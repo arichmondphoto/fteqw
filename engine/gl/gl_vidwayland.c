@@ -349,6 +349,7 @@ static struct wdisplay_s
 	int csdsize;
 	char *csdcaption;
 	qboolean hasssd;	//probably false on gnome.
+	qboolean isfullscreen;	//from the compositor's last xdg_toplevel configure. no csd titlebar while fullscreen.
 	int mousex,mousey;
 
 	//window stuff
@@ -593,6 +594,12 @@ static const struct xdg_surface_listener myxdg_surface_listener =
 
 void xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *xdg_toplevel, int32_t width, int32_t height, struct wl_array *states)
 {
+	size_t i;
+	w.isfullscreen = false;
+	if (states)
+		for (i = 0; i < states->size/sizeof(uint32_t); i++)
+			if (((const uint32_t*)states->data)[i] == 2/*XDG_TOPLEVEL_STATE_FULLSCREEN*/)
+				w.isfullscreen = true;
 	if (!width || !height)
 	{
 		width = w.truewidth;
@@ -1525,7 +1532,7 @@ static void WL_SwapBuffers(void)
 			Cbuf_InsertText("vid_restart", RESTRICT_LOCAL, true);
 			return;
 		}
-		if (w.hasssd)
+		if (w.hasssd || w.isfullscreen)
 			w.csdsize = 0;	//kde's implementation-specific/legacy extension doesn't need us to draw crappy lame CSD junk
 		else if (vid.activeapp && w.relative_mouse_active)
 			w.csdsize = 0;	//kill the csd while using relative mouse coords.

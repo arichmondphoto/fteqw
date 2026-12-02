@@ -5819,14 +5819,15 @@ void GLBE_UpdateLightmaps(void)
 				if (qglTexStorage2D && gl_config.formatinfo[lm->fmt].sizedformat)
 				{
 					qglTexStorage2D(GL_TEXTURE_2D, 1, gl_config.formatinfo[lm->fmt].sizedformat, lm->width, lm->height);
+					//immutable storage starts out undefined, so the first upload has to cover the whole thing, not just the rows that happen to be marked dirty.
 					if (lm->pbo_handle)
 					{
 						qglBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, lm->pbo_handle);
-						qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, t, lm->width, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, (char*)NULL + t*lm->width*lm->pixbytes);
+						qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, lm->width, lm->height, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, NULL);
 						qglBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, 0);
 					}
 					else
-						qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, t, lm->width, b-t, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, lm->lightmaps+t*lm->width*lm->pixbytes);
+						qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, lm->width, lm->height, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type, lm->lightmaps);
 				}
 				else
 					qglTexImage2D(GL_TEXTURE_2D, 0, gl_config.formatinfo[lm->fmt].internalformat,	lm->width, lm->height, 0, gl_config.formatinfo[lm->fmt].format, gl_config.formatinfo[lm->fmt].type,	lm->lightmaps);
