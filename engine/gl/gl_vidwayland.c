@@ -25,6 +25,8 @@ kwin unstable protocools:
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <poll.h>
+#include <errno.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include "quakedef.h"
@@ -68,6 +70,11 @@ static void (*pwl_display_disconnect)(struct wl_display *display);
 static int (*pwl_display_dispatch)(struct wl_display *display);
 static int (*pwl_display_dispatch_pending)(struct wl_display *display);
 static int (*pwl_display_roundtrip)(struct wl_display *display);
+static int (*pwl_display_prepare_read)(struct wl_display *display);
+static int (*pwl_display_read_events)(struct wl_display *display);
+static void (*pwl_display_cancel_read)(struct wl_display *display);
+static int (*pwl_display_flush)(struct wl_display *display);
+static int (*pwl_display_get_fd)(struct wl_display *display);
 
 static struct wl_proxy *(*pwl_proxy_marshal_constructor)(struct wl_proxy *proxy, uint32_t opcode, const struct wl_interface *interface, ...);
 static struct wl_proxy *(*pwl_proxy_marshal_constructor_versioned)(struct wl_proxy *proxy, uint32_t opcode, const struct wl_interface *interface, uint32_t version, ...);
@@ -99,6 +106,11 @@ static dllfunction_t waylandexports_wl[] =
 	{(void**)&pwl_display_dispatch,						"wl_display_dispatch"},
 	{(void**)&pwl_display_dispatch_pending,				"wl_display_dispatch_pending"},
 	{(void**)&pwl_display_roundtrip,					"wl_display_roundtrip"},
+	{(void**)&pwl_display_prepare_read,					"wl_display_prepare_read"},
+	{(void**)&pwl_display_read_events,					"wl_display_read_events"},
+	{(void**)&pwl_display_cancel_read,					"wl_display_cancel_read"},
+	{(void**)&pwl_display_flush,						"wl_display_flush"},
+	{(void**)&pwl_display_get_fd,						"wl_display_get_fd"},
 	{(void**)&pwl_proxy_marshal_constructor,			"wl_proxy_marshal_constructor"},
 	{(void**)&pwl_proxy_marshal_constructor_versioned,	"wl_proxy_marshal_constructor_versioned"},
 	{(void**)&pwl_proxy_destroy,						"wl_proxy_destroy"},
@@ -232,6 +244,11 @@ static inline void pwl_surface_destroy(struct wl_surface *wl_surface)		{ pwl_pro
 #define pwl_display_dispatch				wl_display_dispatch
 #define pwl_display_dispatch_pending		wl_display_dispatch_pending
 #define pwl_display_roundtrip				wl_display_roundtrip
+#define pwl_display_prepare_read			wl_display_prepare_read
+#define pwl_display_read_events				wl_display_read_events
+#define pwl_display_cancel_read				wl_display_cancel_read
+#define pwl_display_flush					wl_display_flush
+#define pwl_display_get_fd					wl_display_get_fd
 
 #define pwl_proxy_marshal					wl_proxy_marshal
 #define pwl_proxy_marshal_constructor		wl_proxy_marshal_constructor
@@ -1418,6 +1435,35 @@ qboolean WL_MayRefresh(void)
 	}
 	return true;
 }
+//non-blocking event pump: send our queued requests (eg: pongs), read whatever the compositor has sent, and dispatch it.
+//dispatch_pending alone never reads the socket. EGL's swap happens to read it for us, but the vulkan WSI doesn't,
+//so without this keyboard/pointer/focus events and xdg_wm_base pings were never seen - the compositor then
+//flags us as unresponsive (greyed out) and input stops.
+static qboolean WL_PumpEvents(void)
+{
+	struct pollfd pfd;
+	while (pwl_display_prepare_read(w.display) != 0)
+	{
+		if (pwl_display_dispatch_pending(w.display) < 0)
+			return false;
+	}
+	if (pwl_display_flush(w.display) < 0 && errno != EAGAIN)
+	{
+		pwl_display_cancel_read(w.display);
+		return false;
+	}
+	pfd.fd = pwl_display_get_fd(w.display);
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	if (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
+	{
+		if (pwl_display_read_events(w.display) < 0)
+			return false;
+	}
+	else
+		pwl_display_cancel_read(w.display);
+	return pwl_display_dispatch_pending(w.display) >= 0;
+}
 static void frame_handle_done(void *data, struct wl_callback *callback, uint32_t time)
 {
 	pwl_proxy_destroy((struct wl_proxy *)callback);
@@ -1469,7 +1515,7 @@ static void WL_SwapBuffers(void)
 
 		EGL_SwapBuffers();
 		//wl_surface_damage(w.surface, 0, 0, vid.pixelwidth, vid.pixelheight);
-		if (pwl_display_dispatch_pending(w.display) < 0)
+		if (!WL_PumpEvents())
 		{
 			Con_Printf(CON_ERROR "wayland connection was lost. Restarting video\n");
 			Cbuf_InsertText("vid_restart", RESTRICT_LOCAL, true);
@@ -1490,7 +1536,7 @@ static void WL_SwapBuffers(void)
 		break;
 #endif
 	case QR_VULKAN:
-		if (pwl_display_dispatch_pending(w.display) < 0)
+		if (!WL_PumpEvents())
 		{
 			Con_Printf(CON_ERROR "wayland connection was lost. Restarting video\n");
 			Cbuf_InsertText("vid_restart", RESTRICT_LOCAL, true);
