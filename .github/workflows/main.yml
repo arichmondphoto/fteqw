@@ -193,6 +193,9 @@ jobs:
           [ -f fteqw64.db ] && mv fteqw64.db fteqw64-znver4-debug
           echo "Symbolising the reported vid_restart (gl->vk) crash, if this build is the same as the one that crashed:"
           addr2line -f -i -C -e fteqw64-znver4-debug 0xd084c 0xf90e2 0x420df6 0x1013fc 0x2f824c 0x8b16d || true
+          objdump -d --no-show-raw-insn --start-address=0xd07c0 --stop-address=0xd0860 fteqw64-znver4-debug | tail -n +7 || true
+          echo ----
+          objdump -d --no-show-raw-insn --start-address=0xf9060 --stop-address=0xf90f0 fteqw64-znver4-debug | tail -n +7 || true
           cat <<EOF > fte_linux64_znver4.txt
           fteqw64-znver4: FTEQW for x86_64 Linux, compiled for AMD Zen 4 CPUs (-O2 -march=znver4, LTO),
           eg: Ryzen 7 7840HS / Radeon 780M laptops. It needs AVX-512, so it won't start on older CPUs
