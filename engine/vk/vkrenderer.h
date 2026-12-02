@@ -426,7 +426,14 @@ extern struct vulkaninfo_s
 		} *frameendjobs;
 
 		struct vk_rendertarg *backbuf;
+		qboolean skippresent;	//rendered into vk.skipbuf instead of a swapchain image, and not presented (see vk_presentskip).
+		uint64_t presentid;		//VK_KHR_present_id value for this frame's present, 0 if none.
 	} *frame, *unusedframes;
+	struct vk_rendertarg *skipbuf;	//offscreen stand-in for a swapchain image, for frames we don't present. NULL when present skipping is off.
+	uint64_t presentqueued;			//last present id handed to the submission thread (per swapchain).
+	double lastpresenttime;
+	qboolean khr_present_id;
+	qboolean khr_present_wait;
 	struct vk_frameend *frameendjobs;
 	uint32_t backbuf_count;
 
