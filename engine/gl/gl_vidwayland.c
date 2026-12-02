@@ -1439,6 +1439,7 @@ qboolean WL_MayRefresh(void)
 //dispatch_pending alone never reads the socket. EGL's swap happens to read it for us, but the vulkan WSI doesn't,
 //so without this keyboard/pointer/focus events and xdg_wm_base pings were never seen - the compositor then
 //flags us as unresponsive (greyed out) and input stops.
+extern cvar_t vid_vsync;
 static qboolean WL_PumpEvents(void)
 {
 	struct pollfd pfd;
@@ -1506,8 +1507,11 @@ static void WL_SwapBuffers(void)
 		if (R2D_Flush)
 			R2D_Flush();
 
+		if (!*vid_vsync.string || vid_vsync.ival)
 		{
 			// Register a frame callback to know when we need to draw the next frame
+			// (only with vsync on: WL_MayRefresh then waits for it, which caps us at the compositor's refresh rate
+			// even when the user turned vsync off. with vsync off, eglSwapInterval(0) already stops mesa blocking.)
 			struct wl_callback *callback = pwl_surface_frame(w.surface);
 			w.waylandisblocking = true;
 			pwl_callback_add_listener(callback, &frame_listener, NULL);
