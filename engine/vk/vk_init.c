@@ -21,6 +21,7 @@ static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requir
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
 static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH, "With vsync off, don't present a frame while the previous one still hasn't reached the screen: render it offscreen instead and carry on. This stops the game waiting for a free swapchain image (macOS/MoltenVK only has 3, and waits for the compositor to return them), uncapping the framerate and showing the newest frame. Experimental, default off. 1 to enable where VK_KHR_present_wait is available. With developer 1 it reports how many frames were presented/skipped each second.");
+static cvar_t vk_presentskip_hz				= CVARFD("vk_presentskip_hz",			"0", CVAR_ARCHIVE, "How many frames per second vk_presentskip actually sends to the screen. Higher means lower input latency, but too high (beyond what the compositor accepts, ~140 for MoltenVK at 5K) brings back the waiting. 0 = twice the display's refresh rate.");
 #ifdef VK_KHR_present_wait
 static PFN_vkWaitForPresentKHR qvkWaitForPresentKHR;
 #endif
@@ -54,6 +55,7 @@ void VK_RegisterVulkanCvars(void)
 	Cvar_Register (&vk_khr_dedicated_allocation,	VKRENDEREROPTIONS);
 	Cvar_Register (&vk_khr_push_descriptor,			VKRENDEREROPTIONS);
 	Cvar_Register (&vk_presentskip,					VKRENDEREROPTIONS);
+	Cvar_Register (&vk_presentskip_hz,				VKRENDEREROPTIONS);
 	Cvar_Register (&vk_amd_rasterization_order,		VKRENDEREROPTIONS);
 #ifdef VK_KHR_fragment_shading_rate
 	Cvar_Register (&vK_khr_fragment_shading_rate,	VKRENDEREROPTIONS);
@@ -4054,7 +4056,12 @@ static qboolean VK_ShouldSkipPresent(void)
 	else
 	{	//present once per display refresh, render the frames in between offscreen.
 		//(present_wait completions were too irregular on MoltenVK to pace by, so this is purely timed.)
-		interval = 1.0 / ((vk_displayhz > 0)?vk_displayhz:60);
+		//presenting only once per refresh on our own timer added up to a refresh of latency (it isn't synced to the
+		//display), so by default present at twice the refresh rate: the compositor always has a recent frame.
+		double hz = vk_presentskip_hz.value;
+		if (hz <= 0)
+			hz = 2 * ((vk_displayhz > 0)?vk_displayhz:60);
+		interval = 1.0 / hz;
 		skip = (now - vk.lastpresenttime < interval*0.95);
 	}
 
@@ -4065,7 +4072,7 @@ static qboolean VK_ShouldSkipPresent(void)
 	if (now - vk_presentstats.since >= 1)
 	{
 		if (developer.ival && vk_presentstats.since)
-			Con_Printf("vk_presentskip: %u presented, %u offscreen, %u forced (%.0fHz pacing)\n", vk_presentstats.presented, vk_presentstats.skipped, vk_presentstats.safety, (vk_displayhz > 0)?vk_displayhz:60);
+			Con_Printf("vk_presentskip: %u presented, %u offscreen, %u forced (%.0fHz pacing)\n", vk_presentstats.presented, vk_presentstats.skipped, vk_presentstats.safety, (vk_presentskip_hz.value > 0)?vk_presentskip_hz.value:2*((vk_displayhz > 0)?vk_displayhz:60));
 		memset(&vk_presentstats, 0, sizeof(vk_presentstats));
 		vk_presentstats.since = now;
 	}
