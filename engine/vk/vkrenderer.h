@@ -320,6 +320,7 @@ extern struct vulkaninfo_s
 #endif
 #ifdef VK_KHR_ray_query
 	qboolean		khr_ray_query;
+	qboolean		khr_portability_subset;	//MoltenVK and other non-conformant 'portability' implementations.
 #endif
 #ifdef VK_KHR_acceleration_structure
 	qboolean		khr_acceleration_structure;

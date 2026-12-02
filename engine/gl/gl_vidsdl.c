@@ -1,4 +1,7 @@
 #include "quakedef.h"
+#ifdef __APPLE__
+	#include <unistd.h>	//access()
+#endif
 
 #ifdef FTE_SDL3
 	#include <SDL3/SDL.h>
@@ -493,6 +496,21 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 #endif
 #ifdef VULKAN_SDL
 	case QR_VULKAN:		
+#ifdef __APPLE__
+		{	//macOS has no vulkan driver of its own: use MoltenVK (vulkan on metal). SDL looks for it when the window
+			//is created, but only in the system library paths, so point it at the copy inside FTEQW.app (or homebrew's).
+			extern quakeparms_t host_parms;
+			char path[MAX_OSPATH];
+			const char *app = host_parms.binarydir?strstr(host_parms.binarydir, ".app/Contents/"):NULL;
+			*path = 0;
+			if (app)
+				Q_snprintfz(path, sizeof(path), "%.*sFrameworks/libMoltenVK.dylib", (int)(app+14-host_parms.binarydir), host_parms.binarydir);
+			if (!*path || access(path, R_OK))
+				Q_strncpyz(path, "/opt/homebrew/lib/libMoltenVK.dylib", sizeof(path));
+			if (!getenv("SDL_VULKAN_LIBRARY") && !access(path, R_OK))
+				setenv("SDL_VULKAN_LIBRARY", path, 0);
+		}
+#endif
 		flags |= SDL_WINDOW_VULKAN;
 		break;
 #endif

@@ -5281,6 +5281,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	VkResult err;
 	VkApplicationInfo app;
 	VkInstanceCreateInfo inst_info;
+	qboolean portabilityenum = false;
 	int gpuidx = 0;
 	const char *extensions[8];
 	uint32_t extensions_count = 0;
@@ -5303,6 +5304,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	} knowndevexts[] =
 	{
 		{&vk.khr_swapchain,					VK_KHR_SWAPCHAIN_EXTENSION_NAME,				NULL,							true, NULL, " Nothing will be drawn!"},
+		{&vk.khr_portability_subset,		"VK_KHR_portability_subset",					NULL,							true, NULL, NULL},	//must be enabled when a device (MoltenVK) offers it.
 		{&vk.khr_get_memory_requirements2,	VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,&vk_khr_get_memory_requirements2,true, NULL, NULL},
 		{&vk.khr_dedicated_allocation,		VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,		&vk_khr_dedicated_allocation,	true, NULL, NULL},
 		{&vk.khr_push_descriptor,			VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,			&vk_khr_push_descriptor,		true, NULL, NULL},
@@ -5348,6 +5350,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	{
 		qboolean surfext = false;
 		uint32_t count, i, j;
+		portabilityenum = false;
 		VkExtensionProperties *ext;
 #ifdef VK_EXT_debug_utils
 		qboolean havedebugutils = false;
@@ -5373,6 +5376,11 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 #endif
 			if (!strcmp(ext[i].extensionName, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME))
 				extensions[extensions_count++] = VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
+			else if (!strcmp(ext[i].extensionName, "VK_KHR_portability_enumeration"))
+			{	//newer vulkan loaders hide 'portability' drivers (MoltenVK on macOS) unless we ask for them.
+				extensions[extensions_count++] = "VK_KHR_portability_enumeration";
+				portabilityenum = true;
+			}
 			else if (sysextnames && !strcmp(ext[i].extensionName, VK_KHR_SURFACE_EXTENSION_NAME))
 			{
 				extensions[extensions_count++] = VK_KHR_SURFACE_EXTENSION_NAME;
@@ -5444,6 +5452,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	inst_info.ppEnabledLayerNames = vklayerlist;
 	inst_info.enabledExtensionCount = extensions_count;
 	inst_info.ppEnabledExtensionNames = extensions;
+	if (portabilityenum)
+		inst_info.flags |= 0x00000001;	//VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
 
 	vrsetup.vrplatform = VR_VULKAN;
 	vrsetup.userctx = &inst_info;
