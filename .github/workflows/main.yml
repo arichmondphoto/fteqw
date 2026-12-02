@@ -88,7 +88,7 @@ jobs:
             make_targets: "gl-rel sv-rel qcc-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
-            os: macos-latest
+            os: macos-15
             # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
             macos_target: "11.0"
             cache_suffix: "-macos11"
@@ -98,7 +98,7 @@ jobs:
             make_targets: "m-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
-            os: macos-latest
+            os: macos-15
             macos_target: "11.0"
             cache_suffix: "-macos11"
             moltenvk: true
@@ -142,7 +142,7 @@ jobs:
 
       - name: Install dependencies (macos)
         run: brew install ${{ matrix.packages }}
-        if: matrix.packages != '' && matrix.os == 'macos-latest'
+        if: matrix.packages != '' && startsWith(matrix.os, 'macos')
 
       - name: Build dependencies
         working-directory: engine
@@ -191,7 +191,7 @@ jobs:
           # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
           ditto -c -k --sequesterRsrc --keepParent FTEQW.app "$ZIPNAME"
           rm -rf FTEQW.app
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
 
       - name: Attach macOS docs
         run: |
@@ -224,7 +224,7 @@ jobs:
           Or start it with: open /Applications/FTEQW.app --args +vid_renderer vk
           EOF
           fi
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
 
       - name: Name and describe the Zen 4 build
         if: matrix.name == 'linux64-znver4'
