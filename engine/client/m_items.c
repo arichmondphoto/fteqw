@@ -905,7 +905,7 @@ static void MenuDraw(emenu_t *menu)
 	}
 	if (menu->predraw)
 		menu->predraw(menu);
-	if (menu->selecteditem && menu->selecteditem->common.type == mt_text)
+	if (menu->selecteditem && menu->selecteditem->common.type == mt_edit)	//edit boxes want typed text (this checked mt_text, a plain label, so SDL text input stayed off and only non-text keys like backspace got through)
 		menu->menu.showosk = true;
 	else
 		menu->menu.showosk = false;
