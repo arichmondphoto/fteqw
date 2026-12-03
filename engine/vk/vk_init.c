@@ -1088,7 +1088,16 @@ static qboolean VK_CreateSwapChain(void)
 			ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
 			ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 			ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-			VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &vk.backbufs[i].colour.image));
+			if (vk.skip.queuefam != vk.queuefam[0])
+			{	//the presenter reads it from another queue family.
+				uint32_t fams[2] = {vk.queuefam[0], vk.skip.queuefam};
+				ici.sharingMode = VK_SHARING_MODE_CONCURRENT;
+				ici.queueFamilyIndexCount = 2;
+				ici.pQueueFamilyIndices = fams;
+				VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &vk.backbufs[i].colour.image));
+			}
+			else
+				VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &vk.backbufs[i].colour.image));
 			DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)vk.backbufs[i].colour.image, "backbuffer (skipped presents)");
 			VK_AllocateBindImageMemory(&vk.backbufs[i].colour, true);
 			if (i == vk.backbuf_count)
@@ -4216,7 +4225,7 @@ static qboolean VK_Presenter_Start(void)
 	VkAssert(vkCreateSemaphore(vk.device, &sci, vkallocationcb, &vk.skip.acquiresem));
 	VkAssert(vkCreateFence(vk.device, &fci, vkallocationcb, &vk.skip.fence));
 	cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	cpci.queueFamilyIndex = vk.queuefam[0];
+	cpci.queueFamilyIndex = vk.skip.queuefam;
 	VkAssert(vkCreateCommandPool(vk.device, &cpci, vkallocationcb, &vk.skip.pool));
 	cbai.commandPool = vk.skip.pool;
 	cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -6320,7 +6329,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		const char *devextensions[1+countof(knowndevexts)];
 		size_t numdevextensions = 0;
 		float queue_priorities[3] = {0.8, 1.0, 1.0};
-		VkDeviceQueueCreateInfo queueinf[2] = {{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO},{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}};
+		VkDeviceQueueCreateInfo queueinf[3] = {{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO},{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO},{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}};
 		VkDeviceCreateInfo devinf = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
 		VkPhysicalDeviceFeatures features;
 		VkPhysicalDeviceFeatures avail;
@@ -6386,7 +6395,6 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		queueinf[1].queueCount = 1;
 		queueinf[1].pQueuePriorities = &queue_priorities[1];
 
-		vk.skip.queuenum = ~0u;
 		if (vk.queuefam[0] == vk.queuefam[1])
 		{
 			devinf.queueCreateInfoCount = 1;
@@ -6404,25 +6412,62 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 					vk.dopresent = VK_DoPresent;	//can't split submit+present onto different queues, so do these on a single thread.
 				Con_DPrintf("Using single queue\n");
 			}
-#ifdef VK_PRESENTER
-			//vk_presentskip's presenter thread needs a queue of its own (in a family that can present), so that waiting
-			//for the screen never holds up the queue the game renders with.
-			if (vk_presentskip.ival && vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2 &&
-				queueprops[queueinf[0].queueFamilyIndex].queueCount > queueinf[0].queueCount)
-			{
-				vk.skip.queuenum = queueinf[0].queueCount++;
-				vk12features.timelineSemaphore = VK_TRUE;	//(core in 1.2)
-				Con_DPrintf("vk_presentskip: using queue %u for presentation\n", vk.skip.queuenum);
-			}
-			else if (vk_presentskip.ival)
-				Con_Printf(CON_WARNING"vk_presentskip: no spare queue (or Vulkan 1.2) available, disabled.\n");
-#endif
 		}
 		else
 		{
 			devinf.queueCreateInfoCount = 2;
 			Con_DPrintf("Using separate queue families\n");
 		}
+
+#ifdef VK_PRESENTER
+		//vk_presentskip's presenter thread needs a queue of its own that can present, so that waiting for the screen
+		//never holds up the queue the game renders with. either a spare queue in the game's family, or (MoltenVK only
+		//ever has one queue per family, but up to four families) the first queue of another family.
+		vk.skip.queuefam = vk.skip.queuenum = ~0u;
+		if (vk_presentskip.ival && vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2)
+		{
+			uint32_t qc, f;
+			vkGetPhysicalDeviceQueueFamilyProperties(vk.gpu, &qc, NULL);
+			if (vk.queuefam[0] == vk.queuefam[1] && queueprops[vk.queuefam[0]].queueCount > queueinf[0].queueCount)
+			{
+				vk.skip.queuefam = vk.queuefam[0];
+				vk.skip.queuenum = queueinf[0].queueCount++;
+			}
+			else for (f = 0; f < qc; f++)
+			{
+				VkBool32 canpresent = false;
+				if (f == vk.queuefam[0] || f == vk.queuefam[1])
+					continue;	//already in use (and full)
+				if (!(queueprops[f].queueFlags & (VK_QUEUE_GRAPHICS_BIT|VK_QUEUE_COMPUTE_BIT|VK_QUEUE_TRANSFER_BIT)) || !queueprops[f].queueCount)
+					continue;	//can't copy images.
+				if (vkGetPhysicalDeviceSurfaceSupportKHR(vk.gpu, f, vk.surface, &canpresent) != VK_SUCCESS || !canpresent)
+					continue;
+				vk.skip.queuefam = f;
+				vk.skip.queuenum = 0;
+				queueinf[devinf.queueCreateInfoCount].pNext = NULL;
+				queueinf[devinf.queueCreateInfoCount].flags = 0;
+				queueinf[devinf.queueCreateInfoCount].queueFamilyIndex = f;
+				queueinf[devinf.queueCreateInfoCount].queueCount = 1;
+				queueinf[devinf.queueCreateInfoCount].pQueuePriorities = &queue_priorities[2];
+				devinf.queueCreateInfoCount++;
+				break;
+			}
+
+			if (vk.skip.queuenum != ~0u)
+			{
+				vk12features.timelineSemaphore = VK_TRUE;	//(core in 1.2)
+				Con_Printf("vk_presentskip: presenting from queue family %u, queue %u (rendering on family %u)\n", vk.skip.queuefam, vk.skip.queuenum, vk.queuefam[0]);
+			}
+			else
+			{
+				Con_Printf(CON_WARNING"vk_presentskip: no spare queue available, disabled.\n");
+				for (f = 0; f < qc; f++)
+					Con_Printf("  queue family %u: %u queues, flags %#x\n", f, queueprops[f].queueCount, queueprops[f].queueFlags);
+			}
+		}
+		else if (vk_presentskip.ival)
+			Con_Printf(CON_WARNING"vk_presentskip: needs Vulkan 1.2 (device offers %u.%u), disabled.\n", VK_VERSION_MAJOR(vk.apiversion), VK_VERSION_MINOR(vk.apiversion));
+#endif
 
 		free(queueprops);
 
@@ -6565,7 +6610,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	if (!qvkWaitSemaphores)
 		vk.skip.queuenum = ~0u;
 	if (vk.skip.queuenum != ~0u)
-		vkGetDeviceQueue(vk.device, vk.queuefam[0], vk.skip.queuenum, &vk.skip.queue);
+		vkGetDeviceQueue(vk.device, vk.skip.queuefam, vk.skip.queuenum, &vk.skip.queue);
 #endif
 
 	vrsetup.vk.instance = vk.instance;
