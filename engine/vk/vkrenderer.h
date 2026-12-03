@@ -450,7 +450,8 @@ extern struct vulkaninfo_s
 		volatile qboolean quit;
 		void *qlock;				//serialises the presenter's queue against vkDeviceWaitIdle.
 		VkQueue queue;
-		uint32_t queuenum;			//index in queuefam[0], ~0u if we couldn't get a spare queue.
+		uint32_t queuefam;			//queue family of the presenter's queue (may differ from the game's on MoltenVK).
+		uint32_t queuenum;			//queue index within queuefam, ~0u if we couldn't get a spare queue.
 		VkCommandPool pool;
 		VkCommandBuffer cbuf;
 		VkFence fence;
