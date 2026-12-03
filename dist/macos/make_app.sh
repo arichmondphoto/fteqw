@@ -4,6 +4,7 @@
 # usage: dist/macos/make_app.sh <engine binary> <output dir> [version]
 #   eg:  dist/macos/make_app.sh engine/release/fteqw-glsdl2 engine/release 1.06
 #
+# optional: MOLTENVK_LIB=/path/to/libMoltenVK.dylib, see below.
 # optional: SDL2_LIB=/path/to/SDL2.framework/Versions/A/SDL2 bundles that SDL2 instead of the one the binary
 # was linked against. homebrew's 'sdl2' is now sdl2-compat, a shim that dlopens homebrew's SDL3 at runtime
 # (which dylibbundler can't see) and is built for the build machine's macOS version, so release builds
@@ -75,6 +76,21 @@ if [ -n "$SDL2_LIB" ] && [ -e "$SDLDST" ]; then
 elif [ -e "$SDLDST" ] && otool -l "$SDLDST" | grep -q 'sdl3'; then
 	echo "error: the bundled SDL2 is homebrew's sdl2-compat, which needs SDL3 at runtime. set SDL2_LIB to a real SDL2." >&2
 	exit 1
+fi
+
+# optional: MOLTENVK_LIB=/path/to/libMoltenVK.dylib bundles MoltenVK (vulkan on metal) for builds with the vulkan renderer.
+# the engine points SDL at Contents/Frameworks/libMoltenVK.dylib itself.
+if [ -n "$MOLTENVK_LIB" ]; then
+	MVKDST="$FW/libMoltenVK.dylib"
+	ARCH="$(lipo -archs "$EXE" | awk '{print $1}')"
+	if [ "$(lipo -archs "$MOLTENVK_LIB" | wc -w)" -gt 1 ] && lipo -archs "$MOLTENVK_LIB" | grep -qw "$ARCH"; then
+		lipo "$MOLTENVK_LIB" -thin "$ARCH" -output "$MVKDST"
+	else
+		cp "$MOLTENVK_LIB" "$MVKDST"
+	fi
+	chmod 755 "$MVKDST"
+	install_name_tool -id @executable_path/../Frameworks/libMoltenVK.dylib "$MVKDST"
+	echo "bundled MoltenVK from $MOLTENVK_LIB"
 fi
 
 # the minimum macOS version is whatever the newest piece needs (homebrew bottles target the os they were built on).

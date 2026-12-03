@@ -88,10 +88,20 @@ jobs:
             make_targets: "gl-rel sv-rel qcc-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
-            os: macos-latest
+            os: macos-15
             # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
             macos_target: "11.0"
             cache_suffix: "-macos11"
+          - name: macos-arm64-moltenvk
+            # experimental: both renderers (merged build), with vulkan running on metal through MoltenVK.
+            fte_target: SDL2
+            make_targets: "m-rel"
+            args: "ARCH=arm STRIPFLAGS="
+            packages: "sdl2 dylibbundler"
+            os: macos-15
+            macos_target: "11.0"
+            cache_suffix: "-macos11"
+            moltenvk: true
 
     name: make-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -132,7 +142,7 @@ jobs:
 
       - name: Install dependencies (macos)
         run: brew install ${{ matrix.packages }}
-        if: matrix.packages != '' && matrix.os == 'macos-latest'
+        if: matrix.packages != '' && startsWith(matrix.os, 'macos')
 
       - name: Build dependencies
         working-directory: engine
@@ -146,9 +156,31 @@ jobs:
         run: |
           make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1
 
+      - name: Fetch MoltenVK
+        if: matrix.moltenvk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the official release is built for old macOS versions (homebrew's targets the runner's).
+          TAG="$(gh api repos/KhronosGroup/MoltenVK/releases/latest --jq .tag_name)"
+          echo "MoltenVK $TAG"
+          gh release download "$TAG" -R KhronosGroup/MoltenVK -p 'MoltenVK-macos.tar' -D /tmp
+          mkdir -p /tmp/mvk && tar -xf /tmp/MoltenVK-macos.tar -C /tmp/mvk
+          LIB="$(find /tmp/mvk -path '*dylib/macOS/libMoltenVK.dylib' | head -n1)"
+          [ -n "$LIB" ] || { find /tmp/mvk -name '*.dylib'; echo "libMoltenVK.dylib not found"; exit 1; }
+          lipo -archs "$LIB"
+          echo "MOLTENVK_LIB=$LIB" >> "$GITHUB_ENV"
+
       - name: Package macOS app
         run: |
-          BIN="$(ls engine/release/fteqw-glsdl2* | head -n1)"
+          if [ -n "$MOLTENVK_LIB" ]; then
+            BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
+            ZIPNAME=fteqw-macos-arm64-moltenvk.app.zip
+          else
+            BIN="$(ls engine/release/fteqw-glsdl2* | head -n1)"
+            ZIPNAME=fteqw-macos-arm64.app.zip
+          fi
+          echo "packaging $BIN"
           # bundle the official SDL2 (real SDL2, built for old macOS versions) rather than homebrew's sdl2-compat shim.
           SDL2_VER=2.32.10
           curl -fsSL -o /tmp/SDL2.dmg "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-$SDL2_VER.dmg"
@@ -157,9 +189,9 @@ jobs:
           hdiutil detach /tmp/sdl2dmg
           cd engine/release
           # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
-          ditto -c -k --sequesterRsrc --keepParent FTEQW.app fteqw-macos-arm64.app.zip
+          ditto -c -k --sequesterRsrc --keepParent FTEQW.app "$ZIPNAME"
           rm -rf FTEQW.app
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
 
       - name: Attach macOS docs
         run: |
@@ -182,7 +214,17 @@ jobs:
           If you don't have SDL2 installed, run:
           brew install sdl2
           EOF
-        if: matrix.os == 'macos-latest'
+          if [ -n "$MOLTENVK_LIB" ]; then
+            cat <<EOF >> engine/release/fte_macos.txt
+
+          EXPERIMENTAL MoltenVK build (fteqw-macos-arm64-moltenvk.app.zip):
+          Includes both renderers. Vulkan runs on Metal through the bundled MoltenVK.
+            Vulkan: vid_renderer vk ; vid_restart
+            OpenGL: vid_renderer gl ; vid_restart
+          Or start it with: open /Applications/FTEQW.app --args +vid_renderer vk
+          EOF
+          fi
+        if: startsWith(matrix.os, 'macos')
 
       - name: Name and describe the Zen 4 build
         if: matrix.name == 'linux64-znver4'

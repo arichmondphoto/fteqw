@@ -407,7 +407,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	#undef USE_EGL
 #endif
 
-#if (defined(HAVE_GNUTLS) || defined(HAVE_WINSSPI) || defined(PLUGINS)) && !defined(FTE_TARGET_WEB)
+#if defined(__APPLE__) && !defined(NO_APPLETLS) && !defined(FTE_TARGET_WEB)
+	#define HAVE_APPLETLS	//macOS: tls via the Security framework (Secure Transport).
+#endif
+#if (defined(HAVE_GNUTLS) || defined(HAVE_WINSSPI) || defined(HAVE_APPLETLS) || defined(PLUGINS)) && !defined(FTE_TARGET_WEB)
 	#define HAVE_SSL
 #endif
 #if (defined(HAVE_GNUTLS) || defined(HAVE_WINSSPI) || defined(PLUGINS)) && !defined(FTE_TARGET_WEB)

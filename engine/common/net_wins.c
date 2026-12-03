@@ -198,6 +198,9 @@ ftecrypto_t *cryptolib[cryptolib_count] =
 	NULL,
 	NULL,
 	NULL,
+#ifdef HAVE_APPLETLS
+	&crypto_appletls,	//macOS: the system's own tls, so nothing needs bundling. (gnutls is looked for under its linux name, so never loads there)
+#endif
 #ifdef HAVE_GNUTLS
 	&crypto_gnutls,	//generally works best, but statically linked
 #endif
