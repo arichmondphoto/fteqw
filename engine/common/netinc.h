@@ -406,6 +406,7 @@ typedef struct ftecrypto_s
 } ftecrypto_t;
 #define cryptolib_count 6
 extern ftecrypto_t	crypto_sspi, crypto_gnutls;
+extern ftecrypto_t	crypto_appletls;
 extern ftecrypto_t *cryptolib[cryptolib_count];
 
 

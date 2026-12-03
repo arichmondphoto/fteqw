@@ -951,6 +951,7 @@ COMMON_OBJS = \
 	cmd.o 		\
 	crc.o 		\
 	net_ssl_gnutls.o \
+	net_ssl_apple.o \
 	net_master.o	\
 	fs.o			\
 	fs_stdio.o		\
@@ -1164,6 +1165,13 @@ else
 	VK_LDFLAGS=$(VKLDFLAGS) $(IMAGELDFLAGS) `$(SDLCONFIG) --libs`
 	M_LDFLAGS=$(MLDFLAGS) $(IMAGELDFLAGS) `$(SDLCONFIG) --libs`
 	SV_LDFLAGS=`$(SDLCONFIG) --libs`
+	ifeq ($(shell uname -s),Darwin)
+		#net_ssl_apple.c (https via the Security framework)
+		GL_LDFLAGS+=-framework Security -framework CoreFoundation
+		VK_LDFLAGS+=-framework Security -framework CoreFoundation
+		M_LDFLAGS+=-framework Security -framework CoreFoundation
+		SV_LDFLAGS+=-framework Security -framework CoreFoundation
+	endif
 endif
 GL_CFLAGS=-DFTE_SDL $(GLCFLAGS) -DMULTITHREAD `$(SDLCONFIG) --cflags`
 GLB_DIR=gl_$(FTE_FULLTARGET)
