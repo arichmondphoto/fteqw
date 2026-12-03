@@ -426,12 +426,40 @@ extern struct vulkaninfo_s
 		} *frameendjobs;
 
 		struct vk_rendertarg *backbuf;
-		qboolean skippresent;	//rendered into vk.skipbuf instead of a swapchain image, and not presented (see vk_presentskip).
+		qboolean skippresent;	//rendered into one of vk.skip.img instead of a swapchain image (vk_presentskip). the presenter thread puts the newest one on screen.
+		int skipimage;			//which of vk.skip.img
+		uint64_t skipseq;		//vk.skip.timeline value signalled when the gpu has finished this frame.
 		uint64_t presentid;		//VK_KHR_present_id value for this frame's present, 0 if none.
 	} *frame, *unusedframes;
-	struct vk_rendertarg *skipbuf;	//offscreen stand-in for a swapchain image, for frames we don't present. NULL when present skipping is off.
-	uint64_t presentqueued;			//last present id handed to the submission thread (per swapchain).
-	double lastpresenttime;
+#define VK_SKIPIMAGES 3		//one being drawn, the newest finished one, and the one the presenter is copying.
+	struct
+	{	//vk_presentskip: the game renders every frame offscreen and never waits on the swapchain.
+		//a separate presenter thread, with its own queue, copies the newest finished frame to the screen whenever the
+		//presentation engine hands it an image. only the presenter ever blocks on that (CAMetalLayer nextDrawable on MoltenVK).
+		unsigned int count;			//number of offscreen images. 0 = present skipping is off.
+		struct vk_rendertarg *img;	//= &vk.backbufs[vk.backbuf_count]
+		VkImageLayout srclayout;	//the layout frames leave the offscreen images in.
+		VkSemaphore timeline;		//signalled with each frame's skipseq once the gpu has finished it.
+		uint64_t seq;				//last skipseq handed out (main thread).
+		uint64_t lastwriter[VK_SKIPIMAGES];	//skipseq of the newest frame drawn into each image.
+		int latest;					//image holding the newest submitted frame, -1 for none.
+		uint64_t latestseq;
+		int held;					//image the presenter is currently copying from, -1 for none.
+		void *cond;					//protects lastwriter/latest/held, wakes the presenter.
+		void *thread;
+		volatile qboolean quit;
+		void *qlock;				//serialises the presenter's queue against vkDeviceWaitIdle.
+		VkQueue queue;
+		uint32_t queuenum;			//index in queuefam[0], ~0u if we couldn't get a spare queue.
+		VkCommandPool pool;
+		VkCommandBuffer cbuf;
+		VkFence fence;
+		VkSemaphore acquiresem;
+		volatile unsigned int presented;	//stats, counted by the presenter.
+		unsigned int statspresented;
+		uint64_t statsseq;
+		double statstime;
+	} skip;
 	qboolean khr_present_id;
 	qboolean khr_present_wait;
 	struct vk_frameend *frameendjobs;
@@ -483,6 +511,9 @@ extern struct vulkaninfo_s
 
 		struct vk_fencework *fencedwork;
 		struct vkframe *present;
+
+		uint64_t skipseq;	//vk_presentskip frame: signal vk.skip.timeline with this, then offer skipimage to the presenter. 0 otherwise.
+		int skipimage;
 	} *work;
 	void *submitthread;
 	void *submitcondition;

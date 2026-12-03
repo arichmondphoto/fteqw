@@ -20,8 +20,15 @@ static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VID
 static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requirements2", "", CVAR_VIDEOLATCH, "Enable extended memory info querires");
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
-static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH, "With vsync off, don't present a frame while the previous one still hasn't reached the screen: render it offscreen instead and carry on. This stops the game waiting for a free swapchain image (macOS/MoltenVK only has 3, and waits for the compositor to return them), uncapping the framerate and showing the newest frame. Experimental, default off. 1 to enable where VK_KHR_present_wait is available. With developer 1 it reports how many frames were presented/skipped each second.");
-static cvar_t vk_presentskip_hz				= CVARFD("vk_presentskip_hz",			"0", CVAR_ARCHIVE, "How many frames per second vk_presentskip actually sends to the screen. Higher means lower input latency, but too high (beyond what the compositor accepts, ~140 for MoltenVK at 5K) brings back the waiting. 0 = twice the display's refresh rate.");
+static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH|CVAR_ARCHIVE, "With vsync off, render every frame offscreen and let a separate presenter thread copy the newest finished one to the screen whenever the system will take one. The game never waits for the screen (on macOS/MoltenVK that wait caps the framerate at the compositor's pace), so it runs uncapped while the display still gets the newest frame each refresh. Experimental, default off. 1 to enable (needs Vulkan 1.2 and a spare queue). With developer 1 it reports frames rendered/presented each second.");
+#if defined(MULTITHREAD) && defined(VK_API_VERSION_1_2)
+#define VK_PRESENTER	//the vk_presentskip presenter thread is available in this build.
+static PFN_vkWaitSemaphores qvkWaitSemaphores;
+static qboolean VK_Presenter_Start(void);
+static void VK_Presenter_Stop(void);
+static void VK_Presenter_Free(void);
+static void VK_Skip_FrameSubmitted(int image, uint64_t seq);
+#endif
 #ifdef VK_KHR_present_wait
 static PFN_vkWaitForPresentKHR qvkWaitForPresentKHR;
 #endif
@@ -55,7 +62,6 @@ void VK_RegisterVulkanCvars(void)
 	Cvar_Register (&vk_khr_dedicated_allocation,	VKRENDEREROPTIONS);
 	Cvar_Register (&vk_khr_push_descriptor,			VKRENDEREROPTIONS);
 	Cvar_Register (&vk_presentskip,					VKRENDEREROPTIONS);
-	Cvar_Register (&vk_presentskip_hz,				VKRENDEREROPTIONS);
 	Cvar_Register (&vk_amd_rasterization_order,		VKRENDEREROPTIONS);
 #ifdef VK_KHR_fragment_shading_rate
 	Cvar_Register (&vK_khr_fragment_shading_rate,	VKRENDEREROPTIONS);
@@ -125,6 +131,7 @@ void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStage
 static int VK_Submit_Thread(void *arg);
 #endif
 static void VK_Submit_DoWork(void);
+static void VK_Submit_SkipFrame(VkCommandBuffer cmdbuf, VkFence fencesignal, struct vk_fencework *fencedwork, uint64_t skipseq, int skipimage);
 
 static void VK_DestroyRenderPasses(void);
 VkRenderPass VK_GetRenderPass(int pass);
@@ -452,6 +459,9 @@ static void VK_DestroySwapChain(void)
 {
 	uint32_t i;
 
+#ifdef VK_PRESENTER
+	VK_Presenter_Stop();	//before anything else: it uses the swapchain from its own thread.
+#endif
 #ifdef MULTITHREAD
 	if (vk.submitcondition)
 	{
@@ -521,7 +531,7 @@ static void VK_DestroySwapChain(void)
 		vk.acquirefences[i] = VK_NULL_HANDLE;
 	}
 
-	for (i = 0; i < vk.backbuf_count + (vk.skipbuf?1:0); i++)
+	for (i = 0; i < vk.backbuf_count + vk.skip.count; i++)
 	{
 		//swapchain stuff
 		if (vk.backbufs[i].framebuffer)
@@ -533,10 +543,14 @@ static void VK_DestroySwapChain(void)
 		VK_DestroyVkTexture(&vk.backbufs[i].depth);
 		VK_DestroyVkTexture(&vk.backbufs[i].mscolour);
 		vkDestroySemaphore(vk.device, vk.backbufs[i].presentsemaphore, vkallocationcb);
-		if (i == vk.backbuf_count)
-			VK_DestroyVkTexture(&vk.backbufs[i].colour);	//the skip buffer owns its colour image (swapchain images belong to the swapchain).
+		if (i >= vk.backbuf_count)
+			VK_DestroyVkTexture(&vk.backbufs[i].colour);	//the offscreen images own their colour image (swapchain images belong to the swapchain).
 	}
-	vk.skipbuf = NULL;
+	vk.skip.count = 0;
+	vk.skip.img = NULL;
+#ifdef VK_PRESENTER
+	VK_Presenter_Free();
+#endif
 
 	while(vk.unusedframes)
 	{
@@ -969,6 +983,13 @@ static qboolean VK_CreateSwapChain(void)
 		memories = NULL;
 		VkAssert(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.backbuf_count, images));
 
+		//vk_presentskip: the presenter thread does all acquiring+presenting, the game only renders offscreen.
+		vk.skip.count = 0;
+#ifdef VK_PRESENTER
+		if (vk_presentskip.ival && !vk.vsync && vk.skip.queuenum != ~0u && qvkWaitSemaphores)
+			vk.skip.count = VK_SKIPIMAGES;
+#endif
+
 		vk.acquirelast = vk.acquirenext = 0;
 		for (i = 0; i < ACQUIRELIMIT; i++)
 		{
@@ -991,7 +1012,7 @@ static qboolean VK_CreateSwapChain(void)
 		else
 			preaquirecount = vk.backbuf_count;
 		/*-1 to hide any weird thread issues*/
-		while (vk.acquirelast < ACQUIRELIMIT-1 && vk.acquirelast < preaquirecount && vk.acquirelast <= vk.backbuf_count-surfcaps.minImageCount)
+		while (!vk.skip.count && vk.acquirelast < ACQUIRELIMIT-1 && vk.acquirelast < preaquirecount && vk.acquirelast <= vk.backbuf_count-surfcaps.minImageCount)
 		{
 			VkAssert(vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.acquiresemaphores[vk.acquirelast%ACQUIRELIMIT], vk.acquirefences[vk.acquirelast%ACQUIRELIMIT], &vk.acquirebufferidx[vk.acquirelast%ACQUIRELIMIT]));
 			vk.acquirelast++;
@@ -1043,28 +1064,17 @@ static qboolean VK_CreateSwapChain(void)
 	fb_info.layers = 1;
 
 
-	{	//present skipping needs an extra offscreen 'backbuffer' (identical apart from owning its colour image), plus present_wait to know when to use it.
-		qboolean wantskip;
-		if (!*vk_presentskip.string)
-			wantskip = false;	//default off for now: still causes stutter on MoltenVK. use 1 to try it.
-		else
-			wantskip = !!vk_presentskip.ival;
-#ifdef VK_KHR_present_wait
-		vk.presentqueued = 0;
-		vk.lastpresenttime = 0;
-		if (!(wantskip && !vk.vsync && vk.khr_present_id && vk.khr_present_wait && qvkWaitForPresentKHR))
-#endif
-			wantskip = false;
-		vk.skipbuf = wantskip?(void*)1:NULL;	//(set properly below)
-	}
-	vk.backbufs = malloc(sizeof(*vk.backbufs)*(vk.backbuf_count+1));
-	memset(vk.backbufs, 0, sizeof(*vk.backbufs)*(vk.backbuf_count+1));
-	for (i = 0; i < vk.backbuf_count + (vk.skipbuf?1:0); i++)
+	//frames leave the offscreen images in whatever layout the main render pass ends in.
+	vk.skip.srclayout = (rpassflags & RP_PRESENTABLE)?VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	vk.skip.img = NULL;
+	vk.backbufs = malloc(sizeof(*vk.backbufs)*(vk.backbuf_count+VK_SKIPIMAGES));
+	memset(vk.backbufs, 0, sizeof(*vk.backbufs)*(vk.backbuf_count+VK_SKIPIMAGES));
+	for (i = 0; i < vk.backbuf_count + vk.skip.count; i++)
 	{
 		VkImageViewCreateInfo ivci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 
-		if (i == vk.backbuf_count)
-		{	//the skip buffer: our own image in place of a swapchain image.
+		if (i >= vk.backbuf_count)
+		{	//vk_presentskip: our own offscreen image in place of a swapchain image.
 			VkImageCreateInfo ici = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 			ici.imageType = VK_IMAGE_TYPE_2D;
 			ici.format = vk.backbufformat;
@@ -1081,7 +1091,8 @@ static qboolean VK_CreateSwapChain(void)
 			VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &vk.backbufs[i].colour.image));
 			DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)vk.backbufs[i].colour.image, "backbuffer (skipped presents)");
 			VK_AllocateBindImageMemory(&vk.backbufs[i].colour, true);
-			vk.skipbuf = &vk.backbufs[i];
+			if (i == vk.backbuf_count)
+				vk.skip.img = &vk.backbufs[i];
 		}
 		else
 		{
@@ -1219,6 +1230,11 @@ static qboolean VK_CreateSwapChain(void)
 	}
 	free(images);
 	free(memories);
+
+#ifdef VK_PRESENTER
+	if (vk.skip.count && !VK_Presenter_Start())
+		vk.neednewswapchain = true;	//couldn't start it. (shouldn't happen)
+#endif
 
 	vid.pixelwidth = swapinfo.imageExtent.width;
 	vid.pixelheight = swapinfo.imageExtent.height;
@@ -4029,63 +4045,325 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 	return frame->cbufs[frame->numcbufs++];
 }
 
-//vk_presentskip: should this frame be rendered offscreen and not presented?
-//we present about once per display refresh, so a swapchain image is (almost) always free and we never block waiting for
-//one (on MoltenVK that wait is CAMetalLayer nextDrawable, which capped us at the compositor's pace).
-float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown).
-static struct
+//vk_presentskip: with vsync off, every frame is rendered into one of VK_SKIPIMAGES offscreen images and never presented
+//by the game itself. a presenter thread, on its own queue, copies the newest finished frame to a swapchain image and
+//presents it whenever the presentation engine gives it one. so the only thing that ever blocks on the screen (on
+//MoltenVK, CAMetalLayer nextDrawable, which only frees images at the compositor's pace) is the presenter, never the
+//game loop, the submission thread or the render queue.
+float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown). (informational)
+#ifdef VK_PRESENTER
+#define VK_SKIPINFLIGHT 2	//frames the game may queue ahead of the gpu. keeps latency down (and memory bounded).
+
+static VkResult VK_Skip_WaitTimeline(uint64_t value, uint64_t timeoutns)
 {
-	double since;
-	unsigned int presented, skipped, safety;
-} vk_presentstats;
-static qboolean VK_ShouldSkipPresent(void)
+	VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+	wi.semaphoreCount = 1;
+	wi.pSemaphores = &vk.skip.timeline;
+	wi.pValues = &value;
+	return qvkWaitSemaphores(vk.device, &wi, timeoutns);
+}
+
+static int VK_Presenter_Thread(void *arg)
 {
-#ifdef VK_KHR_present_wait
-	double now, interval;
-	qboolean skip;
-	if (!vk.skipbuf || vk.vsync || vk.neednewswapchain)
-		return false;
-	now = Sys_DoubleTime();
-	if (!vk.presentqueued)
-		skip = false;	//nothing presented yet on this swapchain.
-	else if (now - vk.lastpresenttime > 0.1)
-	{	//safety net: never go this long without presenting. (shouldn't happen with timed pacing)
-		skip = false;
-		vk_presentstats.safety++;
+	uint64_t shownseq = 0;
+	VkResult err = VK_SUCCESS;
+	while (!vk.skip.quit)
+	{
+		int img;
+		uint64_t seq;
+		uint32_t idx;
+
+		//wait for a frame newer than the one we last showed.
+		Sys_LockConditional(vk.skip.cond);
+		while (!vk.skip.quit && (vk.skip.latest < 0 || vk.skip.latestseq == shownseq))
+			Sys_ConditionWait(vk.skip.cond);
+		if (vk.skip.quit)
+		{
+			Sys_UnlockConditional(vk.skip.cond);
+			break;
+		}
+		img = vk.skip.held = vk.skip.latest;	//the game won't draw into it while we hold it.
+		seq = vk.skip.latestseq;
+		Sys_UnlockConditional(vk.skip.cond);
+
+		//it's been submitted, but the gpu may still be drawing it.
+		do
+			err = VK_Skip_WaitTimeline(seq, 100*1000*1000);
+		while (err == VK_TIMEOUT && !vk.skip.quit);
+
+		//get somewhere to show it. this is where we block for the compositor.
+		if (err == VK_SUCCESS)
+			err = vkAcquireNextImageKHR(vk.device, vk.swapchain, 100*1000*1000, vk.skip.acquiresem, VK_NULL_HANDLE, &idx);
+
+		if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
+		{
+			VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+			VkImageMemoryBarrier b[2] = {{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER},{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}};
+			VkImageCopy region;
+			VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+			VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+			VkPipelineStageFlags waitstage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+			struct vk_rendertarg *src = &vk.skip.img[img], *dst = &vk.backbufs[idx];
+			if (err == VK_SUBOPTIMAL_KHR)
+				vk.neednewswapchain = true;	//still usable, but the main thread should rebuild things.
+
+			bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+			vkBeginCommandBuffer(vk.skip.cbuf, &bi);	//(pool allows implicit resets)
+
+			b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+			b[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+			b[0].oldLayout = vk.skip.srclayout;
+			b[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;	//(the next frame drawn into it starts from UNDEFINED anyway)
+			b[0].srcQueueFamilyIndex = b[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+			b[0].image = src->colour.image;
+			b[0].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			b[0].subresourceRange.levelCount = 1;
+			b[0].subresourceRange.layerCount = 1;
+			b[1] = b[0];
+			b[1].srcAccessMask = 0;
+			b[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			b[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//overwriting all of it.
+			b[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			b[1].image = dst->colour.image;
+			vkCmdPipelineBarrier(vk.skip.cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 2, b);
+
+			memset(&region, 0, sizeof(region));
+			region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			region.srcSubresource.layerCount = 1;
+			region.dstSubresource = region.srcSubresource;
+			region.extent.width = dst->colour.width;
+			region.extent.height = dst->colour.height;
+			region.extent.depth = 1;
+			vkCmdCopyImage(vk.skip.cbuf, src->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst->colour.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+			b[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			b[1].dstAccessMask = 0;
+			b[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			b[1].newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+			vkCmdPipelineBarrier(vk.skip.cbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &b[1]);
+			vkEndCommandBuffer(vk.skip.cbuf);
+
+			si.waitSemaphoreCount = 1;
+			si.pWaitSemaphores = &vk.skip.acquiresem;
+			si.pWaitDstStageMask = &waitstage;
+			si.commandBufferCount = 1;
+			si.pCommandBuffers = &vk.skip.cbuf;
+			si.signalSemaphoreCount = 1;
+			si.pSignalSemaphores = &dst->presentsemaphore;
+
+			pi.waitSemaphoreCount = 1;
+			pi.pWaitSemaphores = &dst->presentsemaphore;
+			pi.swapchainCount = 1;
+			pi.pSwapchains = &vk.swapchain;
+			pi.pImageIndices = &idx;
+
+			Sys_LockMutex(vk.skip.qlock);
+			err = vkQueueSubmit(vk.skip.queue, 1, &si, vk.skip.fence);
+			if (err == VK_SUCCESS)
+				err = vkQueuePresentKHR(vk.skip.queue, &pi);
+			Sys_UnlockMutex(vk.skip.qlock);
+
+			if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR || err == VK_ERROR_OUT_OF_DATE_KHR)
+			{	//wait for the copy, so the game can have the image back (and we can reuse our command buffer).
+				VkResult ferr;
+				do
+					ferr = vkWaitForFences(vk.device, 1, &vk.skip.fence, VK_FALSE, 100*1000*1000);
+				while (ferr == VK_TIMEOUT && !vk.skip.quit);
+				vkResetFences(vk.device, 1, &vk.skip.fence);
+				if (ferr != VK_SUCCESS)
+					err = ferr;
+			}
+			if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
+			{
+				shownseq = seq;
+				vk.skip.presented++;
+			}
+			if (err == VK_SUBOPTIMAL_KHR)
+				err = VK_SUCCESS;
+		}
+		else if (err == VK_TIMEOUT || err == VK_NOT_READY)
+			err = VK_SUCCESS;	//nothing to show it on yet. try again with whatever is newest by then.
+
+		Sys_LockConditional(vk.skip.cond);
+		vk.skip.held = -1;
+		Sys_UnlockConditional(vk.skip.cond);
+
+		if (err != VK_SUCCESS)
+		{	//out of date, lost, etc. the main thread will rebuild the swapchain, which restarts us.
+			if (err == VK_ERROR_DEVICE_LOST)
+				vk.devicelost = true;
+			vk.neednewswapchain = true;
+			break;
+		}
 	}
-	else
-	{	//present once per display refresh, render the frames in between offscreen.
-		//(present_wait completions were too irregular on MoltenVK to pace by, so this is purely timed.)
-		//presenting only once per refresh on our own timer added up to a refresh of latency (it isn't synced to the
-		//display), so by default present at twice the refresh rate: the compositor always has a recent frame.
-		double hz = vk_presentskip_hz.value;
-		if (hz <= 0)
-			hz = 2 * ((vk_displayhz > 0)?vk_displayhz:60);
-		interval = 1.0 / hz;
-		skip = (now - vk.lastpresenttime < interval*0.95);
+	return 0;
+}
+
+static qboolean VK_Presenter_Start(void)
+{
+	VkSemaphoreTypeCreateInfo tci = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+	VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+	VkCommandPoolCreateInfo cpci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+	VkCommandBufferAllocateInfo cbai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+	VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+
+	tci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+	tci.initialValue = 0;
+	sci.pNext = &tci;
+	if (vkCreateSemaphore(vk.device, &sci, vkallocationcb, &vk.skip.timeline) != VK_SUCCESS)
+		return false;
+	sci.pNext = NULL;
+	VkAssert(vkCreateSemaphore(vk.device, &sci, vkallocationcb, &vk.skip.acquiresem));
+	VkAssert(vkCreateFence(vk.device, &fci, vkallocationcb, &vk.skip.fence));
+	cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+	cpci.queueFamilyIndex = vk.queuefam[0];
+	VkAssert(vkCreateCommandPool(vk.device, &cpci, vkallocationcb, &vk.skip.pool));
+	cbai.commandPool = vk.skip.pool;
+	cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	cbai.commandBufferCount = 1;
+	VkAssert(vkAllocateCommandBuffers(vk.device, &cbai, &vk.skip.cbuf));
+
+	vk.skip.seq = 0;
+	memset(vk.skip.lastwriter, 0, sizeof(vk.skip.lastwriter));
+	vk.skip.latest = -1;
+	vk.skip.latestseq = 0;
+	vk.skip.held = -1;
+	vk.skip.quit = false;
+	vk.skip.presented = vk.skip.statspresented = 0;
+	vk.skip.statsseq = 0;
+	vk.skip.statstime = Sys_DoubleTime();
+	if (!vk.skip.cond)
+		vk.skip.cond = Sys_CreateConditional();
+	if (!vk.skip.qlock)
+		vk.skip.qlock = Sys_CreateMutex();
+	vk.skip.thread = Sys_CreateThread("vkpresenter", VK_Presenter_Thread, NULL, THREADP_HIGHEST, 0);
+	if (!vk.skip.thread)
+		return false;
+	Con_DPrintf("vk_presentskip: presenter thread started\n");
+	return true;
+}
+
+//stops the presenter thread. the swapchain is safe to touch again afterwards.
+static void VK_Presenter_Stop(void)
+{
+	if (vk.skip.thread)
+	{
+		vk.skip.quit = true;
+		Sys_LockConditional(vk.skip.cond);
+		Sys_ConditionSignal(vk.skip.cond);
+		Sys_UnlockConditional(vk.skip.cond);
+		Sys_WaitOnThread(vk.skip.thread);
+		vk.skip.thread = NULL;
+	}
+	if (vk.skip.queue && vk.skip.pool)
+		vkQueueWaitIdle(vk.skip.queue);
+}
+
+//frees the presenter's objects. only once the gpu is idle (frames still signal the timeline).
+static void VK_Presenter_Free(void)
+{
+	VK_Presenter_Stop();
+	if (vk.skip.pool)
+		vkDestroyCommandPool(vk.device, vk.skip.pool, vkallocationcb);	//(frees the cbuf)
+	vk.skip.pool = VK_NULL_HANDLE;
+	vk.skip.cbuf = VK_NULL_HANDLE;
+	if (vk.skip.fence)
+		vkDestroyFence(vk.device, vk.skip.fence, vkallocationcb);
+	vk.skip.fence = VK_NULL_HANDLE;
+	if (vk.skip.acquiresem)
+		vkDestroySemaphore(vk.device, vk.skip.acquiresem, vkallocationcb);
+	vk.skip.acquiresem = VK_NULL_HANDLE;
+	if (vk.skip.timeline)
+		vkDestroySemaphore(vk.device, vk.skip.timeline, vkallocationcb);
+	vk.skip.timeline = VK_NULL_HANDLE;
+	if (vk.skip.cond)
+		Sys_DestroyConditional(vk.skip.cond);
+	vk.skip.cond = NULL;
+	if (vk.skip.qlock)
+		Sys_DestroyMutex(vk.skip.qlock);
+	vk.skip.qlock = NULL;
+}
+
+//main thread: picks the offscreen image for the next frame. returns its index and the frame's timeline value.
+static int VK_Skip_BeginFrame(uint64_t *outseq)
+{
+	uint64_t seq = ++vk.skip.seq;
+	unsigned int n;
+	int best = -1;
+	double now;
+
+	//don't let the game run more than a couple of frames ahead of the gpu.
+	if (seq > VK_SKIPINFLIGHT)
+	{
+		int tries;
+		for (tries = 0; tries < 20; tries++)
+		{
+			if (VK_Skip_WaitTimeline(seq - VK_SKIPINFLIGHT, 50*1000*1000) != VK_TIMEOUT)
+				break;
+#ifdef MULTITHREAD
+			if (!vk.submitthread)
+#endif
+			{	//nobody's submitting it (the submission thread stops when the swapchain needs rebuilding). do it ourselves.
+				Sys_LockConditional(vk.submitcondition);
+				while (vk.work)
+					VK_Submit_DoWork();
+				Sys_UnlockConditional(vk.submitcondition);
+			}
+		}
 	}
 
-	if (skip)
-		vk_presentstats.skipped++;
-	else
-		vk_presentstats.presented++;
-	if (now - vk_presentstats.since >= 1)
+	//any image except the newest finished frame (the presenter's next copy) or the one it's copying now.
+	//of those, the one drawn longest ago, so we don't keep overwriting one that's about to become the newest.
+	Sys_LockConditional(vk.skip.cond);
+	for (n = 0; n < vk.skip.count; n++)
 	{
-		if (developer.ival && vk_presentstats.since)
-			Con_Printf("vk_presentskip: %u presented, %u offscreen, %u forced (%.0fHz pacing)\n", vk_presentstats.presented, vk_presentstats.skipped, vk_presentstats.safety, (vk_presentskip_hz.value > 0)?vk_presentskip_hz.value:2*((vk_displayhz > 0)?vk_displayhz:60));
-		memset(&vk_presentstats, 0, sizeof(vk_presentstats));
-		vk_presentstats.since = now;
+		if ((int)n == vk.skip.latest || (int)n == vk.skip.held)
+			continue;
+		if (best < 0 || vk.skip.lastwriter[n] < vk.skip.lastwriter[best])
+			best = n;
 	}
-	return skip;
-#else
-	return false;
-#endif
+	if (best < 0)
+		best = 0;	//can't happen with 3 images.
+	vk.skip.lastwriter[best] = seq;
+	Sys_UnlockConditional(vk.skip.cond);
+
+	now = Sys_DoubleTime();
+	if (now - vk.skip.statstime >= 1)
+	{
+		unsigned int presented = vk.skip.presented;
+		if (developer.ival)
+			Con_Printf("vk_presentskip: %u rendered, %u presented\n", (unsigned int)(seq - vk.skip.statsseq), presented - vk.skip.statspresented);
+		vk.skip.statspresented = presented;
+		vk.skip.statsseq = seq;
+		vk.skip.statstime = now;
+	}
+
+	*outseq = seq;
+	return best;
 }
+
+//submission thread (or whoever submits): a frame has been handed to the gpu, so the presenter may show it once it finishes.
+static void VK_Skip_FrameSubmitted(int image, uint64_t seq)
+{
+	if (!vk.skip.cond)
+		return;
+	Sys_LockConditional(vk.skip.cond);
+	if (image >= 0 && image < (int)vk.skip.count && vk.skip.lastwriter[image] == seq && seq > vk.skip.latestseq)
+	{	//(if a newer frame has since been started in the same image, that one will be offered instead)
+		vk.skip.latest = image;
+		vk.skip.latestseq = seq;
+		Sys_ConditionSignal(vk.skip.cond);
+	}
+	Sys_UnlockConditional(vk.skip.cond);
+}
+#endif
 
 qboolean VK_SCR_GrabBackBuffer(void)
 {
 	VkSemaphore sem;
 	qboolean skip;
+	int skipimage = -1;
+	uint64_t skipseq = 0;
 	RSpeedLocals();
 
 	if (vk.frame)	//erk, we already have one...
@@ -4104,9 +4382,14 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		vk.unusedframes = newframe;
 	}
 
-	skip = VK_ShouldSkipPresent();
+	skip = vk.skip.count > 0;
 	if (skip)
-		sem = VK_NULL_HANDLE;	//no swapchain image needed.
+	{	//vk_presentskip: draw offscreen, the presenter thread deals with the swapchain.
+		sem = VK_NULL_HANDLE;
+#ifdef VK_PRESENTER
+		skipimage = VK_Skip_BeginFrame(&skipseq);
+#endif
+	}
 	else
 	{
 		while (vk.acquirenext == vk.acquirelast)
@@ -4199,8 +4482,10 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	VkAssert(vkResetFences(vk.device, 1, &vk.frame->finishedfence));
 
 	vk.frame->skippresent = skip;
+	vk.frame->skipimage = skipimage;
+	vk.frame->skipseq = skipseq;
 	vk.frame->presentid = 0;
-	vk.frame->backbuf = skip?vk.skipbuf:&vk.backbufs[vk.bufferidx];
+	vk.frame->backbuf = skip?&vk.skip.img[skipimage]:&vk.backbufs[vk.bufferidx];
 	vk.rendertarg = vk.frame->backbuf;
 
 	vk.frame->numcbufs = 0;
@@ -4397,6 +4682,9 @@ qboolean	VK_SCR_UpdateScreen			(void)
 
 	if (vk.neednewswapchain && !vk.frame)
 	{
+#ifdef VK_PRESENTER
+		VK_Presenter_Stop();	//it uses the swapchain too.
+#endif
 #ifdef MULTITHREAD
 		//kill the thread
 		if (vk.submitthread)
@@ -4515,17 +4803,10 @@ qboolean	VK_SCR_UpdateScreen			(void)
 		vk.frame->frameendjobs = vk.frameendjobs;
 		vk.frameendjobs = NULL;
 
-		if (vk.frame->skippresent)	//rendered offscreen: no swapchain image to wait for, nothing to present.
-			VK_Submit_Work(vk.rendertarg->cbuf, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, vk.frame->finishedfence, NULL, &fw->fw);
+		if (vk.frame->skippresent)	//rendered offscreen: no swapchain image to wait for, the presenter thread shows it.
+			VK_Submit_SkipFrame(vk.rendertarg->cbuf, vk.frame->finishedfence, &fw->fw, vk.frame->skipseq, vk.frame->skipimage);
 		else
-		{
-			if (vk.skipbuf)
-			{	//tag it so VK_ShouldSkipPresent can tell when it's been shown.
-				vk.frame->presentid = ++vk.presentqueued;
-				vk.lastpresenttime = Sys_DoubleTime();
-			}
 			VK_Submit_Work(vk.rendertarg->cbuf, vk.frame->acquiresemaphore, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, vk.frame->backbuf->presentsemaphore, vk.frame->finishedfence, vk.frame, &fw->fw);
-		}
 	}
 
 	//now would be a good time to do any compute work or lightmap updates...
@@ -4977,8 +5258,13 @@ static void VK_Submit_DoWork(void)
 	VkResult err;
 	struct vk_fencework *fencedwork = NULL;
 	qboolean errored = false;
+	uint64_t skipseq = 0;
+	int skipimage = -1;
+#ifdef VK_PRESENTER
+	VkTimelineSemaphoreSubmitInfo tlinfo = {VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+#endif
 
-	while(vk.work && !present && !waitfence && !fencedwork && subcount < countof(subinfo))
+	while(vk.work && !present && !waitfence && !fencedwork && !skipseq && subcount < countof(subinfo))
 	{
 		work = vk.work;
 		if (subcount && subqueue != work->queue)
@@ -5004,6 +5290,19 @@ static void VK_Submit_DoWork(void)
 
 		present = work->present;
 
+#ifdef VK_PRESENTER
+		if (work->skipseq && vk.skip.timeline)
+		{	//vk_presentskip frame: also signal the timeline, so the presenter knows when it's finished. (always the last in the batch)
+			skipseq = work->skipseq;
+			skipimage = work->skipimage;
+			subinfo[subcount-1].signalSemaphoreCount = 1;
+			subinfo[subcount-1].pSignalSemaphores = &vk.skip.timeline;	//(skip frames never have their own signal semaphore)
+			tlinfo.signalSemaphoreValueCount = 1;
+			tlinfo.pSignalSemaphoreValues = &skipseq;
+			subinfo[subcount-1].pNext = &tlinfo;
+		}
+#endif
+
 		vk.work = work->next;
 		Z_Free(work);
 	}
@@ -5027,6 +5326,10 @@ static void VK_Submit_DoWork(void)
 	{
 		vk.dopresent(present);
 	}
+#ifdef VK_PRESENTER
+	if (skipseq && !errored)
+		VK_Skip_FrameSubmitted(skipimage, skipseq);
+#endif
 	
 	Sys_LockConditional(vk.submitcondition);
 
@@ -5061,10 +5364,10 @@ int VK_Submit_Thread(void *arg)
 }
 #endif
 
+static void VK_Submit_Queue(struct vkwork_s *work);
 void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStageFlags semwaitstagemask, VkSemaphore semsignal, VkFence fencesignal, struct vkframe *presentframe, struct vk_fencework *fencedwork)
 {
 	struct vkwork_s *work = Z_Malloc(sizeof(*work));
-	struct vkwork_s **link;
 
 	work->queue = vk.queue_render;
 	work->cmdbuf = cmdbuf;
@@ -5074,6 +5377,26 @@ void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStage
 	work->fencesignal = fencesignal;
 	work->present = presentframe;
 	work->fencedwork = fencedwork;
+	work->skipseq = 0;
+	work->skipimage = -1;
+	VK_Submit_Queue(work);
+}
+//vk_presentskip frame: no swapchain involvement, just tell the presenter about it once it's been submitted.
+static void VK_Submit_SkipFrame(VkCommandBuffer cmdbuf, VkFence fencesignal, struct vk_fencework *fencedwork, uint64_t skipseq, int skipimage)
+{
+	struct vkwork_s *work = Z_Malloc(sizeof(*work));
+
+	work->queue = vk.queue_render;
+	work->cmdbuf = cmdbuf;
+	work->fencesignal = fencesignal;
+	work->fencedwork = fencedwork;
+	work->skipseq = skipseq;
+	work->skipimage = skipimage;
+	VK_Submit_Queue(work);
+}
+static void VK_Submit_Queue(struct vkwork_s *work)
+{
+	struct vkwork_s **link;
 
 	Sys_LockConditional(vk.submitcondition);
 
@@ -5106,7 +5429,11 @@ void VK_Submit_Sync(void)
 {
 	Sys_LockConditional(vk.submitcondition);
 	//FIXME: 
+	if (vk.skip.qlock)
+		Sys_LockMutex(vk.skip.qlock);	//(the presenter thread's queue must not be in use during this)
 	vkDeviceWaitIdle(vk.device); //just in case
+	if (vk.skip.qlock)
+		Sys_UnlockMutex(vk.skip.qlock);
 	Sys_UnlockConditional(vk.submitcondition);
 }
 
@@ -5986,19 +6313,13 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	if (vk.apiversion < VK_API_VERSION_1_2)	//too lazy to check its requesite extensions. vk12 is enough.
 		vk.khr_fragment_shading_rate = false;
 #endif
-	{	//present id+wait are only wanted for vk_presentskip. keep them off elsewhere so other drivers are unaffected.
-		qboolean want = !!vk_presentskip.ival;	//(default off, see VK_CreateSwapChain)
-#ifndef VK_KHR_present_wait
-		want = false;
-#endif
-		if (!want || !vk.khr_present_id || !vk.khr_present_wait || !vk.khr_swapchain)
-			vk.khr_present_id = vk.khr_present_wait = false;
-	}
+	//present id+wait were only used by an earlier version of vk_presentskip. keep them off so drivers are unaffected.
+	vk.khr_present_id = vk.khr_present_wait = false;
 
 	{
 		const char *devextensions[1+countof(knowndevexts)];
 		size_t numdevextensions = 0;
-		float queue_priorities[2] = {0.8, 1.0};
+		float queue_priorities[3] = {0.8, 1.0, 1.0};
 		VkDeviceQueueCreateInfo queueinf[2] = {{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO},{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO}};
 		VkDeviceCreateInfo devinf = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
 		VkPhysicalDeviceFeatures features;
@@ -6065,6 +6386,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		queueinf[1].queueCount = 1;
 		queueinf[1].pQueuePriorities = &queue_priorities[1];
 
+		vk.skip.queuenum = ~0u;
 		if (vk.queuefam[0] == vk.queuefam[1])
 		{
 			devinf.queueCreateInfoCount = 1;
@@ -6082,6 +6404,19 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 					vk.dopresent = VK_DoPresent;	//can't split submit+present onto different queues, so do these on a single thread.
 				Con_DPrintf("Using single queue\n");
 			}
+#ifdef VK_PRESENTER
+			//vk_presentskip's presenter thread needs a queue of its own (in a family that can present), so that waiting
+			//for the screen never holds up the queue the game renders with.
+			if (vk_presentskip.ival && vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2 &&
+				queueprops[queueinf[0].queueFamilyIndex].queueCount > queueinf[0].queueCount)
+			{
+				vk.skip.queuenum = queueinf[0].queueCount++;
+				vk12features.timelineSemaphore = VK_TRUE;	//(core in 1.2)
+				Con_DPrintf("vk_presentskip: using queue %u for presentation\n", vk.skip.queuenum);
+			}
+			else if (vk_presentskip.ival)
+				Con_Printf(CON_WARNING"vk_presentskip: no spare queue (or Vulkan 1.2) available, disabled.\n");
+#endif
 		}
 		else
 		{
@@ -6225,6 +6560,13 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 
 	vkGetDeviceQueue(vk.device, vk.queuefam[0], vk.queuenum[0], &vk.queue_render);
 	vkGetDeviceQueue(vk.device, vk.queuefam[1], vk.queuenum[1], &vk.queue_present);
+#ifdef VK_PRESENTER
+	qvkWaitSemaphores = (vk.skip.queuenum != ~0u)?(PFN_vkWaitSemaphores)vkGetDeviceProcAddr(vk.device, "vkWaitSemaphores"):NULL;
+	if (!qvkWaitSemaphores)
+		vk.skip.queuenum = ~0u;
+	if (vk.skip.queuenum != ~0u)
+		vkGetDeviceQueue(vk.device, vk.queuefam[0], vk.skip.queuenum, &vk.skip.queue);
+#endif
 
 	vrsetup.vk.instance = vk.instance;
 	vrsetup.vk.device = vk.device;
