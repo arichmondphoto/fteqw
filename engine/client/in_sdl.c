@@ -17,8 +17,25 @@
 
 #if SDL_VERSION_ATLEAST(2,0,0)
 extern SDL_Window *sdlwindow;
+
+//SDL reports absolute mouse positions in window coordinates, which on HiDPI displays (eg: macOS Retina) are points,
+//not pixels. the engine expects pixels (it scales by vid.pixelwidth), so without this the menu cursor sat at half
+//the pointer's position on a 2x display.
+static void INS_WindowToPixels(float *x, float *y)
+{
+	int ww = 0, wh = 0;
+	if (!sdlwindow)
+		return;
+	SDL_GetWindowSize(sdlwindow, &ww, &wh);
+	if (ww > 0 && wh > 0)
+	{
+		*x *= (float)vid.pixelwidth / ww;
+		*y *= (float)vid.pixelheight / wh;
+	}
+}
 #else
 extern SDL_Surface *sdlsurf;
+#define INS_WindowToPixels(x,y)	//SDL1: no HiDPI scaling.
 #endif
 
 qboolean mouseactive;
@@ -1693,7 +1710,11 @@ SDL_AppResult SDLCALL SDL_AppEvent(void *appstate, SDL_Event *event)
 			break;	//ignore legacy touch events.
 		which = INS_MouseID(event->motion.which);
 		if (!mouseactive)
-			IN_MouseMove(which, true, event->motion.x, event->motion.y, 0, 0);
+		{
+			float x = event->motion.x, y = event->motion.y;
+			INS_WindowToPixels(&x, &y);
+			IN_MouseMove(which, true, x, y, 0, 0);
+		}
 		else
 			IN_MouseMove(which, false, event->motion.xrel, event->motion.yrel, 0, 0);
 		break;
@@ -1989,7 +2010,11 @@ void Sys_SendKeyEvents(void)
 #endif
 			which = INS_MouseID(event.button.which);
 			if (!mouseactive)
-				IN_MouseMove(which, true, event.motion.x, event.motion.y, 0, 0);
+			{
+				float x = event.motion.x, y = event.motion.y;
+				INS_WindowToPixels(&x, &y);
+				IN_MouseMove(which, true, x, y, 0, 0);
+			}
 			else
 				IN_MouseMove(which, false, event.motion.xrel, event.motion.yrel, 0, 0);
 			break;
