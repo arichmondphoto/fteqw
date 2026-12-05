@@ -21,6 +21,7 @@ static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requir
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
 static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH|CVAR_ARCHIVE, "With vsync off, render every frame offscreen and let a separate presenter thread copy the newest finished one to the screen whenever the system will take one. The game never waits for the screen (on macOS/MoltenVK that wait caps the framerate at the compositor's pace), so it runs uncapped while the display still gets the newest frame each refresh. Experimental, default off. 1 to enable (needs Vulkan 1.2 and a spare queue). With developer 1 it reports frames rendered/presented each second.");
+extern unsigned int vk_scaledwidth, vk_scaledheight;	//(defined below)
 #if defined(MULTITHREAD) && defined(VK_API_VERSION_1_2)
 #define VK_PRESENTER	//the vk_presentskip presenter thread is available in this build.
 static PFN_vkWaitSemaphores qvkWaitSemaphores;
@@ -755,6 +756,17 @@ static qboolean VK_CreateSwapChain(void)
 		{
 			swapinfo.imageExtent.width = surfcaps.currentExtent.width;
 			swapinfo.imageExtent.height = surfcaps.currentExtent.height;
+
+			//MoltenVK accepts a smaller swapchain than its window and the CAMetalLayer stretches it to fit (kCAGravityResize),
+			//so a lower fullscreen resolution doesn't need a display mode switch.
+			if (vk.khr_portability_subset && vk_scaledwidth && vk_scaledheight &&
+				vk_scaledwidth <= surfcaps.currentExtent.width && vk_scaledheight <= surfcaps.currentExtent.height &&
+				(vk_scaledwidth < surfcaps.currentExtent.width || vk_scaledheight < surfcaps.currentExtent.height))
+			{
+				swapinfo.imageExtent.width = bound(surfcaps.minImageExtent.width, vk_scaledwidth, surfcaps.maxImageExtent.width);
+				swapinfo.imageExtent.height = bound(surfcaps.minImageExtent.height, vk_scaledheight, surfcaps.maxImageExtent.height);
+				Con_DPrintf("Vulkan: rendering %u*%u, scaled to fill %u*%u\n", swapinfo.imageExtent.width, swapinfo.imageExtent.height, surfcaps.currentExtent.width, surfcaps.currentExtent.height);
+			}
 		}
 
 		swapinfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -4059,6 +4071,7 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 //presents it whenever the presentation engine gives it one. so the only thing that ever blocks on the screen (on
 //MoltenVK, CAMetalLayer nextDrawable, which only frees images at the compositor's pace) is the presenter, never the
 //game loop, the submission thread or the render queue.
+unsigned int vk_scaledwidth, vk_scaledheight;	//MoltenVK: fullscreen at this resolution instead of the window's real size, stretched by the Metal layer. 0 = native. (set by the windowing code)
 float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown). (informational)
 #ifdef VK_PRESENTER
 #define VK_SKIPINFLIGHT 2	//frames the game may queue ahead of the gpu. keeps latency down (and memory bounded).
