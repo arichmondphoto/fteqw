@@ -2,6 +2,8 @@
 
 This fork ([arichmondphoto/fteqw](https://github.com/arichmondphoto/fteqw)) adds performance work, native Wayland support and a better macOS build on top of upstream [FTEQW](https://github.com/fte-team/fteqw). This file lists what's on `master`, grouped by area. Each section names the commits so you can read the details with `git show <commit>`.
 
+These changes are made with AI assistance. Upstream forbids AI-assisted contributions (see the README), so they stay in this fork and won't be submitted upstream.
+
 ## Builds and downloads
 
 The GitHub Actions builds (`make-*` jobs) produce:
