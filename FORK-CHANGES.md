@@ -38,6 +38,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **OpenGL isn't capped at 60 fps with vsync off.** The frame callback is only used when vsync is on. *(8765742)*
 - **HiDPI:** on a scaled desktop (e.g. 4K at 200%) the game renders at full resolution and isn't blown up by the scale factor. *(39a57db)*
 - **Fullscreen OpenGL has no fake title bar.** *(998a80e)*
+- **The mouse pointer shows in menus.** When the mouse isn't captured and the game has no cursor image of its own, FTE shows the desktop's normal arrow. It uses the cursor-shape protocol, so KDE or GNOME draws it at the right scale. If that isn't available, it falls back to the arrow from the cursor theme (`XCURSOR_THEME`/`XCURSOR_SIZE`). The pointer is still hidden while it's captured for gameplay. *(0eebaff)*
 - **EGL:** *(5a866a8, f8b60c2)*
   - Picks an 8-bit colour config, so switching between renderers no longer fails with "Video mode switch failed".
   - Survives drivers that reject an sRGB window surface.
