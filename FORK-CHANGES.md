@@ -22,9 +22,14 @@ The GitHub Actions builds (`make-*` jobs) produce:
 ## macOS
 
 - **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTEQW.app`. It targets macOS 11 and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
-  - **Installing:** move `FTEQW.app` to `/Applications` and copy `id1` into `FTEQW.app/Contents/Resources`.
+  - **Installing:** follow these steps in this order.
+    1. Move `FTEQW.app` to `/Applications`.
+    2. Allow the app before changing anything inside it. It isn't notarised, so macOS quarantines it when it's downloaded. Clear that in Terminal with `xattr -dr com.apple.quarantine /Applications/FTEQW.app`, or open the app once and approve it in **System Settings > Privacy & Security > Open Anyway**.
+    3. Copy `id1` into `FTEQW.app/Contents/Resources` (right-click the app, then choose **Show Package Contents**).
+
+    Do step 2 before step 3. macOS checks a quarantined app's contents on its first launch, and an app with added files fails that check and is reported as damaged. Once it's allowed, files inside it can be added or changed freely.
   - **Where settings and saves go:** next to the game data inside the app, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
-  - **When you replace the app,** copy `id1`, your configs and your saves across.
+  - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy `id1`, your configs and your saves across.
 - **Vulkan through MoltenVK**, in the `macos-arm64-moltenvk` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
