@@ -48,6 +48,7 @@ extern cvar_t vid_conautoscale;
 
 //protocol names...
 #define WP_POINTER_CONSTRAINTS_NAME "zwp_pointer_constraints_v1"
+#define WP_CURSOR_SHAPE_MANAGER_NAME "wp_cursor_shape_manager_v1"	//lets us ask for the desktop's normal arrow (plasma 6, gnome 46+, etc)
 #define WP_RELATIVE_POINTER_MANAGER_NAME "zwp_relative_pointer_manager_v1"
 #define ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_NAME "org_kde_kwin_server_decoration_manager" //comment out to disable once the XDG version is tested.
 //FIXME: needs testing. #define XDG_DECORATION_MANAGER_NAME "zxdg_decoration_manager_v1"
@@ -329,7 +330,17 @@ static struct wdisplay_s
 	void *pointer;
 	qboolean cursorfocus;	//says that we 'own' the hardware cursor
 	uint32_t cursorserial;	//required for updating the cursor image
-	struct cursorinfo_s *cursor;
+	struct cursorinfo_s *cursor;	//the game's own cursor image, if any
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+	struct wp_cursor_shape_manager_v1 *cursor_shape_manager;
+	struct wp_cursor_shape_device_v1 *cursor_shape_device;
+#endif
+	//fallback for the desktop's arrow when there's no cursor-shape protocol: load it from the xcursor theme.
+	void *themecursor_theme;
+	struct wl_surface *themecursor_surf;
+	int themecursor_hotx, themecursor_hoty;	//in surface-local (logical) units
+	int themecursor_scale;
+	qboolean themecursor_failed;
 	struct wl_keyboard *keyboard;
 	struct wl_seat *seat;
 
@@ -723,6 +734,160 @@ static unsigned short waylandinputsucksbighairydonkeyballsshift[] =
 	0,0,0,0,0,K_LWIN,K_RWIN,K_APP	
 };
 
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+//wp_cursor_shape_v1: we just name a shape and the compositor draws its own arrow (at the right scale, from the user's theme).
+static const struct wl_interface *pwp_cursor_shape_device_v1_interface;
+#define WP_CURSOR_SHAPE_MANAGER_V1_DESTROY 0
+#define WP_CURSOR_SHAPE_MANAGER_V1_GET_POINTER 1
+#define WP_CURSOR_SHAPE_DEVICE_V1_DESTROY 0
+#define WP_CURSOR_SHAPE_DEVICE_V1_SET_SHAPE 1
+#define WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT 1
+static void WL_BindCursorShapeManager(struct wl_registry *registry, uint32_t id)
+{
+	static const struct wl_interface *types[5];
+	static const struct wl_message wp_cursor_shape_manager_v1_requests[] = {
+		{ "destroy", "", types + 0 },
+		{ "get_pointer", "no", types + 1 },
+		{ "get_tablet_tool_v2", "no", types + 3 },	//(unused, tablet interface left unspecified)
+	};
+	static const struct wl_interface wp_cursor_shape_manager_v1_interface = {
+		"wp_cursor_shape_manager_v1", 1,
+		3, wp_cursor_shape_manager_v1_requests,
+		0, NULL,
+	};
+	static const struct wl_message wp_cursor_shape_device_v1_requests[] = {
+		{ "destroy", "", types + 0 },
+		{ "set_shape", "uu", types + 0 },
+	};
+	static const struct wl_interface wp_cursor_shape_device_v1_interface = {
+		"wp_cursor_shape_device_v1", 1,
+		2, wp_cursor_shape_device_v1_requests,
+		0, NULL,
+	};
+
+	//fix up types...
+	types[0] = NULL;
+	types[1] = &wp_cursor_shape_device_v1_interface;
+	types[2] = pwl_pointer_interface;
+	types[3] = &wp_cursor_shape_device_v1_interface;
+	types[4] = NULL;
+
+	pwp_cursor_shape_device_v1_interface = &wp_cursor_shape_device_v1_interface;
+	w.cursor_shape_manager = pwl_registry_bind(registry, id, &wp_cursor_shape_manager_v1_interface, 1);
+}
+static void WL_DestroyCursorShapeDevice(void)
+{
+	if (w.cursor_shape_device)
+	{
+		pwl_proxy_marshal((struct wl_proxy *) w.cursor_shape_device, WP_CURSOR_SHAPE_DEVICE_V1_DESTROY);
+		pwl_proxy_destroy((struct wl_proxy *) w.cursor_shape_device);
+		w.cursor_shape_device = NULL;
+	}
+}
+#endif
+
+//fallback: libwayland-cursor, loaded at runtime so it isn't a build/run dependency. (struct layouts from wayland-cursor.h)
+struct fte_wl_cursor_image { uint32_t width, height, hotspot_x, hotspot_y, delay; };
+struct fte_wl_cursor { unsigned int image_count; struct fte_wl_cursor_image **images; char *name; };
+static void *(*pwl_cursor_theme_load)(const char *name, int size, struct wl_shm *shm);
+static void (*pwl_cursor_theme_destroy)(void *theme);
+static struct fte_wl_cursor *(*pwl_cursor_theme_get_cursor)(void *theme, const char *name);
+static struct wl_buffer *(*pwl_cursor_image_get_buffer)(struct fte_wl_cursor_image *image);
+static dllhandle_t *lib_wayland_cursor;
+static qboolean WL_LoadThemeCursor(void)
+{
+	static dllfunction_t funcs[] = {
+		{(void**)&pwl_cursor_theme_load,		"wl_cursor_theme_load"},
+		{(void**)&pwl_cursor_theme_destroy,		"wl_cursor_theme_destroy"},
+		{(void**)&pwl_cursor_theme_get_cursor,	"wl_cursor_theme_get_cursor"},
+		{(void**)&pwl_cursor_image_get_buffer,	"wl_cursor_image_get_buffer"},
+		{NULL, NULL}
+	};
+	static const char *names[] = {"default", "left_ptr", "arrow", NULL};
+	struct fte_wl_cursor *cursor = NULL;
+	struct fte_wl_cursor_image *image;
+	struct wl_buffer *buffer;
+	const char *env;
+	int scale = (w.outputscale > 1 && w.compositorversion >= 3)?w.outputscale:1;
+	int size, i;
+
+	if (w.themecursor_surf && w.themecursor_scale == scale)
+		return true;	//already have it.
+	if (w.themecursor_failed || !w.shm || !w.compositor)
+		return false;
+
+	if (!lib_wayland_cursor)
+		lib_wayland_cursor = Sys_LoadLibrary("libwayland-cursor.so.0", funcs);
+	if (!lib_wayland_cursor)
+	{
+		w.themecursor_failed = true;
+		return false;
+	}
+
+	//(re)load at the current scale
+	if (w.themecursor_surf)
+		pwl_surface_destroy(w.themecursor_surf);
+	w.themecursor_surf = NULL;
+	if (w.themecursor_theme)
+		pwl_cursor_theme_destroy(w.themecursor_theme);
+
+	env = getenv("XCURSOR_SIZE");
+	size = env?atoi(env):0;
+	if (size <= 0)
+		size = 24;
+	w.themecursor_theme = pwl_cursor_theme_load(getenv("XCURSOR_THEME"), size*scale, w.shm);
+	if (w.themecursor_theme)
+		for (i = 0; names[i] && !cursor; i++)
+			cursor = pwl_cursor_theme_get_cursor(w.themecursor_theme, names[i]);
+	if (!cursor || !cursor->image_count)
+	{
+		w.themecursor_failed = true;
+		return false;
+	}
+	image = cursor->images[0];
+	if ((image->width % scale) || (image->height % scale))
+		scale = 1;	//buffer sizes must be a multiple of the buffer scale, or the compositor kills us. just show it oversized.
+	buffer = pwl_cursor_image_get_buffer(image);	//(owned by the theme)
+	if (!buffer)
+	{
+		w.themecursor_failed = true;
+		return false;
+	}
+	w.themecursor_surf = pwl_compositor_create_surface(w.compositor);
+	if (scale > 1)
+		pwl_surface_set_buffer_scale(w.themecursor_surf, scale);
+	pwl_surface_attach(w.themecursor_surf, buffer, 0, 0);
+	pwl_surface_damage(w.themecursor_surf, 0, 0, image->width, image->height);
+	pwl_surface_commit(w.themecursor_surf);
+	w.themecursor_hotx = image->hotspot_x / scale;
+	w.themecursor_hoty = image->hotspot_y / scale;
+	w.themecursor_scale = (w.outputscale > 1 && w.compositorversion >= 3)?w.outputscale:1;	//(what we asked for, so we don't reload every time)
+	return true;
+}
+
+//shows the desktop's normal arrow. false if we've no way to.
+static qboolean WL_SetDefaultCursor(void)
+{
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+	if (w.cursor_shape_manager && w.pointer)
+	{
+		if (!w.cursor_shape_device)
+			w.cursor_shape_device = (struct wp_cursor_shape_device_v1 *)pwl_proxy_marshal_constructor((struct wl_proxy *) w.cursor_shape_manager, WP_CURSOR_SHAPE_MANAGER_V1_GET_POINTER, pwp_cursor_shape_device_v1_interface, NULL, w.pointer);
+		if (w.cursor_shape_device)
+		{
+			pwl_proxy_marshal((struct wl_proxy *) w.cursor_shape_device, WP_CURSOR_SHAPE_DEVICE_V1_SET_SHAPE, w.cursorserial, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
+			return true;
+		}
+	}
+#endif
+	if (WL_LoadThemeCursor())
+	{
+		pwl_pointer_set_cursor(w.pointer, w.cursorserial, w.themecursor_surf, w.themecursor_hotx, w.themecursor_hoty);
+		return true;
+	}
+	return false;
+}
+
 static void WL_SetHWCursor(void)
 {	//called when the hardware cursor needs to be re-applied
 
@@ -745,8 +910,10 @@ static void WL_SetHWCursor(void)
 		//now actually set it.
 		pwl_pointer_set_cursor(w.pointer, w.cursorserial, c->surf, c->hot_x, c->hot_y);
 	}
+	else if (!w.relative_mouse_active && !w.locked_pointer && WL_SetDefaultCursor())
+		;	//mouse is free and the game has no cursor of its own: show the desktop's arrow, like other platforms do.
 	else
-		pwl_pointer_set_cursor(w.pointer, w.cursorserial, NULL, 0, 0);
+		pwl_pointer_set_cursor(w.pointer, w.cursorserial, NULL, 0, 0);	//captured (or nothing we can show): hide it.
 }
 void *WL_CreateCursor(const qbyte *imagedata, int width, int height, uploadfmt_t format, float hotx, float hoty, float scale)
 {
@@ -1236,6 +1403,9 @@ static void WL_seat_handle_capabilities(void *data, struct wl_seat *seat, enum w
 	}
 	else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && s->pointer)
 	{
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+		WL_DestroyCursorShapeDevice();	//(it belongs to the pointer)
+#endif
 		pwl_pointer_destroy(s->pointer);
 		s->pointer = NULL;
 
@@ -1464,6 +1634,10 @@ Con_DLPrintf(0, "Wayland Interface %s id %u version %u\n", interface, id, versio
 #ifdef WP_RELATIVE_POINTER_MANAGER_NAME
 	else if (strcmp(interface, WP_RELATIVE_POINTER_MANAGER_NAME) == 0)
 		WL_BindRelativePointerManager(registry, id);
+#endif
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+	else if (strcmp(interface, WP_CURSOR_SHAPE_MANAGER_NAME) == 0)
+		WL_BindCursorShapeManager(registry, id);
 #endif
 #ifdef WP_POINTER_CONSTRAINTS_NAME
 	else if (strcmp(interface, WP_POINTER_CONSTRAINTS_NAME) == 0)
@@ -1924,6 +2098,18 @@ static void WL_DeInit(void)
 	EGL_UnloadLibrary();
 	GL_ForgetPointers();
 #endif
+#ifdef WP_CURSOR_SHAPE_MANAGER_NAME
+	WL_DestroyCursorShapeDevice();
+	if (w.cursor_shape_manager)
+	{
+		pwl_proxy_marshal((struct wl_proxy *) w.cursor_shape_manager, WP_CURSOR_SHAPE_MANAGER_V1_DESTROY);
+		pwl_proxy_destroy((struct wl_proxy *) w.cursor_shape_manager);
+	}
+#endif
+	if (w.themecursor_surf)
+		pwl_surface_destroy(w.themecursor_surf);
+	if (w.themecursor_theme)
+		pwl_cursor_theme_destroy(w.themecursor_theme);	//(frees its buffers)
 #ifdef WL_SHELL_NAME
 	if (w.ssurface)		pwl_proxy_destroy((struct wl_proxy *) w.ssurface);
 #endif
