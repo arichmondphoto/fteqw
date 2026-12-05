@@ -4,6 +4,8 @@
 
 Powerful engine for playing and modding idTech based games.
 
+> **This is a fork.** For what it changes compared to upstream FTEQW (native Wayland, a Zen 4 tuned Linux build, the macOS app with Vulkan via MoltenVK, Vulkan and OpenGL fixes) and which download to use, see [FORK-CHANGES.md](FORK-CHANGES.md).
+
 # What is FTEQW?
 
 FTEQW is an advanced and portable Quake engine. It supports multiple games running on idTech, plus its own set of games that developers have created.
