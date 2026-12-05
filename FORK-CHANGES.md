@@ -1,0 +1,83 @@
+# Changes in this fork
+
+This fork ([arichmondphoto/fteqw](https://github.com/arichmondphoto/fteqw)) adds performance work, native Wayland support and a better macOS build on top of upstream [FTEQW](https://github.com/fte-team/fteqw). This file lists what's on `master`, grouped by area. Each section names the commits so you can read the details with `git show <commit>`.
+
+## Builds and downloads
+
+The GitHub Actions builds (`make-*` jobs) produce:
+
+| Download | For | Notes |
+|---|---|---|
+| `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
+| `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
+| `macos-arm64` | Apple Silicon Macs, macOS 11+ | self-contained `FTEQW.app`, OpenGL |
+| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTEQW.app` with OpenGL **and** Vulkan (via a bundled MoltenVK). Vulkan is experimental. |
+
+**Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
+
+**CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed, and the macOS jobs run on `macos-15` runners. *(ad272b8, 48f265d)*
+
+## macOS
+
+- **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTEQW.app`. It targets macOS 11 and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
+  - **Installing:** move `FTEQW.app` to `/Applications` and copy `id1` into `FTEQW.app/Contents/Resources`.
+  - **Where settings and saves go:** next to the game data inside the app, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
+  - **When you replace the app,** copy `id1`, your configs and your saves across.
+- **Vulkan through MoltenVK**, in the `macos-arm64-moltenvk` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
+  - The bundled `libMoltenVK.dylib` is loaded from inside the app.
+  - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
+- **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
+- **Typing in menu text boxes works** with SDL builds, for example the player name and the frame limiter fields. *(7df4e22)*
+- **The menu mouse cursor lines up on Retina displays.** SDL reports the mouse position in points, and it's now converted to pixels. *(98f986c)*
+
+## Linux: Wayland and EGL
+
+- **Native Wayland for both renderers.** `vid_renderer gl` now picks the native Wayland OpenGL renderer. *(df2eae4)*
+- **Vulkan windows appear:** the game waits for the compositor's first configure before presenting. *(3b09d35)*
+- **No more freezes or greyed-out windows:** compositor events are read every frame, so input, resizes and pings are handled. *(0240b1b)*
+- **OpenGL isn't capped at 60 fps with vsync off.** The frame callback is only used when vsync is on. *(8765742)*
+- **HiDPI:** on a scaled desktop (e.g. 4K at 200%) the game renders at full resolution and isn't blown up by the scale factor. *(39a57db)*
+- **Fullscreen OpenGL has no fake title bar.** *(998a80e)*
+- **EGL:** *(5a866a8, f8b60c2)*
+  - Picks an 8-bit colour config, so switching between renderers no longer fails with "Video mode switch failed".
+  - Survives drivers that reject an sRGB window surface.
+  - Asks for a 24-bit depth buffer by default, which fixes distant doors and lifts vanishing.
+
+## Rendering: Vulkan
+
+- **Lighting and colour match OpenGL.** *(e1c7d88, af2aae9, 3deb038, 38d6b97)*
+  - The swapchain prefers the sRGB colour space. With `vid_srgb 2` or higher, the HDR (scRGB) colour spaces rank above plain sRGB.
+  - OpenGL on EGL and Vulkan agree on sRGB-aware rendering.
+  - Light styles (flickering and switchable lights) are scaled per batch, as on OpenGL. This finishes a long-standing FIXME.
+- **Script render targets work** (`VF_RT_DESTCOLOUR`), so CSQC/menuQC render-to-texture draws into the texture instead of onto the screen. Multiple colour targets (`VF_RT_DESTCOLOUR1` and up) and depth targets (`VF_RT_DEPTH`) are supported too. *(ed4542a, 6b947bd)*
+- **Fewer driver allocations:** freed GPU memory goes back to the pool for reuse, so memory pools (`vk_usememorypools`) are on by default. Upload fences are recycled instead of created per upload. *(d18c47b, 242ad2b)*
+- **Dynamic lights cost less:** only the changed part of a lightmap is uploaded, inside the frame, instead of the whole lightmap with its own submit. *(5cdfa7a)*
+- **Correctness fixes from review:** *(03c3247, 1760761)*
+  - Render targets and depth buffers are in the right layouts when sampled.
+  - Depth samplers no longer use comparison sampling.
+  - Depth uploads are fixed.
+  - The format cache is fixed.
+- **Crash fixes:** *(f6be332, 93c5be4)*
+  - Switching from `gl` to `vk` no longer crashes (a stale post-processing shader).
+  - `$currentrender` is copied from the active render target, not the swapchain image. This crashed under MoltenVK.
+
+### Present skipping (`vk_presentskip`)
+
+An optional mode for uncapping the frame rate when the screen is the bottleneck. On macOS, Vulkan otherwise tops out at the compositor's pace, around 147 fps on a 5K display. *(2668a3b, 3fa87cd; supersedes b9fcad1, 9041e50, ae8d4a3, 0d50274)*
+
+- **How it works:** with `vk_presentskip 1` and vsync off, the game renders every frame offscreen and never waits on the screen. A separate presenter thread, on its own GPU queue, copies the newest finished frame to the screen whenever the system will take one. You get an uncapped game loop with full-rate display and no added lag.
+- **Settings:** off by default and saved in your config. Needs `vid_restart` to take effect.
+- **Requirements:** Vulkan 1.2 and a spare GPU queue. It can use a queue from another family, which is what MoltenVK provides. Without one it turns itself off and prints a warning.
+- **Checking it:** the console says which queue it's presenting from. With `developer 1` it prints frames rendered and presented each second.
+- **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
+- **On Linux** it isn't needed, since vsync off already runs uncapped. AMD's Linux driver usually has no spare queue, so it switches itself off there.
+
+## Rendering: OpenGL
+
+- **Dynamic geometry is streamed through persistently mapped ring buffers** with GL 4.4 / `ARB_buffer_storage`. That covers models, particles and 2D. It's controlled by `gl_streambuffer`, which is on by default. *(b5b419a)*
+- **Dynamic lightmap updates upload only the changed rectangle**, not whole rows. *(672a4bf, 709e6aa)*
+- **The first lightmap upload is complete**, which fixes moving brush models (doors, buttons, lifts) being see-through until you got close. *(998a80e)*
+
+## Known issues
+
+- **MoltenVK can crash on quit.** Work still queued at exit can refer to a texture that has already been freed. It's harmless and rarer with the present-skipping rework.
