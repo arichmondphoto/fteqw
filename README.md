@@ -5,6 +5,8 @@
 Powerful engine for playing and modding idTech based games.
 
 > **This is a fork.** For what it changes compared to upstream FTEQW (native Wayland, a Zen 4 tuned Linux build, the macOS app with Vulkan via MoltenVK, Vulkan and OpenGL fixes) and which download to use, see [FORK-CHANGES.md](FORK-CHANGES.md).
+>
+> **These changes are made with AI assistance.** Upstream FTEQW follows [Gentoo's AI policy](https://wiki.gentoo.org/wiki/Project:Council/AI_policy), which forbids contributing content created with the assistance of AI tools (see [Contributions](#contributions) below). In keeping with that policy, this fork's changes won't be submitted upstream. They're kept here only. Please don't submit them to the FTEQW project on this fork's behalf.
 
 # What is FTEQW?
 
