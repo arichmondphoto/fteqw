@@ -2103,6 +2103,12 @@ static qboolean WL_Init (rendererstate_t *info, unsigned char *palette)
 	w.trueheight = info->height?info->height:480;
 	w.reqwidth = info->width;	//when fullscreen, a lower resolution than the screen's is rendered at this size and stretched.
 	w.reqheight = info->height;
+	{	//"desktop" (or vid_width/height 0) arrives as the desktop's size, which on a scaled desktop can be the logical size
+		//(eg: 1920*1080 for a 4K screen at 200%). that means native, not a lower resolution.
+		int dw, dh, dbpp, drate;
+		if (Sys_GetDesktopParameters(&dw, &dh, &dbpp, &drate) && info->width == dw && info->height == dh)
+			w.reqwidth = w.reqheight = 0;
+	}
 pwl_display_roundtrip(w.display);	//also collects the wl_output scale events.
 	WL_ApplyBufferScale();
 

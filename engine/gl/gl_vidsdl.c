@@ -535,8 +535,11 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 	{	//MoltenVK can render fullscreen at a lower resolution than the screen's and have the Metal layer stretch it,
 		//so don't switch the display's mode (slow, flickers, may pick a HiDPI mode with just as many pixels). see VK_CreateSwapChain.
 		extern unsigned int vk_scaledwidth, vk_scaledheight;
+		int dw, dh, dbpp, drate;
 		vk_scaledwidth = vk_scaledheight = 0;
-		if (qrenderer == QR_VULKAN && info->fullscreen && info->width > 0 && info->height > 0)
+		if (qrenderer == QR_VULKAN && info->fullscreen && info->width > 0 && info->height > 0 &&
+			//"desktop" (or vid_width/height 0) arrives as the desktop's size in points (eg: 1710*1107 for a 3420*2214 window). that means native, not a lower resolution.
+			!(Sys_GetDesktopParameters(&dw, &dh, &dbpp, &drate) && info->width == dw && info->height == dh))
 		{
 			vk_scaledwidth = info->width;
 			vk_scaledheight = info->height;
