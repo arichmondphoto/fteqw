@@ -36,6 +36,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
 - **Typing in menu text boxes works** with SDL builds, for example the player name and the frame limiter fields. *(7df4e22)*
 - **The menu mouse cursor lines up on Retina displays.** SDL reports the mouse position in points, and it's now converted to pixels. *(98f986c)*
+- **Fullscreen at a lower resolution, with Vulkan.** The game always uses ordinary desktop-style fullscreen, never a display mode switch, which was slow and flickered. A lower resolution is rendered at that size and stretched by macOS. "Desktop" means native. MoltenVK reports a smaller swapchain as "suboptimal" on every frame; that's now expected and no longer triggers endless rebuilds. On a 15" MacBook Air, with present skipping and the display on "More Space": native 3420×2146 ran at about 740 fps, and 2880×1800 at about 1,080. For pixel-for-pixel output on the Air, set the display to **Default** and use 2880×1800. OpenGL still uses SDL's mode switching. *(5799c1a, 5e49a82, ba35108, 129e5cf)*
 
 ## Linux: Wayland and EGL
 
@@ -46,6 +47,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **HiDPI:** on a scaled desktop (e.g. 4K at 200%) the game renders at full resolution and isn't blown up by the scale factor. *(39a57db)*
 - **Fullscreen OpenGL has no fake title bar.** *(998a80e)*
 - **The mouse pointer shows in menus.** When the mouse isn't captured and the game has no cursor image of its own, FTE shows the desktop's normal arrow. It uses the cursor-shape protocol, so KDE or GNOME draws it at the right scale. If that isn't available, it falls back to the arrow from the cursor theme (`XCURSOR_THEME`/`XCURSOR_SIZE`). The pointer is still hidden while it's captured for gameplay. *(0eebaff)*
+- **Fullscreen at a lower resolution than the screen's.** A fullscreen window on Wayland always covers the whole screen, so with HiDPI support the game always drew at full resolution (e.g. 3840×2160 on a 4K screen at 200%). Pick a lower resolution (e.g. 1920×1080 or 2560×1440) and the game now renders at that size and KDE stretches it to fill the screen, via the viewporter protocol. Any size works, and the mouse is mapped to match. "Desktop" (or `vid_width`/`vid_height` 0) still means native. On a 780M this matters a lot: `timedemo demo1` went from about 340 fps at 4K to about 1,200 at 1080p, because the cost of 4K output on an integrated GPU is mostly memory bandwidth. *(725be47, ba35108)*
 - **EGL:** *(5a866a8, f8b60c2)*
   - Picks an 8-bit colour config, so switching between renderers no longer fails with "Video mode switch failed".
   - Survives drivers that reject an sRGB window surface.
@@ -85,6 +87,10 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Dynamic geometry is streamed through persistently mapped ring buffers** with GL 4.4 / `ARB_buffer_storage`. That covers models, particles and 2D. It's controlled by `gl_streambuffer`, which is on by default. *(b5b419a)*
 - **Dynamic lightmap updates upload only the changed rectangle**, not whole rows. *(672a4bf, 709e6aa)*
 - **The first lightmap upload is complete**, which fixes moving brush models (doors, buttons, lifts) being see-through until you got close. *(998a80e)*
+
+## General
+
+- **The console reports the real rendering size.** After a video mode change, a "Rendering at W*H pixels" line shows the size actually being drawn. The "Setting mode" line only shows what was requested, which on HiDPI and Retina desktops is in points (e.g. 1710×1107 for a 3420×2214 window). *(4cdeaf5)*
 
 ## Known issues
 
