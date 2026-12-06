@@ -321,6 +321,7 @@ extern struct vulkaninfo_s
 #ifdef VK_KHR_ray_query
 	qboolean		khr_ray_query;
 	qboolean		khr_portability_subset;	//MoltenVK and other non-conformant 'portability' implementations.
+	qboolean		scaledextent;	//swapchain deliberately smaller than the window (MoltenVK fullscreen at a lower resolution). VK_SUBOPTIMAL_KHR is expected then, not a reason to rebuild.
 #endif
 #ifdef VK_KHR_acceleration_structure
 	qboolean		khr_acceleration_structure;

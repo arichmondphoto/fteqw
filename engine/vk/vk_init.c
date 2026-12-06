@@ -746,6 +746,7 @@ static qboolean VK_CreateSwapChain(void)
 		if (swapinfo.minImageCount < surfcaps.minImageCount)
 			swapinfo.minImageCount = surfcaps.minImageCount;
 
+		vk.scaledextent = false;
 		// With offscreen rendering, the size is not known at first
 		if (surfcaps.currentExtent.width == UINT32_MAX && surfcaps.currentExtent.height == UINT32_MAX)
 		{
@@ -765,6 +766,7 @@ static qboolean VK_CreateSwapChain(void)
 			{
 				swapinfo.imageExtent.width = bound(surfcaps.minImageExtent.width, vk_scaledwidth, surfcaps.maxImageExtent.width);
 				swapinfo.imageExtent.height = bound(surfcaps.minImageExtent.height, vk_scaledheight, surfcaps.maxImageExtent.height);
+				vk.scaledextent = true;	//(MoltenVK will report every acquire/present as suboptimal from now on)
 				Con_DPrintf("Vulkan: rendering %u*%u, scaled to fill %u*%u\n", swapinfo.imageExtent.width, swapinfo.imageExtent.height, surfcaps.currentExtent.width, surfcaps.currentExtent.height);
 			}
 		}
@@ -4126,7 +4128,7 @@ static int VK_Presenter_Thread(void *arg)
 			VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 			VkPipelineStageFlags waitstage = VK_PIPELINE_STAGE_TRANSFER_BIT;
 			struct vk_rendertarg *src = &vk.skip.img[img], *dst = &vk.backbufs[idx];
-			if (err == VK_SUBOPTIMAL_KHR)
+			if (err == VK_SUBOPTIMAL_KHR && !vk.scaledextent)
 				vk.neednewswapchain = true;	//still usable, but the main thread should rebuild things.
 
 			bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -5204,6 +5206,8 @@ void VK_DoPresent(struct vkframe *theframe)
 	}
 	{
 		RSpeedMark();
+		if (err == VK_SUBOPTIMAL_KHR && vk.scaledextent)
+			err = VK_SUCCESS;	//expected: the swapchain is smaller than the window on purpose.
 		if (err)
 		{
 			if (err == VK_SUBOPTIMAL_KHR)
@@ -5222,7 +5226,8 @@ void VK_DoPresent(struct vkframe *theframe)
 			switch(err)
 			{
 			case VK_SUBOPTIMAL_KHR:	//success, but with a warning.
-				vk.neednewswapchain = true;
+				if (!vk.scaledextent)	//(expected when the swapchain is smaller than the window on purpose)
+					vk.neednewswapchain = true;
 				vk.acquirelast++;
 				break;
 			case VK_SUCCESS:	//success
