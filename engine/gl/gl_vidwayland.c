@@ -48,7 +48,8 @@ extern cvar_t vid_conautoscale;
 
 //protocol names...
 #define WP_POINTER_CONSTRAINTS_NAME "zwp_pointer_constraints_v1"
-#define WP_CURSOR_SHAPE_MANAGER_NAME "wp_cursor_shape_manager_v1"	//lets us ask for the desktop's normal arrow (plasma 6, gnome 46+, etc)
+#define WP_CURSOR_SHAPE_MANAGER_NAME "wp_cursor_shape_manager_v1"
+#define WP_VIEWPORTER_NAME "wp_viewporter"	//lets us render fullscreen at a lower resolution and have the compositor stretch it	//lets us ask for the desktop's normal arrow (plasma 6, gnome 46+, etc)
 #define WP_RELATIVE_POINTER_MANAGER_NAME "zwp_relative_pointer_manager_v1"
 #define ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_NAME "org_kde_kwin_server_decoration_manager" //comment out to disable once the XDG version is tested.
 //FIXME: needs testing. #define XDG_DECORATION_MANAGER_NAME "zxdg_decoration_manager_v1"
@@ -368,6 +369,13 @@ static struct wdisplay_s
 	uint32_t compositorversion;
 	int outputscale;	//highest wl_output scale we've been told about (eg: 2 for a 200% desktop).
 	int bufferscale;	//what we told the compositor our buffers are scaled by. window sizes from the compositor are logical, so multiply them by this.
+	int reqwidth, reqheight;	//the mode the user asked for (vid_width/vid_height), 0 for the desktop's.
+	double ptrscalex, ptrscaley;	//surface (logical) coords to buffer pixels.
+#ifdef WP_VIEWPORTER_NAME
+	struct wp_viewporter *viewporter;
+	struct wp_viewport *viewport;
+	qboolean viewportscaled;	//fullscreen at reqwidth*reqheight, stretched by the compositor.
+#endif
 	int mousex,mousey;
 
 	//window stuff
@@ -599,6 +607,93 @@ static const struct xdg_wm_base_listener myxdg_wm_base_listener =
 	xdg_wm_base_handle_ping,
 };
 
+#ifdef WP_VIEWPORTER_NAME
+//wp_viewporter: lets the compositor scale our buffer to a given surface size.
+static const struct wl_interface *pwp_viewport_interface;
+#define WP_VIEWPORTER_DESTROY 0
+#define WP_VIEWPORTER_GET_VIEWPORT 1
+#define WP_VIEWPORT_DESTROY 0
+#define WP_VIEWPORT_SET_SOURCE 1
+#define WP_VIEWPORT_SET_DESTINATION 2
+static void WL_BindViewporter(struct wl_registry *registry, uint32_t id)
+{
+	static const struct wl_interface *types[3];
+	static const struct wl_message wp_viewporter_requests[] = {
+		{ "destroy", "", types + 0 },
+		{ "get_viewport", "no", types + 1 },
+	};
+	static const struct wl_interface wp_viewporter_interface = {
+		"wp_viewporter", 1,
+		2, wp_viewporter_requests,
+		0, NULL,
+	};
+	static const struct wl_message wp_viewport_requests[] = {
+		{ "destroy", "", types + 0 },
+		{ "set_source", "ffff", types + 0 },
+		{ "set_destination", "ii", types + 0 },
+	};
+	static const struct wl_interface wp_viewport_interface = {
+		"wp_viewport", 1,
+		3, wp_viewport_requests,
+		0, NULL,
+	};
+
+	types[0] = NULL;
+	types[1] = &wp_viewport_interface;
+	types[2] = pwl_surface_interface;
+
+	pwp_viewport_interface = &wp_viewport_interface;
+	w.viewporter = pwl_registry_bind(registry, id, &wp_viewporter_interface, 1);
+}
+#endif
+
+//works out our buffer size for a compositor-provided (logical) surface size, and tells the compositor how our buffer maps onto it.
+//normally that's the surface size times the desktop's scale (so we render at the screen's real resolution).
+//when fullscreen at a lower resolution than the screen's, we render at that resolution instead and have the compositor stretch it (wp_viewporter).
+static void WL_SizeBuffers(int logwidth, int logheight, int *bufwidth, int *bufheight)
+{
+	int scale = (w.bufferscale > 1)?w.bufferscale:1;	//desktop scale, as decided by WL_ApplyBufferScale.
+	qboolean scaled = false;
+#ifdef WP_VIEWPORTER_NAME
+	if (w.viewporter && w.isfullscreen && w.reqwidth > 0 && w.reqheight > 0 &&
+		w.reqwidth <= logwidth*scale && w.reqheight <= logheight*scale &&
+		(w.reqwidth < logwidth*scale || w.reqheight < logheight*scale))
+		scaled = true;	//user asked for less than the screen's resolution.
+
+	if (scaled)
+	{
+		if (!w.viewport)
+			w.viewport = (struct wp_viewport *)pwl_proxy_marshal_constructor((struct wl_proxy *) w.viewporter, WP_VIEWPORTER_GET_VIEWPORT, pwp_viewport_interface, NULL, w.surface);
+		if (!w.viewport)
+			scaled = false;
+	}
+	if (scaled)
+	{
+		if (!w.viewportscaled)
+			Con_DPrintf("Wayland: rendering %i*%i, scaled to fill %i*%i\n", w.reqwidth, w.reqheight, logwidth*scale, logheight*scale);
+		if (scale > 1)
+			pwl_surface_set_buffer_scale(w.surface, 1);	//our buffer is now whatever size we say, the viewport does the scaling.
+		pwl_proxy_marshal((struct wl_proxy *) w.viewport, WP_VIEWPORT_SET_DESTINATION, logwidth, logheight);
+		w.viewportscaled = true;
+		*bufwidth = w.reqwidth;
+		*bufheight = w.reqheight;
+		w.ptrscalex = (double)w.reqwidth / logwidth;
+		w.ptrscaley = (double)w.reqheight / logheight;
+		return;
+	}
+	if (w.viewportscaled)
+	{	//back to normal.
+		pwl_proxy_marshal((struct wl_proxy *) w.viewport, WP_VIEWPORT_SET_DESTINATION, -1, -1);	//unset
+		if (scale > 1)
+			pwl_surface_set_buffer_scale(w.surface, scale);
+		w.viewportscaled = false;
+	}
+#endif
+	*bufwidth = logwidth * scale;
+	*bufheight = logheight * scale;
+	w.ptrscalex = w.ptrscaley = scale;
+}
+
 static void xdg_surface_handle_configure(void *data, struct xdg_surface *xdg_surface, uint32_t serial)
 {
 	xdg_surface_ack_configure(xdg_surface, serial);
@@ -623,11 +718,8 @@ void xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *xdg_toplevel
 		width = w.truewidth;
 		height = w.trueheight;
 	}
-	else if (w.bufferscale > 1)
-	{	//compositor sizes are logical. our buffers are bigger.
-		width *= w.bufferscale;
-		height *= w.bufferscale;
-	}
+	else	//compositor sizes are logical. our buffers are usually bigger (or a user-chosen size when fullscreen).
+		WL_SizeBuffers(width, height, &width, &height);
 
 #if defined(GLQUAKE) && defined(USE_EGL)
 	if (w.enwindow)
@@ -1059,8 +1151,8 @@ static void WL_pointer_handle_leave(void *data, struct wl_pointer *pointer, uint
 static void WL_pointer_handle_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
 {
 	struct wdisplay_s *s = data;
-	double x = wl_fixed_to_double(sx) * (s->bufferscale>1?s->bufferscale:1);	//surface coords are logical, the game works in buffer pixels.
-	double y = wl_fixed_to_double(sy) * (s->bufferscale>1?s->bufferscale:1);
+	double x = wl_fixed_to_double(sx) * (s->ptrscalex>0?s->ptrscalex:1);	//surface coords are logical, the game works in buffer pixels.
+	double y = wl_fixed_to_double(sy) * (s->ptrscaley>0?s->ptrscaley:1);
 	//wayland is shite shite shite.
 	//1.4 still has no relative mouse motion.
 
@@ -1581,6 +1673,7 @@ static void WL_ApplyBufferScale(void)
 	if (scale < 1 || w.compositorversion < 3)	//set_buffer_scale needs wl_surface v3.
 		scale = 1;
 	w.bufferscale = scale;
+	w.ptrscalex = w.ptrscaley = scale;
 	if (scale > 1)
 	{
 		pwl_surface_set_buffer_scale(w.surface, scale);
@@ -1638,6 +1731,10 @@ Con_DLPrintf(0, "Wayland Interface %s id %u version %u\n", interface, id, versio
 #ifdef WP_CURSOR_SHAPE_MANAGER_NAME
 	else if (strcmp(interface, WP_CURSOR_SHAPE_MANAGER_NAME) == 0)
 		WL_BindCursorShapeManager(registry, id);
+#endif
+#ifdef WP_VIEWPORTER_NAME
+	else if (strcmp(interface, WP_VIEWPORTER_NAME) == 0)
+		WL_BindViewporter(registry, id);
 #endif
 #ifdef WP_POINTER_CONSTRAINTS_NAME
 	else if (strcmp(interface, WP_POINTER_CONSTRAINTS_NAME) == 0)
@@ -2004,6 +2101,14 @@ static qboolean WL_Init (rendererstate_t *info, unsigned char *palette)
 
 	w.truewidth = info->width?info->width:640;
 	w.trueheight = info->height?info->height:480;
+	w.reqwidth = info->width;	//when fullscreen, a lower resolution than the screen's is rendered at this size and stretched.
+	w.reqheight = info->height;
+	{	//"desktop" (or vid_width/height 0) arrives as the desktop's size, which on a scaled desktop can be the logical size
+		//(eg: 1920*1080 for a 4K screen at 200%). that means native, not a lower resolution.
+		int dw, dh, dbpp, drate;
+		if (Sys_GetDesktopParameters(&dw, &dh, &dbpp, &drate) && info->width == dw && info->height == dh)
+			w.reqwidth = w.reqheight = 0;
+	}
 pwl_display_roundtrip(w.display);	//also collects the wl_output scale events.
 	WL_ApplyBufferScale();
 
@@ -2112,6 +2217,18 @@ static void WL_DeInit(void)
 		pwl_cursor_theme_destroy(w.themecursor_theme);	//(frees its buffers)
 #ifdef WL_SHELL_NAME
 	if (w.ssurface)		pwl_proxy_destroy((struct wl_proxy *) w.ssurface);
+#endif
+#ifdef WP_VIEWPORTER_NAME
+	if (w.viewport)
+	{	//(must go before its surface)
+		pwl_proxy_marshal((struct wl_proxy *) w.viewport, WP_VIEWPORT_DESTROY);
+		pwl_proxy_destroy((struct wl_proxy *) w.viewport);
+	}
+	if (w.viewporter)
+	{
+		pwl_proxy_marshal((struct wl_proxy *) w.viewporter, WP_VIEWPORTER_DESTROY);
+		pwl_proxy_destroy((struct wl_proxy *) w.viewporter);
+	}
 #endif
 	if (w.surface)		pwl_proxy_marshal((struct wl_proxy *) w.surface, WL_SURFACE_DESTROY);
 	if (w.surface)		pwl_proxy_destroy((struct wl_proxy *) w.surface);
