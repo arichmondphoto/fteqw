@@ -537,13 +537,18 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 		extern unsigned int vk_scaledwidth, vk_scaledheight;
 		int dw, dh, dbpp, drate;
 		vk_scaledwidth = vk_scaledheight = 0;
-		if (qrenderer == QR_VULKAN && info->fullscreen && info->width > 0 && info->height > 0 &&
-			//"desktop" (or vid_width/height 0) arrives as the desktop's size in points (eg: 1710*1107 for a 3420*2214 window). that means native, not a lower resolution.
-			!(Sys_GetDesktopParameters(&dw, &dh, &dbpp, &drate) && info->width == dw && info->height == dh))
+		if (qrenderer == QR_VULKAN && info->fullscreen)
 		{
-			vk_scaledwidth = info->width;
-			vk_scaledheight = info->height;
-			usemode = NULL;	//desktop fullscreen instead.
+			//never switch display modes with vulkan: even switching to the desktop's own mode takes SDL's captured-display
+			//path, which presents much slower than ordinary (spaces) fullscreen. any lower resolution is done by scaling.
+			usemode = NULL;
+			if (info->width > 0 && info->height > 0 &&
+				//"desktop" (or vid_width/height 0) arrives as the desktop's size in points (eg: 1710*1107 for a 3420*2214 window). that means native, not a lower resolution.
+				!(Sys_GetDesktopParameters(&dw, &dh, &dbpp, &drate) && info->width == dw && info->height == dh))
+			{
+				vk_scaledwidth = info->width;
+				vk_scaledheight = info->height;
+			}
 		}
 	}
 #endif
