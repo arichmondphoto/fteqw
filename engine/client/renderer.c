@@ -1623,6 +1623,10 @@ TRACE(("dbg: R_ApplyRenderer: Palette loaded\n"));
 			{
 				return false;
 			}
+			//the mode line above shows what was asked for, which on HiDPI/Retina desktops is in points, not pixels.
+			//now that the window exists, say what we're really drawing at.
+			if (newr->renderer->rtype != QR_HEADLESS && vid.pixelwidth && vid.pixelheight)
+				Con_Printf("Rendering at %i*%i pixels\n", vid.pixelwidth, vid.pixelheight);
 		}
 TRACE(("dbg: R_ApplyRenderer: vid applied\n"));
 
