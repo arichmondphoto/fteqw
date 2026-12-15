@@ -2006,6 +2006,7 @@ void M_Menu_Lighting_f (void)
 		"Off",
 		"Full strength",
 		"Shaded areas only",
+		"Directional (SSDO)",
 		NULL
 	};
 	static const char *ssaovalues[] =
@@ -2013,6 +2014,7 @@ void M_Menu_Lighting_f (void)
 		"0",
 		"1",
 		"2",
+		"3",
 		NULL
 	};
 #endif
@@ -2121,7 +2123,7 @@ void M_Menu_Lighting_f (void)
 #endif
 			MB_COMBOCVAR("Lightmap Format", r_lightmap_format, lightmapformatopts, lightmapformatvalues, "Selects which format to use for lightmaps."),
 			MB_COMBOCVAR("LIT Loading", r_loadlits, loadlitopts, NULL, "Determines if the engine should use external colored lighting for maps. The generated setting will cause the engine to generate colored lighting for maps that don't have the associated data."),
-			MB_COMBOCVAR("Deluxemapping", r_deluxemapping_cvar, loaddeluxeopts, NULL, "Controls whether static lighting should respond to lighting directions."),
+			MB_COMBOCVAR("Deluxemapping", r_deluxemapping_cvar, loaddeluxeopts, NULL, "Controls whether static lighting should respond to lighting directions (.lux files). Directional ambient occlusion uses them on walls. Generate computes missing ones in the background the first time a map loads."),
 			MB_CHECKBOXCVAR("Lightstyle Lerp", r_lightstylesmooth, 0),
 			MB_SPACING(4),
 			MB_COMBOCVAR("Flash Blend", r_flashblend, fbopts, fbvalues, "Disables or enables the spherical light effect for dynamic lights. Traced means the sphere effect will be line of sight checked before displaying the effect."),
@@ -2132,7 +2134,7 @@ void M_Menu_Lighting_f (void)
 			MB_SPACING(4),
 			MB_SLIDER("Blob Shadows", r_shadows, 0, 1, 0.05, "Small blobs underneath monsters and players, to add depth to the scene without excessive rendering."),
 #if defined(GLQUAKE) || defined(VKQUAKE)
-			MB_COMBOCVAR("Ambient Occlusion", r_ssao, ssaoopts, ssaovalues, "Screen-space ambient occlusion: darkens creases, corners and the ground around objects. 'Shaded areas only' fades it out on brightly-lit surfaces."),
+			MB_COMBOCVAR("Ambient Occlusion", r_ssao, ssaoopts, ssaovalues, "Screen-space ambient occlusion: darkens creases, corners and the ground around objects. 'Shaded areas only' fades it out on brightly-lit surfaces. 'Directional' only darkens light coming from the blocked side (walls need Deluxemapping enabled or generated)."),
 #endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
 			MB_CHECKBOXCVARTIP("No Light Direction", r_nolightdir, 0, "Disables shading calculations for uniform light levels on models from all directions."),

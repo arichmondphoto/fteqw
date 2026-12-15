@@ -113,8 +113,16 @@ void main ()
 	vec3 lt = light;
 	if (cvar_r_ssao > 0)
 	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
-		float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
-		if (cvar_r_ssao > 1)	//only take it from the ambient term, so directly-lit sides keep their brightness.
+		vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+		float ao = aot.r;
+		if (cvar_r_ssao >= 3)
+		{	//directional: ambient gets the plain occlusion, the directional part only darkens when the light comes from the blocked side.
+			vec3 ldir = mat3(m_model) * e_light_dir;
+			vec3 bent = aot.gba*2.0-1.0;
+			float dao = mix(ao, 1.0, clamp(dot(normalize(bent + vec3(0.0,0.0,0.0001)), normalize(ldir + vec3(0.0,0.0,0.0001))), 0.0, 1.0));
+			lt = e_light_ambient*ao + max(lt - e_light_ambient, vec3(0.0))*dao;
+		}
+		else if (cvar_r_ssao == 2)	//only take it from the ambient term, so directly-lit sides keep their brightness.
 			lt = max(lt - e_light_ambient * (1.0-ao), vec3(0.0));
 		else
 			lt *= ao;

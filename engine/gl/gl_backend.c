@@ -114,6 +114,8 @@ static struct {
 		texid_t tex_ssao;			//current view's ambient occlusion (r_nulltex when inactive)
 		shader_t *ssao_ao;
 		shader_t *ssao_blur;
+		int ssao_w, ssao_h, ssao_fmt;	//current size/format of the rt/$ssao* textures
+		texid_t ssao_tex[4];			//depth, occlusion, blur, blur
 		texid_t tex_reflection[R_MAX_RECURSE];	/*basically a portal rendered to texture*/
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
 		texid_t tex_refractiondepth[R_MAX_RECURSE];	/*the (culled) underwater view*/
@@ -1523,6 +1525,7 @@ void GLBE_DestroyFBOs(void)
 	GLBE_FBO_Destroy(&shaderstate.fbo_lprepass);
 	GLBE_FBO_Destroy(&shaderstate.fbo_ssaodepth);
 	GLBE_FBO_Destroy(&shaderstate.fbo_ssaocolour);
+	shaderstate.ssao_w = shaderstate.ssao_h = 0;	//textures may be going away too
 
 	for (i = 0; i < R_MAX_RECURSE; i++)
 	{
@@ -6580,6 +6583,7 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	entity_t *e;
 	vec3_t oldglowmod;
 	vec4_t oldrgba;
+	vec3_t oldaxis[3];
 
 	shaderstate.tex_ssao = r_nulltex;
 	if (!r_ssao.ival || r_refdef.recurse || !worldbatches || (r_refdef.flags & RDF_NOWORLDMODEL))
@@ -6622,18 +6626,34 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		dfmt = PTI_DEPTH16;
 	else
 		return;
-	cfmt = sh_config.texfmt[PTI_R8]?PTI_R8:PTI_RGBA8;
+	if (r_ssao.ival >= 3)
+		cfmt = PTI_RGBA8;	//r=occlusion, gba=bent normal
+	else
+		cfmt = sh_config.texfmt[PTI_R8]?PTI_R8:PTI_RGBA8;
 
 	scale = bound(0.25, r_ssao_scale.value, 1);
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 
-	depthtex = R2D_RT_Configure("rt/$ssaodepth", w, h, dfmt, rtflags|IF_NEAREST);
-	aotex[0] = R2D_RT_Configure("rt/$ssao0", w, h, cfmt, rtflags|IF_LINEAR);
-	aotex[1] = R2D_RT_Configure("rt/$ssao1", w, h, cfmt, rtflags|IF_LINEAR);
-	aotex[2] = R2D_RT_Configure("rt/$ssao2", w, h, cfmt, rtflags|IF_LINEAR);
-	if (!depthtex || !aotex[0] || !aotex[1] || !aotex[2])
+	if (shaderstate.ssao_w != w || shaderstate.ssao_h != h || shaderstate.ssao_fmt != cfmt)
+	{	//(re)allocate only when something changed, R2D_RT_Configure reuploads every time.
+		shaderstate.ssao_w = w;
+		shaderstate.ssao_h = h;
+		shaderstate.ssao_fmt = cfmt;
+		shaderstate.ssao_tex[0] = R2D_RT_Configure("rt/$ssaodepth", w, h, dfmt, rtflags|IF_NEAREST);
+		shaderstate.ssao_tex[1] = R2D_RT_Configure("rt/$ssao0", w, h, cfmt, rtflags|IF_LINEAR);
+		shaderstate.ssao_tex[2] = R2D_RT_Configure("rt/$ssao1", w, h, cfmt, rtflags|IF_LINEAR);
+		shaderstate.ssao_tex[3] = R2D_RT_Configure("rt/$ssao2", w, h, cfmt, rtflags|IF_LINEAR);
+	}
+	depthtex = shaderstate.ssao_tex[0];
+	aotex[0] = shaderstate.ssao_tex[1];
+	aotex[1] = shaderstate.ssao_tex[2];
+	aotex[2] = shaderstate.ssao_tex[3];
+	if (!TEXVALID(depthtex) || !TEXVALID(aotex[0]) || !TEXVALID(aotex[1]) || !TEXVALID(aotex[2]))
+	{
+		shaderstate.ssao_w = 0;	//try again next frame
 		return;
+	}
 
 	qglGetIntegerv(GL_VIEWPORT, vp);
 
@@ -6653,6 +6673,7 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	//GLBE_DrawMesh_List always draws with the world entity, so the parameters have to go there (like bloom does).
 	VectorCopy(r_worldentity.glowmod, oldglowmod);
 	Vector4Copy(r_worldentity.shaderRGBAf, oldrgba);
+	memcpy(oldaxis, r_worldentity.axis, sizeof(oldaxis));
 
 	//occlusion
 	GLBE_FBO_Update(&shaderstate.fbo_ssaocolour, 0, &aotex[0], 1, r_nulltex, w, h, 0);
@@ -6660,7 +6681,11 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	e = R_SSAO_Entity(0, w, h);
 	VectorCopy(e->glowmod, r_worldentity.glowmod);
 	Vector4Copy(e->shaderRGBAf, r_worldentity.shaderRGBAf);
+	memcpy(r_worldentity.axis, e->axis, sizeof(oldaxis));
+	GLBE_SelectEntity(&r_worldentity);	//rebuild its model matrix with those axes
 	GLBE_DrawMesh_Single(shaderstate.ssao_ao, mesh, NULL, BEF_FORCECOLOURMOD);
+	memcpy(r_worldentity.axis, oldaxis, sizeof(oldaxis));
+	GLBE_SelectEntity(&r_worldentity);
 
 	//blur it horizontally, then vertically, without blurring across depth discontinuities.
 	for (i = 1; i <= 2; i++)

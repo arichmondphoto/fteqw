@@ -51,8 +51,8 @@ void main ()
 		eyevector.y = dot(eyeminusvertex, v_tvector.xyz);
 		eyevector.z = dot(eyeminusvertex, v_normal.xyz);
 	}
-	if (REFLECTCUBEMASK)
-	{
+	if (REFLECTCUBEMASK || cvar_r_ssao >= 3)
+	{	//(ssao 3 needs it to turn the light directions into world space)
 		invsurface[0] = v_svector;
 		invsurface[1] = v_tvector;
 		invsurface[2] = v_normal;
@@ -184,8 +184,23 @@ void main ()
 	{
 		if (cvar_r_ssao > 0)
 		{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
-			float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
-			if (cvar_r_ssao > 1)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
+			vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+			float ao = aot.r;
+			if (cvar_r_ssao >= 3)
+			{	//directional: only darken light arriving from the blocked side.
+				vec3 ldir;
+				if (arg_vertexlit)
+					ldir = invsurface[2];	//no light directions, assume it comes straight at the surface.
+				else
+				{
+					vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space. flat (0,0,1) when the map has none.
+					ldir = dl.x*invsurface[0] + dl.y*invsurface[1] + dl.z*invsurface[2];
+				}
+				ldir = mat3(m_model) * ldir;
+				vec3 bent = aot.gba*2.0-1.0;
+				ao = mix(ao, 1.0, clamp(dot(normalize(bent + vec3(0.0,0.0,0.0001)), normalize(ldir + vec3(0.0,0.0,0.0001))), 0.0, 1.0));
+			}
+			else if (cvar_r_ssao == 2)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
 				ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps.rgb, vec3(0.299, 0.587, 0.114))));
 			lightmaps *= ao;
 		}

@@ -3327,7 +3327,7 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 			unsigned int lmi = shaderstate.curbatch->lightmap[0];
 			if (lmi<numlightmaps && lightmap[lmi]->hasdeluxe)
 				delux = lightmap[lmi+1]->lightmap_texture;
-			BE_SetupTextureDescriptor(delux, r_whiteimage, set, descs, desc++, img++);
+			BE_SetupTextureDescriptor(delux, missing_texture_normal, set, descs, desc++, img++);	//no light directions = straight out of the surface.
 		}
 #if MAXRLIGHTMAPS > 1
 		if (p->defaulttextures & ((1u<<S_LIGHTMAP1)|(1u<<S_LIGHTMAP2)|(1u<<S_LIGHTMAP3)))

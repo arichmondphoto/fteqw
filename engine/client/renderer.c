@@ -225,7 +225,13 @@ cvar_t r_stains								= CVARFC("r_stains", IFMINIMAL("0","0"),
 cvar_t r_renderscale						= CVARFD("r_renderscale", "1", CVAR_ARCHIVE, "Provides a way to enable subsampling or super-sampling");
 cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Runs a post-procesing pass to strip the jaggies.");
 cvar_t r_graphics							= CVARFD("r_graphics", "1", CVAR_ARCHIVE, "Turning this off will result in ascii-style rendering.");
-cvar_t r_ssao								= CVARFD("r_ssao", "0", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "Screen-space ambient occlusion (OpenGL and Vulkan, glsl only). Darkens creases and corners from a depth-only prepass of the opaque scene.\n0: off.\n1: full strength, applied to all static and model lighting.\n2: applied inside the lighting shaders, fading out on brightly-lit surfaces so that only shaded areas are darkened.");
+static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
+{	//the shaders test this with the preprocessor, so keep it a whole number in range.
+	int v = bound(0, (int)var->value, 3);
+	if (var->value != v)
+		Cvar_ForceSetValue(var, v);
+}
+cvar_t r_ssao								= CVARFCD("r_ssao", "0", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, R_SSAO_Changed, "Screen-space ambient occlusion (OpenGL and Vulkan, glsl only). Darkens creases and corners from a depth-only prepass of the opaque scene.\n0: off.\n1: full strength, applied to all static and model lighting.\n2: applied inside the lighting shaders, fading out on brightly-lit surfaces so that only shaded areas are darkened.\n3: directional (SSDO): occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (.lux files, see r_deluxemapping), models use their lighting direction.");
 cvar_t r_ssao_radius						= CVARFD("r_ssao_radius", "32", CVAR_ARCHIVE, "World-space distance (in quake units) that SSAO looks for occluders within.");
 cvar_t r_ssao_strength						= CVARFD("r_ssao_strength", "1", CVAR_ARCHIVE, "Scales how dark SSAO occlusion gets. 0 has no effect, 2 is twice as dark.");
 cvar_t r_ssao_scale							= CVARFD("r_ssao_scale", "0.5", CVAR_ARCHIVE, "Resolution of the SSAO prepass and occlusion buffers relative to the view. 0.5 (half) is a good balance, 1 is sharper but slower.");
@@ -1369,6 +1375,10 @@ entity_t *R_SSAO_Entity(int pass, int width, int height)
 
 	if (pass == 0)
 	{
+		//the model matrix carries the view's axes, so the occlusion pass can turn its view-space bent normals into world space.
+		VectorCopy(vright, e->axis[0]);
+		VectorCopy(vup, e->axis[1]);
+		VectorCopy(vpn, e->axis[2]);
 		e->glowmod[0] = a;
 		e->glowmod[1] = b;
 		e->glowmod[2] = max(1, r_ssao_radius.value);

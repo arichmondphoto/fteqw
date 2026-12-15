@@ -26,6 +26,7 @@
 !!samps =LIGHTSTYLED =DELUXE deluxemap1 deluxemap2 deluxemap3
 !!samps =FAKESHADOWS shadowmap
 !!samps ssao
+!!samps deluxemap
 
 #if defined(ORM) || defined(SG)
     #define PBR
@@ -65,6 +66,9 @@
 	#endif
 	#ifndef TESS
 		varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+		#if r_ssao >= 3
+			varying vec3 ssaos, ssaot, ssaon;	//surface basis, to turn the light directions (.lux) into world space
+		#endif
 	#endif
 #endif
 
@@ -119,6 +123,11 @@ void main ()
 #endif
 #ifndef TESS
 	ssaopos = gl_Position;
+	#if r_ssao >= 3
+		ssaos = v_svector;
+		ssaot = v_tvector;
+		ssaon = v_normal;
+	#endif
 #endif
 }
 #endif
@@ -417,12 +426,25 @@ void main ()
 	col.rgb += texture2D(s_reflectmask, tc).rgb * textureCube(s_reflectcube, rtc).rgb;
 #endif
 
-#ifndef TESS
-	if (float(r_ssao) > 0.0)
+#if !defined(TESS) && r_ssao > 0
 	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
-		float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
-		if (float(r_ssao) > 1.5)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
-			ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps, vec3(0.299, 0.587, 0.114))));
+		vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+		float ao = aot.r;
+	#if r_ssao >= 3
+		//directional: only darken light arriving from the blocked side.
+		#ifdef VERTEXLIT
+			vec3 ldir = ssaon;	//no light directions, assume it comes straight at the surface.
+		#else
+			vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space. flat (0,0,1) when the map has none.
+			vec3 ldir = dl.x*ssaos + dl.y*ssaot + dl.z*ssaon;
+		#endif
+		ldir = m_model[0].xyz*ldir.x + m_model[1].xyz*ldir.y + m_model[2].xyz*ldir.z;
+		vec3 bent = aot.gba*2.0-1.0;
+		ao = mix(ao, 1.0, clamp(dot(normalize(bent + vec3(0.0,0.0,0.0001)), normalize(ldir + vec3(0.0,0.0,0.0001))), 0.0, 1.0));
+	#elif r_ssao == 2
+		//fade it out on brightly-lit surfaces so only shaded areas get darker.
+		ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps, vec3(0.299, 0.587, 0.114))));
+	#endif
 		lightmaps *= ao;
 	}
 #endif

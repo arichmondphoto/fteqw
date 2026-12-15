@@ -2,7 +2,7 @@
 #include "sys/defs.h"
 
 //depth-aware blur for ssao, one axis per pass.
-//s_diffuse is the occlusion, s_upper is the prepass depth (same size).
+//s_diffuse is the occlusion (r) and bent normal (gba), s_upper is the prepass depth (same size).
 //e_glowmod.xy = one texel along the blur axis
 //e_colourident.xy = (a, b) where view distance = b/(depth-a)
 
@@ -25,11 +25,11 @@ void main ()
 {
 	if (texture2D(s_upper, tc).r >= 0.99999)
 	{	//sky has no occlusion, and its infinite distance would poison the weights
-		gl_FragColor = vec4(1.0);
+		gl_FragColor = vec4(1.0, 0.5, 0.5, 1.0);
 		return;
 	}
 	float cd = viewdist(tc);
-	float sum = texture2D(s_diffuse, tc).r;
+	vec4 sum = texture2D(s_diffuse, tc);
 	float wsum = 1.0;
 	for (int i = 1; i <= 4; i++)
 	{
@@ -38,14 +38,13 @@ void main ()
 		float w;
 
 		w = g / (1.0 + 20.0*abs(viewdist(tc+o) - cd)/cd);
-		sum += texture2D(s_diffuse, tc+o).r * w;
+		sum += texture2D(s_diffuse, tc+o) * w;
 		wsum += w;
 
 		w = g / (1.0 + 20.0*abs(viewdist(tc-o) - cd)/cd);
-		sum += texture2D(s_diffuse, tc-o).r * w;
+		sum += texture2D(s_diffuse, tc-o) * w;
 		wsum += w;
 	}
-	sum /= wsum;
-	gl_FragColor = vec4(sum, sum, sum, 1.0);
+	gl_FragColor = sum / wsum;	//the bent normal gets renormalised when it's used.
 }
 #endif
