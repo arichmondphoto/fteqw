@@ -88,7 +88,7 @@ jobs:
             make_targets: "gl-rel sv-rel qcc-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
-            os: macos-15
+            os: macos-latest
             # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
             macos_target: "11.0"
             cache_suffix: "-macos11"
@@ -98,7 +98,7 @@ jobs:
             make_targets: "m-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
-            os: macos-15
+            os: macos-latest
             macos_target: "11.0"
             cache_suffix: "-macos11"
             moltenvk: true
