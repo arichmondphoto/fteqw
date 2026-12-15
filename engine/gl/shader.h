@@ -894,6 +894,7 @@ enum
 	S_DELUXEMAP2	= 21,
 	S_DELUXEMAP3	= 22,
 #endif
+	S_SSAO			= 23,	//screen-space ambient occlusion factor for the current view (white when inactive).
 };
 extern const struct sh_defaultsamplers_s
 {

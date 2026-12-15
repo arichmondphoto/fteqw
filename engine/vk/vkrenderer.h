@@ -594,6 +594,7 @@ void VKBE_BeginShadowmapFace(void);
 void VKBE_DoneShadows(void);
 
 void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean clear);
+void VKBE_SSAO_Shutdown(void);
 void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width, uint32_t height, qboolean clear, unsigned int flags);
 void VKBE_RT_Begin(struct vk_rendertarg *targ);
 void VKBE_RT_End(struct vk_rendertarg *targ);

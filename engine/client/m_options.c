@@ -1999,6 +1999,23 @@ void M_Menu_Lighting_f (void)
 		NULL
 	};
 
+#if defined(GLQUAKE) || defined(VKQUAKE)
+	extern cvar_t r_ssao;
+	static const char *ssaoopts[] =
+	{
+		"Off",
+		"Full strength",
+		"Shaded areas only",
+		NULL
+	};
+	static const char *ssaovalues[] =
+	{
+		"0",
+		"1",
+		"2",
+		NULL
+	};
+#endif
 	static const char *fb_models_opts[] =
 	{
 		"Disabled",
@@ -2114,6 +2131,9 @@ void M_Menu_Lighting_f (void)
 			MB_CHECKBOXCVAR("Powerup Shell", v_powerupshell, 0),
 			MB_SPACING(4),
 			MB_SLIDER("Blob Shadows", r_shadows, 0, 1, 0.05, "Small blobs underneath monsters and players, to add depth to the scene without excessive rendering."),
+#if defined(GLQUAKE) || defined(VKQUAKE)
+			MB_COMBOCVAR("Ambient Occlusion", r_ssao, ssaoopts, ssaovalues, "Screen-space ambient occlusion: darkens creases, corners and the ground around objects. 'Shaded areas only' fades it out on brightly-lit surfaces."),
+#endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
 			MB_CHECKBOXCVARTIP("No Light Direction", r_nolightdir, 0, "Disables shading calculations for uniform light levels on models from all directions."),
 			MB_COMBOCVAR("Model Fullbrights", r_fb_models, fb_models_opts, fb_models_values, "Affects loading of fullbrights on models/polymeshes."),

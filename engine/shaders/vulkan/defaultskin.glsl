@@ -11,6 +11,8 @@
 !!cvarb r_fog_exp2=true
 !!cvarb r_fog_linear=false
 !!samps diffuse normalmap upper lower specular fullbright reflectcube reflectmask
+!!samps ssao
+!!cvari r_ssao=0
 
 #include "sys/defs.h"
 
@@ -24,6 +26,7 @@ layout(location=1) varying vec3 light;
 layout(location=2) varying vec3 eyevector;
 #endif
 layout(location=3) varying mat3 invsurface;
+layout(location=6) varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
 
 
 
@@ -59,6 +62,7 @@ void main ()
 		d = 0.0;	//this avoids the dark side going below the ambient level.
 	light = e_light_ambient + (dot(n,e_light_dir)*e_light_mul);
 	tcbase = v_texcoord;
+	ssaopos = gl_Position;
 }
 #endif
 #ifdef FRAGMENT_SHADER
@@ -106,7 +110,16 @@ void main ()
 		col.rgb += texture2D(s_reflectmask, tc).rgb * textureCube(s_reflectcube, rtc).rgb;
 }
 
-	col.rgb *= light;
+	vec3 lt = light;
+	if (cvar_r_ssao > 0)
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
+		if (cvar_r_ssao > 1)	//only take it from the ambient term, so directly-lit sides keep their brightness.
+			lt = max(lt - e_light_ambient * (1.0-ao), vec3(0.0));
+		else
+			lt *= ao;
+	}
+	col.rgb *= lt;
 
 	if (FULLBRIGHT)
 	{

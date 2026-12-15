@@ -11,10 +11,12 @@
 !!cvarf gl_specular
 !!cvardf gl_affinemodels=0
 !!cvardf r_tessellation_level=5
+!!cvardf r_ssao=0
 !!samps !EIGHTBIT diffuse normalmap specular fullbright upper lower reflectmask reflectcube
 !!samps =EIGHTBIT paletted 1
 !!samps =OCCLUDE occlusion
 !!samps =USE_TRANSMISSION transmission	//only .r valid, multiplier for factor_transmission
+!!samps ssao
 !!samps =USE_VOLUME thickness			//only .g valid, multiplier for factor_volume_thickness, combined with factor_volume_rgb+factor_volume_distance(average distance travelled in metres)
 //!!permu VC			// adds rgba vertex colour multipliers
 //!!permu SPECULAR		// auto-added when gl_specular>0
@@ -59,6 +61,9 @@
 
 affine varying vec2 tc;
 varying vec4 light;
+#ifndef TESS
+varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+#endif
 #if defined(SPECULAR) || defined(OFFSETMAPPING) || defined(REFLECTCUBEMASK) || defined(PBR)
 varying vec3 eyevector;
 #endif
@@ -121,6 +126,8 @@ void main ()
 #ifdef TESS
 	normal = n;
 	vertex = w;
+#else
+	ssaopos = gl_Position;
 #endif
 }
 #endif
@@ -257,6 +264,9 @@ uniform float cvar_gl_specular;
 
 affine varying vec2 tc;
 varying vec4 light;
+#ifndef TESS
+varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+#endif
 #if defined(SPECULAR) || defined(OFFSETMAPPING) || defined(REFLECTCUBEMASK) || defined(PBR)
 varying vec3 eyevector;
 #endif
@@ -395,7 +405,20 @@ void main ()
 #elif defined(occlusion) && !defined(NOOCCLUDE)
 	col.rgb *= occlusion;
 #endif
-	col *= light * e_colourident;
+	vec4 lt = light;
+#ifndef TESS
+	if (float(r_ssao) > 0.0)
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
+	#ifndef PBR
+		if (float(r_ssao) > 1.5)	//only take it from the ambient term, so directly-lit sides keep their brightness.
+			lt.rgb = max(lt.rgb - e_light_ambient * (1.0-ao), vec3(0.0));
+		else
+	#endif
+			lt.rgb *= ao;
+	}
+#endif
+	col *= lt * e_colourident;
 
 	#ifdef FULLBRIGHT
 		vec4 fb = texture2D(s_fullbright, tc);

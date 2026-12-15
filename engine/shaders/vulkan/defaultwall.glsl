@@ -8,6 +8,8 @@
 !!cvarb r_fog_linear=false
 !!samps diffuse normalmap specular fullbright lightmap
 !!samps deluxemap reflectmask reflectcube
+!!samps ssao
+!!cvari r_ssao=0
 !!argb vertexlit=0
 //!!samps =EIGHTBIT paletted 1
 //!!argb eightbit=0
@@ -30,6 +32,7 @@ layout(location=1) varying vec3 eyevector;
 layout(location=2) varying vec2 basetc;
 layout(location=3) varying vec4 vc;
 layout(location=4) varying mat3 invsurface;
+layout(location=7) varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
 #ifdef LIGHTSTYLED
 //we could use an offset, but that would still need to be per-surface which would break batches
 //fixme: merge attributes?
@@ -64,6 +67,7 @@ void main ()
 	if (arg_vertexlit)
 		vc = v_colour;
 	gl_Position = ftetransform();
+	ssaopos = gl_Position;
 }
 #endif
 
@@ -178,6 +182,14 @@ void main ()
 	}
 	else*/
 	{
+		if (cvar_r_ssao > 0)
+		{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+			float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
+			if (cvar_r_ssao > 1)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
+				ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps.rgb, vec3(0.299, 0.587, 0.114))));
+			lightmaps *= ao;
+		}
+
 		//now we have our diffuse+specular terms, modulate by lightmap values.
 		gl_FragColor.rgb *= lightmaps.rgb;
 

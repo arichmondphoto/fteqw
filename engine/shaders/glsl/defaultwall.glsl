@@ -12,6 +12,7 @@
 !!cvardf r_glsl_emissive=1
 !!cvardf r_glsl_pcf
 !!cvardf r_tessellation_level=5
+!!cvardf r_ssao=0
 !!samps diffuse
 !!samps !EIGHTBIT =FULLBRIGHT fullbright
 !!samps !EIGHTBIT =BUMP normalmap
@@ -24,6 +25,7 @@
 !!samps =DELUXE deluxemap
 !!samps =LIGHTSTYLED =DELUXE deluxemap1 deluxemap2 deluxemap3
 !!samps =FAKESHADOWS shadowmap
+!!samps ssao
 
 #if defined(ORM) || defined(SG)
     #define PBR
@@ -60,6 +62,9 @@
 
 	#ifdef FAKESHADOWS	
 		varying vec4 vtexprojcoord;
+	#endif
+	#ifndef TESS
+		varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
 	#endif
 #endif
 
@@ -111,6 +116,9 @@ void main ()
 	vtexprojcoord = (l_cubematrix*vec4(v_position.xyz, 1.0));
 #else
 	gl_Position = ftetransform();
+#endif
+#ifndef TESS
+	ssaopos = gl_Position;
 #endif
 }
 #endif
@@ -407,6 +415,16 @@ void main ()
 	rtc = rtc.x*invsurface[0] + rtc.y*invsurface[1] + rtc.z*invsurface[2];
 	rtc = (m_model * vec4(rtc.xyz,0.0)).xyz;
 	col.rgb += texture2D(s_reflectmask, tc).rgb * textureCube(s_reflectcube, rtc).rgb;
+#endif
+
+#ifndef TESS
+	if (float(r_ssao) > 0.0)
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		float ao = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5).r;
+		if (float(r_ssao) > 1.5)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
+			ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps, vec3(0.299, 0.587, 0.114))));
+		lightmaps *= ao;
+	}
 #endif
 
 #ifdef EIGHTBIT //FIXME: with this extra flag, half the permutations are redundant.
