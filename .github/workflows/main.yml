@@ -83,22 +83,15 @@ jobs:
             make_targets: "m-rel sv-rel qcc-rel"
             os: ubuntu-latest
             packages: "binutils-mingw-w64-x86-64 gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64"
-          - name: macos-arm64
-            fte_target: SDL2
-            make_targets: "gl-rel sv-rel qcc-rel"
-            args: "ARCH=arm STRIPFLAGS="
-            packages: "sdl2 dylibbundler"
-            os: macos-latest
-            # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
-            macos_target: "11.0"
-            cache_suffix: "-macos11"
           - name: macos-arm64-moltenvk
-            # experimental: both renderers (merged build), with vulkan running on metal through MoltenVK.
+            # the only mac build: both renderers (merged build), with vulkan running on metal through MoltenVK.
+            # (no dedicated server or qcc for macOS; the linux and windows builds have those.)
             fte_target: SDL2
             make_targets: "m-rel"
             args: "ARCH=arm STRIPFLAGS="
             packages: "sdl2 dylibbundler"
             os: macos-latest
+            # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
             macos_target: "11.0"
             cache_suffix: "-macos11"
             moltenvk: true
@@ -173,13 +166,8 @@ jobs:
 
       - name: Package macOS app
         run: |
-          if [ -n "$MOLTENVK_LIB" ]; then
-            BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
-            ZIPNAME=fteqw-macos-arm64-moltenvk.app.zip
-          else
-            BIN="$(ls engine/release/fteqw-glsdl2* | head -n1)"
-            ZIPNAME=fteqw-macos-arm64.app.zip
-          fi
+          BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
+          ZIPNAME=fteqw-macos-arm64-moltenvk.app.zip
           echo "packaging $BIN"
           # bundle the official SDL2 (real SDL2, built for old macOS versions) rather than homebrew's sdl2-compat shim.
           SDL2_VER=2.32.10
@@ -196,7 +184,13 @@ jobs:
       - name: Attach macOS docs
         run: |
           cat <<EOF > engine/release/fte_macos.txt
-          FTEQW.app (fteqw-macos-arm64.app.zip), macOS 11 or later, no homebrew needed:
+          FTEQW.app (fteqw-macos-arm64-moltenvk.app.zip), Apple Silicon, macOS 11 or later, no homebrew needed.
+          It includes both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
+            Vulkan: setrenderer vk
+            OpenGL: setrenderer gl
+          To start in Vulkan: open /Applications/FTEQW.app --args +vid_renderer vk
+
+          Installing:
           1. Unzip it and move FTEQW.app to your Applications folder.
           2. The app isn't notarised, so clear the download quarantine first:
              xattr -dr com.apple.quarantine /Applications/FTEQW.app
@@ -206,24 +200,14 @@ jobs:
           Settings and saves are kept inside the app next to id1, so copy them across
           along with id1 when you replace it with a newer build.
 
-          Standalone binaries:
-          To allow executables to run issue for example:
-          chmod +x fteqw-glsdl2
-          xattr -d com.apple.quarantine fteqw-glsdl2
+          Standalone binary (fteqw-sdl2, the same game without the app bundle):
+          To allow it to run:
+          chmod +x fteqw-sdl2
+          xattr -d com.apple.quarantine fteqw-sdl2
+          It needs SDL2 (brew install sdl2), and Vulkan needs MoltenVK installed separately (brew install molten-vk).
 
-          If you don't have SDL2 installed, run:
-          brew install sdl2
+          There's no macOS dedicated server or QuakeC compiler; use the Linux or Windows builds for those.
           EOF
-          if [ -n "$MOLTENVK_LIB" ]; then
-            cat <<EOF >> engine/release/fte_macos.txt
-
-          EXPERIMENTAL MoltenVK build (fteqw-macos-arm64-moltenvk.app.zip):
-          Includes both renderers. Vulkan runs on Metal through the bundled MoltenVK.
-            Vulkan: vid_renderer vk ; vid_restart
-            OpenGL: vid_renderer gl ; vid_restart
-          Or start it with: open /Applications/FTEQW.app --args +vid_renderer vk
-          EOF
-          fi
         if: startsWith(matrix.os, 'macos')
 
       - name: Name and describe the Zen 4 build
