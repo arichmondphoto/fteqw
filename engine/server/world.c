@@ -1631,14 +1631,22 @@ static void World_ClipToEverything (world_t *w, moveclip_t *clip)
 
 #ifdef USEAREAGRID
 
+static int QDECL World_CompareEntnum (const void *a, const void *b)
+{
+	return (*(wedict_t*const*)a)->entnum - (*(wedict_t*const*)b)->entnum;
+}
+
 void World_TouchAllLinks (world_t *w, wedict_t *ent)
 {
 	wedict_t *touchedicts[2048], *touch;
-	int num, solid;
+	int num, solid, i;
 	num = World_AreaEdicts(w, ent->v->absmin, ent->v->absmax, touchedicts, countof(touchedicts), AREA_TRIGGER);
-	while (num-- > 0)
+	//run touches in entity order, like vanilla Quake. Maps with overlapping trigger_pushes
+	//rely on the later trigger winning (e.g. a tube whose 'push along' overlaps its 'push up').
+	qsort(touchedicts, num, sizeof(*touchedicts), World_CompareEntnum);
+	for (i = 0; i < num; i++)
 	{
-		touch = touchedicts[num];
+		touch = touchedicts[i];
 
 		//make sure nothing moved it away
 		if (ED_ISFREE(touch))
