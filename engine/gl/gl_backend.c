@@ -3578,6 +3578,16 @@ static void DrawPass(const shaderpass_t *pass)
 }
 #endif
 
+//e_lmscale's alpha is otherwise unused by the wall shaders, so for programs that do ssao it says whether this batch's lightmap has light directions (deluxemap).
+//directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
+static float BE_SSAO_LightDirFlag(const program_t *prog)
+{
+	unsigned int lmi;
+	if (!(prog->defaulttextures & (1u<<S_SSAO)) || !shaderstate.curbatch)
+		return 1;
+	lmi = shaderstate.curbatch->lightmap[0];
+	return (lmi < numlightmaps && lightmap[lmi]->hasdeluxe)?1:0;
+}
 static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu_s *perm, qboolean entunchanged)
 {
 	vec4_t param4;
@@ -3825,6 +3835,7 @@ static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu
 					VectorScale(colscale[j], d_lightstylevalue[s]/256.0f, colscale[j]);
 				}
 
+				colscale[0][3] = BE_SSAO_LightDirFlag(prog);
 				qglUniform4fvARB(ph, j, (GLfloat*)colscale);
 				shaderstate.lastuniform = 0;
 			}
@@ -3846,6 +3857,7 @@ static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu
 				if (s != INVALID_LIGHTSTYLE)
 					VectorScale(param4, d_lightstylevalue[s]/256.0f, param4);
 
+				param4[3] = BE_SSAO_LightDirFlag(prog);
 				qglUniform4fvARB(ph, 1, (GLfloat*)param4);
 			}
 			break;

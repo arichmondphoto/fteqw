@@ -3175,7 +3175,7 @@ static void BE_SetupAccelerationDescriptor(VkDescriptorSet set, VkWriteDescripto
 
 //e_lmscale depends on the batch's lightstyles, which aren't known when the entity's ubo is written (BE_RotateForEntity).
 //work out what this batch needs (matching gl's SP_E_LMSCALE) and, if it differs, stream a modified copy of the entity ubo.
-static void BE_ApplyBatchLightmapScale(int perm)
+static void BE_ApplyBatchLightmapScale(program_t *p, int perm)
 {
 	vec4_t want[MAXRLIGHTMAPS];
 	const batch_t *b = shaderstate.curbatch;
@@ -3212,6 +3212,14 @@ static void BE_ApplyBatchLightmapScale(int perm)
 			Vector4Set(want[j], sc, sc, sc, 1);
 	}
 
+	//the wall shaders don't otherwise use the alpha, so for ssao programs it says whether the batch has light directions (deluxemap).
+	//directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
+	if (p->defaulttextures & (1u<<S_SSAO))
+	{
+		unsigned int lmi = b->lightmap[0];
+		want[0][3] = (lmi < numlightmaps && lightmap[lmi]->hasdeluxe)?1:0;
+	}
+
 	if (!memcmp(want, shaderstate.ubo_entity_cpu.e_lmscale, sizeof(want)))
 		return;	//already what's bound (the common case: cpu lightmaps, or the same style as the last batch).
 	memcpy(shaderstate.ubo_entity_cpu.e_lmscale, want, sizeof(want));
@@ -3243,7 +3251,7 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 		perm |= PERMUTATION_LIGHTSTYLES;
 #endif
 	perm &= p->supportedpermutations;
-	BE_ApplyBatchLightmapScale(perm);
+	BE_ApplyBatchLightmapScale(p, perm);
 
 	BE_BindPipeline(p, shaderbits, VKBE_ApplyShaderBits(pass->shaderbits), perm);
 	if (!shaderstate.rc.activepipeline)

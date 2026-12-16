@@ -187,18 +187,17 @@ void main ()
 			vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
 			float ao = aot.r;
 			if (cvar_r_ssao >= 3)
-			{	//directional: only darken light arriving from the blocked side.
-				vec3 ldir;
-				if (arg_vertexlit)
-					ldir = invsurface[2];	//no light directions, assume it comes straight at the surface.
-				else
+			{	//directional: plain occlusion (r), times the directional occlusion, which only darkens light arriving from the blocked side.
+				vec3 dv = aot.gba*2.0-1.0;	//bent normal scaled by how much it darkens
+				float amount = max(length(dv) - 0.01, 0.0);	//(minus a little, for the 8-bit zero not quite being zero)
+				if (!arg_vertexlit && e_lmscale.a > 0.5)	//the engine says this surface has light directions
 				{
-					vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space. flat (0,0,1) when the map has none.
-					ldir = dl.x*invsurface[0] + dl.y*invsurface[1] + dl.z*invsurface[2];
+					vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space
+					vec3 ldir = mat3(m_model) * (dl.x*invsurface[0] + dl.y*invsurface[1] + dl.z*invsurface[2]);
+					ao *= 1.0 - amount * (1.0 - clamp(dot(dv, normalize(ldir + vec3(0.0,0.0,0.0001))) / max(amount+0.01, 0.0001), 0.0, 1.0));
 				}
-				ldir = mat3(m_model) * ldir;
-				vec3 bent = aot.gba*2.0-1.0;
-				ao = mix(ao, 1.0, clamp(dot(normalize(bent + vec3(0.0,0.0,0.0001)), normalize(ldir + vec3(0.0,0.0,0.0001))), 0.0, 1.0));
+				else
+					ao *= 1.0 - amount;	//no light directions (eg: ammo and health boxes), so treat it as plain occlusion.
 			}
 			else if (cvar_r_ssao == 2)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
 				ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps.rgb, vec3(0.299, 0.587, 0.114))));

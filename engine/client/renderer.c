@@ -232,8 +232,12 @@ static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
 		Cvar_ForceSetValue(var, v);
 }
 cvar_t r_ssao								= CVARFCD("r_ssao", "0", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, R_SSAO_Changed, "Screen-space ambient occlusion (OpenGL and Vulkan, glsl only). Darkens creases and corners from a depth-only prepass of the opaque scene.\n0: off.\n1: full strength, applied to all static and model lighting.\n2: applied inside the lighting shaders, fading out on brightly-lit surfaces so that only shaded areas are darkened.\n3: directional (SSDO): occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (.lux files, see r_deluxemapping), models use their lighting direction.");
-cvar_t r_ssao_radius						= CVARFD("r_ssao_radius", "32", CVAR_ARCHIVE, "World-space distance (in quake units) that SSAO looks for occluders within.");
-cvar_t r_ssao_strength						= CVARFD("r_ssao_strength", "1", CVAR_ARCHIVE, "Scales how dark SSAO occlusion gets. 0 has no effect, 2 is twice as dark.");
+cvar_t r_ssao_radius						= CVARFD("r_ssao_radius", "32", CVAR_ARCHIVE, "World-space distance (in quake units) that SSAO looks for occluders within. (r_ssao 1 and 2. Directional mode has its own settings, see r_ssdo_*)");
+cvar_t r_ssao_strength						= CVARFD("r_ssao_strength", "1", CVAR_ARCHIVE, "Scales how dark SSAO occlusion gets. 0 has no effect, 2 is twice as dark. (r_ssao 1 and 2. Directional mode has its own settings, see r_ssdo_*)");
+cvar_t r_ssdo_radius						= CVARFD("r_ssdo_radius", "48", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "r_ssao 3: how far (in quake units) the directional occlusion looks for occluders.");
+cvar_t r_ssdo_strength						= CVARFD("r_ssdo_strength", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "r_ssao 3: how dark the directional occlusion gets. It only darkens light arriving from the blocked side (or everything, on surfaces with no light directions such as ammo and health boxes).");
+cvar_t r_ssdo_plain_radius					= CVARFD("r_ssdo_plain_radius", "24", CVAR_ARCHIVE, "r_ssao 3: how far (in quake units) the plain, non-directional occlusion that's always applied on top looks for occluders. Small values give contact shadows under objects.");
+cvar_t r_ssdo_plain_strength				= CVARFD("r_ssdo_plain_strength", "0.4", CVAR_ARCHIVE, "r_ssao 3: how dark the plain, non-directional occlusion that's always applied on top gets. 0 makes it purely directional.");
 cvar_t r_ssao_scale							= CVARFD("r_ssao_scale", "0.5", CVAR_ARCHIVE, "Resolution of the SSAO prepass and occlusion buffers relative to the view. 0.5 (half) is a good balance, 1 is sharper but slower.");
 cvar_t r_postprocshader						= CVARD("r_postprocshader", "", "Specifies a custom shader to use as a post-processing shader");
 cvar_t r_wallcolour							= CVARAF ("r_wallcolour", "128 128 128",
@@ -913,6 +917,10 @@ void Renderer_Init(void)
 	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_radius, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_plain_radius, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_plain_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_renderscale, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_separation, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_convergence, GRAPHICALNICETIES);
@@ -1381,10 +1389,11 @@ entity_t *R_SSAO_Entity(int pass, int width, int height)
 		VectorCopy(vpn, e->axis[2]);
 		e->glowmod[0] = a;
 		e->glowmod[1] = b;
-		e->glowmod[2] = max(1, r_ssao_radius.value);
+		//the plain occlusion's settings. directional mode has its own copy (and gets its directional settings as shader cvars)
+		e->glowmod[2] = max(1, (r_ssao.ival>=3)?r_ssdo_plain_radius.value:r_ssao_radius.value);
 		e->shaderRGBAf[0] = p[0]?1.0/p[0]:1;
 		e->shaderRGBAf[1] = p[5]?1.0/p[5]:1;
-		e->shaderRGBAf[2] = bound(0, r_ssao_strength.value, 4);
+		e->shaderRGBAf[2] = bound(0, (r_ssao.ival>=3)?r_ssdo_plain_strength.value:r_ssao_strength.value, 4);
 		e->shaderRGBAf[3] = 1.0/width;	//texel size, for normal reconstruction (y is derived from the aspect).
 	}
 	else

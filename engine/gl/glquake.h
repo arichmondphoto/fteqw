@@ -402,7 +402,7 @@ qboolean QDECL D3_LoadMap_CollisionMap(model_t *mod, void *buf, size_t bufsize);
 
 //renderer.c: ssao (gl+vulkan)
 #if defined(GLQUAKE) || defined(VKQUAKE)
-extern cvar_t r_ssao, r_ssao_radius, r_ssao_strength, r_ssao_scale;
+extern cvar_t r_ssao, r_ssao_radius, r_ssao_strength, r_ssao_scale, r_ssdo_radius, r_ssdo_strength, r_ssdo_plain_radius, r_ssdo_plain_strength;
 mesh_t *R_SSAO_Mesh(void);
 entity_t *R_SSAO_Entity(int pass, int width, int height);
 #endif
