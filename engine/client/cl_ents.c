@@ -3967,6 +3967,10 @@ static void CL_TransitionPacketEntities(int newsequence, packet_entities_t *newp
 
 			le->isnew = true;
 			VectorCopy(le->origin, le->lastorigin);
+
+			le->muzzlecheck = true;	//new (or jumped): see if it just left our gun
+			le->muzzlestart = 0;
+			VectorClear(le->muzzlelastofs);
 		}
 		else
 		{
@@ -4255,6 +4259,99 @@ void CL_TransitionEntities (void)
 	}
 }
 
+/*
+cl_muzzleoffset: Quake's game code fires nails, rockets and grenades from a point near the player's eye, not from
+the gun model, so they appear in front of the gun instead of leaving its barrel. This is purely visual: when one of
+our own projectiles first appears, it is drawn starting at the barrel tip of the view weapon (wherever cl_gunx/y/z
+put it) and blended onto its real path over cl_muzzleoffset seconds. Where it really is, and what it hits, is
+untouched, so it works with any server and any game code.
+*/
+cvar_t cl_muzzleoffset = CVARFD("cl_muzzleoffset", "0.12", CVAR_ARCHIVE, "Draw your own nails, rockets and grenades leaving the view weapon's barrel, blending onto their real path over this many seconds. Visual only. 0 disables.");
+
+static const struct
+{
+	const char *viewmodel;
+	vec3_t tip;		//barrel tip in the view model: forward, left, up
+} cl_muzzletips[] =
+{	//measured from the id1 view models
+	{"progs/v_nail.mdl",	{29.5,	0,	-13.5}},
+	{"progs/v_nail2.mdl",	{35,	0,	-16.5}},
+	{"progs/v_rock.mdl",	{22.5,	0,	-10.5}},	//grenade launcher
+	{"progs/v_rock2.mdl",	{48,	0,	-18}},		//rocket launcher
+	{"progs/v_shot.mdl",	{20,	0,	-10}},
+	{"progs/v_shot2.mdl",	{13,	0,	-8}},
+	{"progs/v_light.mdl",	{27,	0,	-11}},
+};
+
+static qboolean CL_IsMuzzleProjectile(model_t *model)
+{
+	const char *n;
+	if (!model)
+		return false;
+	n = model->name;
+	return !strcmp(n, "progs/spike.mdl") || !strcmp(n, "progs/s_spike.mdl") || !strcmp(n, "progs/missile.mdl") || !strcmp(n, "progs/grenade.mdl");
+}
+
+//if the projectile at org has just left our own gun, gives the offset from org to the gun's barrel tip
+static qboolean CL_MuzzleOffsetFor(model_t *projmodel, const vec3_t org, vec3_t ofs)
+{
+	extern cvar_t cl_gunx, cl_guny, cl_gunz, r_drawviewmodel;
+	playerview_t *pv = &cl.playerview[0];
+	model_t *vm;
+	vec3_t tip, rel;
+	float (*m)[3] = r_refdef.weaponmatrix_bob;
+	size_t i;
+
+	if (cl_muzzleoffset.value <= 0 || !CL_IsMuzzleProjectile(projmodel))
+		return false;
+	if (cl.splitclients > 1 || r_drawviewmodel.value <= 0 || pv->stats[STAT_HEALTH] <= 0)
+		return false;
+	if (pv->stats[STAT_WEAPONMODELI] <= 0 || pv->stats[STAT_WEAPONMODELI] >= MAX_PRECACHE_MODELS)
+		return false;
+	vm = cl.model_precache[pv->stats[STAT_WEAPONMODELI]];
+	if (!vm || vm->loadstate != MLS_LOADED)
+		return false;
+
+	//only things that appear right in front of our own eye
+	VectorSubtract(org, m[3], rel);
+	if (DotProduct(rel, rel) > 96*96 || DotProduct(rel, m[0]) < -8)
+		return false;
+
+	for (i = 0; i < countof(cl_muzzletips); i++)
+		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
+			break;
+	if (i < countof(cl_muzzletips))
+		VectorCopy(cl_muzzletips[i].tip, tip);
+	else
+	{	//unknown gun: the front of its bounds
+		tip[0] = vm->maxs[0];
+		tip[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
+		tip[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
+	}
+	//the view model sits at the weapon matrix, moved by cl_gunz forward, cl_gunx right, cl_guny down
+	tip[0] += cl_gunz.value;
+	tip[1] -= cl_gunx.value;
+	tip[2] -= cl_guny.value;
+
+	for (i = 0; i < 3; i++)
+		ofs[i] = m[3][i] + m[0][i]*tip[0] + m[1][i]*tip[1] + m[2][i]*tip[2] - org[i];
+	return true;
+}
+
+//how much of the starting offset still applies (1 at the start, 0 once blended onto the real path)
+static float CL_MuzzleFrac(float start)
+{
+	float f;
+	if (!start || cl_muzzleoffset.value <= 0)
+		return 0;
+	f = 1 - (cl.time - start) / cl_muzzleoffset.value;
+	if (f <= 0)
+		return 0;
+	if (f > 1)
+		f = 1;
+	return f*f;	//ease onto the path
+}
+
 void CL_LinkPacketEntities (void)
 {
 	extern cvar_t gl_part_flame;
@@ -4510,6 +4607,22 @@ void CL_LinkPacketEntities (void)
 			modelflags = state->effects>>24;
 			if (!(state->effects & EF_NOMODELFLAGS))
 				modelflags |= model->flags;
+
+			//our own projectiles start at the gun's barrel (visual only)
+			if (le->muzzlecheck)
+			{
+				le->muzzlecheck = false;
+				if (CL_MuzzleOffsetFor(model, le->origin, le->muzzleofs))
+					le->muzzlestart = cl.time;
+			}
+			if (le->muzzlestart)
+			{
+				float f = CL_MuzzleFrac(le->muzzlestart);
+				if (f > 0)
+					VectorMA(ent->origin, f, le->muzzleofs, ent->origin);
+				else
+					le->muzzlestart = 0;
+			}
 		}
 
 #ifdef HAVE_LEGACY
@@ -4795,12 +4908,14 @@ void CL_LinkPacketEntities (void)
 		if (le->isnew)
 		{
 			le->isnew = false;
+			VectorSubtract(ent->origin, le->origin, le->muzzlelastofs);	//so next frame's trail starts where we drew it
 			pe->DelinkTrailstate(&(cl.lerpents[state->number].trailstate));
 			pe->DelinkTrailstate(&(cl.lerpents[state->number].emitstate));
 			continue;		// not in last message
 		}
 
-		VectorCopy(le->lastorigin, old_origin);
+		VectorAdd(le->lastorigin, le->muzzlelastofs, old_origin);	//where we drew it last frame
+		VectorSubtract(ent->origin, le->origin, le->muzzlelastofs);
 		for (i=0 ; i<3 ; i++)
 		{
 			if ( fabs(old_origin[i] - ent->origin[i]) > 128)
@@ -4860,17 +4975,58 @@ typedef struct
 	int		modelindex;
 	vec3_t	origin;
 	vec3_t	angles;
+	float	muzzlestart;	//cl_muzzleoffset: drawn starting from our gun's barrel (0 = not ours)
+	vec3_t	muzzleofs;
 } projectile_t;
 
 #define	MAX_PROJECTILES	32
 projectile_t	cl_projectiles[MAX_PROJECTILES];
 int				cl_num_projectiles;
+static projectile_t	cl_oldprojectiles[MAX_PROJECTILES];	//last packet's, to follow each nail between packets
+static int				cl_num_oldprojectiles;
 
 extern int cl_spikeindex;
 
 void CL_ClearProjectiles (void)
 {
+	if (cl_num_projectiles)
+	{
+		memcpy(cl_oldprojectiles, cl_projectiles, sizeof(*cl_projectiles)*cl_num_projectiles);
+		cl_num_oldprojectiles = cl_num_projectiles;
+	}
+	else
+		cl_num_oldprojectiles = 0;
 	cl_num_projectiles = 0;
+}
+
+//qw nails carry no id: a nail is the same one as last packet's if one of those was close enough to have flown here
+static void CL_MatchProjectile(projectile_t *pr)
+{
+	int i, best = -1;
+	float d, bestd = 80*80;
+	vec3_t v;
+	for (i = 0; i < cl_num_oldprojectiles; i++)
+	{
+		if (cl_oldprojectiles[i].modelindex != pr->modelindex)
+			continue;
+		VectorSubtract(cl_oldprojectiles[i].origin, pr->origin, v);
+		d = DotProduct(v,v);
+		if (d < bestd)
+		{
+			bestd = d;
+			best = i;
+		}
+	}
+	if (best >= 0)
+	{	//carry on as before
+		pr->muzzlestart = cl_oldprojectiles[best].muzzlestart;
+		VectorCopy(cl_oldprojectiles[best].muzzleofs, pr->muzzleofs);
+		cl_oldprojectiles[best].modelindex = -1;	//taken
+	}
+	else if (CL_MuzzleOffsetFor(cl.model_precache[pr->modelindex], pr->origin, pr->muzzleofs))
+		pr->muzzlestart = cl.time;	//new, and just left our gun
+	else
+		pr->muzzlestart = 0;
 }
 
 /*
@@ -4906,6 +5062,11 @@ void CL_ParseProjectiles (int modelindex, qboolean nails2)
 		pr->origin[2] = ( ( bits[3] + ((bits[4]&15)<<8) ) <<1) - 4096;
 		pr->angles[0] = 360*(((int)bits[4]>>4)/16.0f + 1/32.0f);
 		pr->angles[1] = 360*(int)bits[5]/256.0f;
+
+		if (pr->modelindex > 0 && pr->modelindex < MAX_PRECACHE_MODELS)
+			CL_MatchProjectile(pr);
+		else
+			pr->muzzlestart = 0;
 	}
 }
 
@@ -4950,6 +5111,14 @@ void CL_LinkProjectiles (void)
 
 		VectorCopy (pr->origin, ent->origin);
 		VectorCopy (pr->angles, ent->angles);
+		if (pr->muzzlestart)
+		{	//cl_muzzleoffset
+			float f = CL_MuzzleFrac(pr->muzzlestart);
+			if (f > 0)
+				VectorMA(ent->origin, f, pr->muzzleofs, ent->origin);
+			else
+				pr->muzzlestart = 0;
+		}
 
 		AngleVectorsMesh(ent->angles, ent->axis[0], ent->axis[1], ent->axis[2]);
 		VectorInverse(ent->axis[1]);
