@@ -835,6 +835,7 @@ void M_Menu_Particles_f (void)
 		"Bare bones",
 		"Doom Eternal style",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
 		"Quake Champions style",
+		"Champions + Faithful",
 		NULL
 	};
 	static const char *pdescvals[] =
@@ -848,6 +849,7 @@ void M_Menu_Particles_f (void)
 		"minimal",
 		"qhd_eternal high",	//qhd first; high only fills in anything qhd lacks
 		"qhd_champions high",
+		"qhd_hybrid high",
 		NULL
 	};
 

@@ -89,6 +89,10 @@ scalefactor <frac>
 	1 makes the particle scale the same as anything else
 	0 makes the particle not change size no matter how far it is
 
+nearfade <units>
+	normal particles only.
+	the particle fades out as it comes within this many units of the camera, instead of a large puff cutting through the view.
+
 stretchfactor <factor>
 	controls how spark particles stretch according to their velocity.
 	negative values give fixed length sparks.
