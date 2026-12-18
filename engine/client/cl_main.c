@@ -187,9 +187,10 @@ cvar_t	v_powerupshell			= CVARF("v_powerupshell", "0", CVAR_ARCHIVE);
 cvar_t	cl_gibfilter			= CVARF("cl_gibfilter", "0", CVAR_ARCHIVE);
 cvar_t	cl_deadbodyfilter		= CVARF("cl_deadbodyfilter", "0", CVAR_ARCHIVE);
 
-cvar_t  cl_gunx					= CVAR("cl_gunx", "0");
-cvar_t  cl_guny					= CVAR("cl_guny", "0");
-cvar_t  cl_gunz					= CVAR("cl_gunz", "0");
+//userinfo, so the game code can fire projectiles from wherever the gun model has been moved to (qhd progs)
+cvar_t  cl_gunx					= CVARF("cl_gunx", "0", CVAR_USERINFO);
+cvar_t  cl_guny					= CVARF("cl_guny", "0", CVAR_USERINFO);
+cvar_t  cl_gunz					= CVARF("cl_gunz", "0", CVAR_USERINFO);
 
 cvar_t  cl_gunanglex			= CVAR("cl_gunanglex", "0");
 cvar_t  cl_gunangley			= CVAR("cl_gunangley", "0");
