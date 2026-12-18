@@ -833,6 +833,8 @@ void M_Menu_Particles_f (void)
 		"Fancy+LG",
 		"Snazzy",
 		"Bare bones",
+		"Doom Eternal style",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
+		"Quake Champions style",
 		NULL
 	};
 	static const char *pdescvals[] =
@@ -844,6 +846,8 @@ void M_Menu_Particles_f (void)
 		"spikeset tsshaft",
 		"high tsshaft",
 		"minimal",
+		"qhd_eternal high tsshaft",	//weapon effects from qhd, the rest from high
+		"qhd_champions high tsshaft",
 		NULL
 	};
 
