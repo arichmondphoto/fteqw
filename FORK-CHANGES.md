@@ -4,6 +4,66 @@ This fork ([arichmondphoto/fteqw](https://github.com/arichmondphoto/fteqw)) adds
 
 These changes are made with AI assistance. Upstream forbids AI-assisted contributions (see the README), so they stay in this fork and won't be submitted upstream.
 
+## Summary
+
+The short version; each item is described in its section below.
+
+**Lighting**
+1. **SSAO** (`r_ssao 1`/`2`): soft occlusion in corners, creases and under objects, in OpenGL and Vulkan.
+2. **Directional occlusion, SSDO** (`r_ssao 3`), with separate plain and directional controls and menu sliders.
+3. **Gloss maps load at any `gl_specular` above 0**, including the default `0.3`.
+
+**Particles and effects**
+
+4. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
+5. **The first particle set listed keeps its model trails and effects.**
+6. **"Modern FPS" in Options > Particles.**
+7. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
+
+**Gameplay compatibility**
+
+8. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
+
+**Vulkan rendering**
+
+9. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
+10. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
+11. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
+12. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
+13. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
+14. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
+15. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
+
+**OpenGL rendering**
+
+16. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
+17. **Lightmap updates upload only the changed rectangle.**
+18. **Moving brush models are no longer see-through** until you get close.
+
+**Display and resolution**
+
+19. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
+20. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
+21. **The console reports the real rendering size.**
+
+**Linux (Wayland and EGL)**
+
+22. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
+23. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
+24. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
+
+**macOS**
+
+25. **The `FTEQW.app` bundle**, with settings and saves inside the app.
+26. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
+27. **HTTPS works** through Apple's TLS.
+28. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+
+**Builds**
+
+29. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+30. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
+
 ## Builds and downloads
 
 The GitHub Actions builds (`make-*` jobs) produce:
