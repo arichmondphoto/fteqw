@@ -833,9 +833,7 @@ void M_Menu_Particles_f (void)
 		"Fancy+LG",
 		"Snazzy",
 		"Bare bones",
-		"Doom Eternal style",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
-		"Quake Champions style",
-		"Champions + Faithful",
+		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
 		NULL
 	};
 	static const char *pdescvals[] =
@@ -847,9 +845,7 @@ void M_Menu_Particles_f (void)
 		"spikeset tsshaft",
 		"high tsshaft",
 		"minimal",
-		"qhd_eternal high",	//qhd first; high only fills in anything qhd lacks
-		"qhd_champions high",
-		"qhd_hybrid high",
+		"qhd_modernfps high",	//qhd first; high only fills in anything qhd lacks
 		NULL
 	};
 
