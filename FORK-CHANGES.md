@@ -12,12 +12,11 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macos-arm64` | Apple Silicon Macs, macOS 11+ | self-contained `FTEQW.app`, OpenGL |
-| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTEQW.app` with OpenGL **and** Vulkan (via a bundled MoltenVK). Vulkan is experimental. |
+| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTEQW.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
 
-**CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed, and the macOS jobs run on `macos-15` runners. *(ad272b8, 48f265d)*
+**CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed. The macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
 
 ## macOS
 
@@ -87,6 +86,26 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Dynamic geometry is streamed through persistently mapped ring buffers** with GL 4.4 / `ARB_buffer_storage`. That covers models, particles and 2D. It's controlled by `gl_streambuffer`, which is on by default. *(b5b419a)*
 - **Dynamic lightmap updates upload only the changed rectangle**, not whole rows. *(672a4bf, 709e6aa)*
 - **The first lightmap upload is complete**, which fixes moving brush models (doors, buttons, lifts) being see-through until you got close. *(998a80e)*
+
+## Rendering: lighting (OpenGL and Vulkan)
+
+- **Screen-space ambient occlusion, `r_ssao`.** Darkens creases, corners and the ground around objects, from a depth-only prepass of the opaque scene. Needs GLSL; works on OpenGL and Vulkan. Set it under **Options > Lighting Options > Ambient Occlusion**, with sliders for each setting below. *(f28023c, 2b7182b, b2b2f3b)*
+  - `r_ssao 1`: full strength on all static and model lighting.
+  - `r_ssao 2`: applied inside the lighting shaders, fading out on brightly lit surfaces, so only shaded areas darken.
+  - `r_ssao 3`: directional (SSDO). Occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (`.lux` files, or generated with `r_deluxemapping 2`), models their lighting direction, and surfaces without light directions (such as ammo and health boxes) get plain occlusion. A plain, non-directional part is always added on top for contact shadows.
+  - Settings: `r_ssao_radius`, `r_ssao_strength` (modes 1 and 2), `r_ssdo_radius`, `r_ssdo_strength`, `r_ssdo_plain_radius`, `r_ssdo_plain_strength` (mode 3), and `r_ssao_scale`, the occlusion buffers' resolution (0.5 is a good balance).
+- **Gloss maps load whenever `gl_specular` is above 0.** The check rounded the value down, so at the default `0.3` `_gloss` textures were never loaded; they only appeared after setting `gl_specular 1`, and stayed until the next map. *(0cfeb2f)*
+
+## Particles and effects
+
+- **`nearfade` particle option.** `nearfade <units>` fades a normal particle out as it comes within that distance of the camera, so large smoke puffs don't slice through the view when you walk through a trail. Documented in `specs/particles.txt`. *(f281f5e)*
+- **With several particle sets listed in `r_particledesc`, the first one keeps its model trails and effects.** The first set already won for effect names, but `r_trail`/`r_effect` attachments were taken over by whichever set loaded last, so `high`'s nail tracer, vore and laser trails and shambler effect replaced the first set's. An attachment is now only replaced by a set listed earlier, or by one that isn't in the list (`map_` configs, the console). *(7745a33)*
+- **"Modern FPS" in Options > Particles > Particle Set.** It selects `qhd_modernfps high`, a separate particle pack (`qhd_particles.pk3`, not part of this repo); `high` only fills in effects it doesn't define. *(3f7bb4c, b14f15f, f281f5e, 11a8ad8)*
+- **Projectiles leave the gun barrel, `cl_muzzleoffset`.** Quake's game code fires nails, rockets and grenades from near the eye, so they appear in front of the view weapon instead of coming out of it. Now your own projectiles are drawn starting at the view weapon's barrel tip (following `cl_gunx`/`cl_guny`/`cl_gunz` and view bob) and eased onto their real path over `cl_muzzleoffset` seconds (default `0.12`, `0` disables). Rocket and grenade trails follow the drawn position, and QuakeWorld nails (`svc_nails`) are followed between packets. It's purely visual: nothing is sent to the server and where the projectile really is doesn't change, so it works with any server and game code. *(b548ab6)*
+
+## Gameplay compatibility
+
+- **Triggers run in map order, as in the original engine.** FTE ran the triggers a player touches in reverse order. Overlapping `trigger_push`es set velocity outright, so the last one wins, and maps such as DM8 (Acrophobia) rely on the original order: players got pinned at the end of its tubes. *(009a8d8)*
 
 ## General
 
