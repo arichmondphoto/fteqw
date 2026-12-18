@@ -1534,7 +1534,7 @@ static void Mod_FinishTexture(model_t *mod, texture_t *tx, const char *loadname,
 			maps |= SHADER_HASFULLBRIGHT;
 		if (r_loadbumpmapping || ((r_waterstyle.ival > 1 || r_telestyle.ival > 1) && *tx->name == '*') || tx->shader->defaulttextures->reflectcube)
 			maps |= SHADER_HASNORMALMAP;
-		if (gl_specular.ival)
+		if (gl_specular.value > 0)	//not ival: the default 0.3 would round down to 0 and gloss maps would never load
 			maps |= SHADER_HASGLOSS;
 
 		R_BuildLegacyTexnums(tx->shader, origname, loadname, maps, 0, tx->srcfmt, tx->srcwidth, tx->srcheight, tx->srcdata, tx->palette);
@@ -5396,7 +5396,7 @@ void ModBrush_LoadGLStuff(void *ctx, void *data, size_t a, size_t b)
 					maps |= SHADER_HASFULLBRIGHT;
 //				if (r_loadbumpmapping || (r_waterstyle.ival > 1 && *tx->name == '*'))
 //					maps |= SHADER_HASNORMALMAP;
-				if (gl_specular.ival)
+				if (gl_specular.value > 0)
 					maps |= SHADER_HASGLOSS;
 				R_BuildLegacyTexnums(mod->textures[a]->shader, mod->textures[a]->name, loadname, maps, IF_WORLDTEX, mod->textures[a]->srcfmt, mod->textures[a]->srcwidth, mod->textures[a]->srcheight, mod->textures[a]->srcdata, mod->textures[a]->palette);
 				BZ_Free(mod->textures[a]->srcdata);
