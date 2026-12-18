@@ -201,6 +201,7 @@ typedef struct {
 	float stretch;
 	float minstretch;	//limits the particle's length to a multiple of its width.
 	int premul;	//0: direct rgba. 1: rgb*a,a (blend). 2: rgb*a,0 (add).
+	float nearfade;	//fade out over this many units as the particle gets close to the camera (avoids big puffs popping through the view).
 } plooks_t;
 
 //these could be deltas or absolutes depending on ramping mode.
@@ -1390,6 +1391,8 @@ void P_ParticleEffect_f(void)
 
 		else if (!strcmp(var, "scalefactor"))
 			ptype->looks.scalefactor = atof(value);
+		else if (!strcmp(var, "nearfade"))
+			ptype->looks.nearfade = atof(value);
 		else if (!strcmp(var, "scaledelta"))
 			ptype->scaledelta = atof(value);
 		else if (!strcmp(var, "stretchfactor"))	//affects sparks
@@ -6209,9 +6212,23 @@ static void GL_DrawTexturedParticle(int count, particle_t **plist, plooks_t *typ
 		}
 
 		Vector4Copy(p->rgba, pscriptcolours[pscriptmesh.numvertexes+0]);
-		Vector4Copy(p->rgba, pscriptcolours[pscriptmesh.numvertexes+1]);
-		Vector4Copy(p->rgba, pscriptcolours[pscriptmesh.numvertexes+2]);
-		Vector4Copy(p->rgba, pscriptcolours[pscriptmesh.numvertexes+3]);
+		if (type->nearfade > 0)
+		{	//fade out as it nears the camera, rather than a big puff suddenly cutting through the view
+			float d = (p->org[0] - r_origin[0])*vpn[0] + (p->org[1] - r_origin[1])*vpn[1] + (p->org[2] - r_origin[2])*vpn[2];
+			float f = (d - type->nearfade*0.2) / (type->nearfade*0.8);
+			if (f < 1)
+			{
+				if (f < 0)
+					f = 0;
+				if (type->premul)
+					Vector4Scale(pscriptcolours[pscriptmesh.numvertexes+0], f, pscriptcolours[pscriptmesh.numvertexes+0]);
+				else
+					pscriptcolours[pscriptmesh.numvertexes+0][3] *= f;
+			}
+		}
+		Vector4Copy(pscriptcolours[pscriptmesh.numvertexes+0], pscriptcolours[pscriptmesh.numvertexes+1]);
+		Vector4Copy(pscriptcolours[pscriptmesh.numvertexes+0], pscriptcolours[pscriptmesh.numvertexes+2]);
+		Vector4Copy(pscriptcolours[pscriptmesh.numvertexes+0], pscriptcolours[pscriptmesh.numvertexes+3]);
 
 		Vector2Set(pscripttexcoords[pscriptmesh.numvertexes+0], p->s1, p->t1);
 		Vector2Set(pscripttexcoords[pscriptmesh.numvertexes+1], p->s1, p->t2);

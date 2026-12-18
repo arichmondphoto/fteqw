@@ -46,6 +46,8 @@ char shaders[][64] =
 	"terrain",
 	"rtlight",
 	"rq_rtlight",
+	"ssao_ao",
+	"ssao_blur",
 	""
 };
 

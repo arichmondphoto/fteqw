@@ -346,9 +346,25 @@ typedef struct associatedeffect_s
 		AE_EMIT,
 	} type;
 	unsigned int meflags;
+	char setname[MAX_QPATH];	//the particle set (r_particledesc entry) that made this association, if any
 } associatedeffect_t;
 associatedeffect_t *associatedeffect;
 char part_parsenamespace[MAX_QPATH];
+
+//where a particle set comes in r_particledesc (0 = first), or -1 if it isn't listed (a map_ config, the console...)
+static int CL_ParticleSetPriority(const char *setname)
+{
+	extern cvar_t r_particledesc;
+	char token[MAX_QPATH];
+	const char *c;
+	int i = 0;
+	if (!setname || !*setname)
+		return -1;
+	for (c = COM_ParseStringSet(r_particledesc.string, token, sizeof(token)); token[0]; c = COM_ParseStringSet(c, token, sizeof(token)), i++)
+		if (!Q_strcasecmp(token, setname))
+			return i;
+	return -1;
+}
 void CL_AssociateEffect_f(void)
 {
 	char *modelname = Cmd_Argv(1);
@@ -411,6 +427,14 @@ void CL_AssociateEffect_f(void)
 			if ((ae->type==AE_TRAIL) == (type==AE_TRAIL))
 				break;
 	}
+	if (ae)
+	{	//with several sets in r_particledesc the first one listed wins, as it does for effect names:
+		//a later set doesn't take over a model that an earlier set has already given an effect to.
+		int oldprio = CL_ParticleSetPriority(ae->setname);
+		int newprio = CL_ParticleSetPriority(part_parsenamespace);
+		if (oldprio >= 0 && newprio > oldprio)
+			return;
+	}
 	if (!ae)
 	{
 		ae = Z_Malloc(sizeof(*ae));
@@ -421,6 +445,7 @@ void CL_AssociateEffect_f(void)
 	ae->type = type;
 	ae->meflags = flags;
 	strcpy(ae->pname, effectname);
+	Q_strncpyz(ae->setname, part_parsenamespace, sizeof(ae->setname));
 
 	if (pe)
 		CL_RegisterParticles();

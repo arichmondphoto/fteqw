@@ -8,6 +8,8 @@
 !!cvarb r_fog_linear=false
 !!samps diffuse normalmap specular fullbright lightmap
 !!samps deluxemap reflectmask reflectcube
+!!samps ssao
+!!cvari r_ssao=0
 !!argb vertexlit=0
 //!!samps =EIGHTBIT paletted 1
 //!!argb eightbit=0
@@ -30,6 +32,7 @@ layout(location=1) varying vec3 eyevector;
 layout(location=2) varying vec2 basetc;
 layout(location=3) varying vec4 vc;
 layout(location=4) varying mat3 invsurface;
+layout(location=7) varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
 #ifdef LIGHTSTYLED
 //we could use an offset, but that would still need to be per-surface which would break batches
 //fixme: merge attributes?
@@ -48,8 +51,8 @@ void main ()
 		eyevector.y = dot(eyeminusvertex, v_tvector.xyz);
 		eyevector.z = dot(eyeminusvertex, v_normal.xyz);
 	}
-	if (REFLECTCUBEMASK)
-	{
+	if (REFLECTCUBEMASK || cvar_r_ssao >= 3)
+	{	//(ssao 3 needs it to turn the light directions into world space)
 		invsurface[0] = v_svector;
 		invsurface[1] = v_tvector;
 		invsurface[2] = v_normal;
@@ -64,6 +67,7 @@ void main ()
 	if (arg_vertexlit)
 		vc = v_colour;
 	gl_Position = ftetransform();
+	ssaopos = gl_Position;
 }
 #endif
 
@@ -178,6 +182,28 @@ void main ()
 	}
 	else*/
 	{
+		if (cvar_r_ssao > 0)
+		{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+			vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+			float ao = aot.r;
+			if (cvar_r_ssao >= 3)
+			{	//directional: plain occlusion (r), times the directional occlusion, which only darkens light arriving from the blocked side.
+				vec3 dv = aot.gba*2.0-1.0;	//bent normal scaled by how much it darkens
+				float amount = max(length(dv) - 0.01, 0.0);	//(minus a little, for the 8-bit zero not quite being zero)
+				if (!arg_vertexlit && e_lmscale.a > 0.5)	//the engine says this surface has light directions
+				{
+					vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space
+					vec3 ldir = mat3(m_model) * (dl.x*invsurface[0] + dl.y*invsurface[1] + dl.z*invsurface[2]);
+					ao *= 1.0 - amount * (1.0 - clamp(dot(dv, normalize(ldir + vec3(0.0,0.0,0.0001))) / max(amount+0.01, 0.0001), 0.0, 1.0));
+				}
+				else
+					ao *= 1.0 - amount;	//no light directions (eg: ammo and health boxes), so treat it as plain occlusion.
+			}
+			else if (cvar_r_ssao == 2)	//fade it out on brightly-lit surfaces so only shaded areas get darker.
+				ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps.rgb, vec3(0.299, 0.587, 0.114))));
+			lightmaps *= ao;
+		}
+
 		//now we have our diffuse+specular terms, modulate by lightmap values.
 		gl_FragColor.rgb *= lightmaps.rgb;
 

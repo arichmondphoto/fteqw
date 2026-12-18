@@ -109,6 +109,13 @@ static struct {
 		fbostate_t fbo_2dfbo;
 		fbostate_t fbo_reflectrefrac[R_MAX_RECURSE];
 		fbostate_t fbo_lprepass;
+		fbostate_t fbo_ssaodepth;	//ssao depth prepass
+		fbostate_t fbo_ssaocolour;	//ssao occlusion+blur passes
+		texid_t tex_ssao;			//current view's ambient occlusion (r_nulltex when inactive)
+		shader_t *ssao_ao;
+		shader_t *ssao_blur;
+		int ssao_w, ssao_h, ssao_fmt;	//current size/format of the rt/$ssao* textures
+		texid_t ssao_tex[4];			//depth, occlusion, blur, blur
 		texid_t tex_reflection[R_MAX_RECURSE];	/*basically a portal rendered to texture*/
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
 		texid_t tex_refractiondepth[R_MAX_RECURSE];	/*the (culled) underwater view*/
@@ -1516,6 +1523,9 @@ void GLBE_DestroyFBOs(void)
 {
 	size_t i;
 	GLBE_FBO_Destroy(&shaderstate.fbo_lprepass);
+	GLBE_FBO_Destroy(&shaderstate.fbo_ssaodepth);
+	GLBE_FBO_Destroy(&shaderstate.fbo_ssaocolour);
+	shaderstate.ssao_w = shaderstate.ssao_h = 0;	//textures may be going away too
 
 	for (i = 0; i < R_MAX_RECURSE; i++)
 	{
@@ -3568,6 +3578,16 @@ static void DrawPass(const shaderpass_t *pass)
 }
 #endif
 
+//e_lmscale's alpha is otherwise unused by the wall shaders, so for programs that do ssao it says whether this batch's lightmap has light directions (deluxemap).
+//directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
+static float BE_SSAO_LightDirFlag(const program_t *prog)
+{
+	unsigned int lmi;
+	if (!(prog->defaulttextures & (1u<<S_SSAO)) || !shaderstate.curbatch)
+		return 1;
+	lmi = shaderstate.curbatch->lightmap[0];
+	return (lmi < numlightmaps && lightmap[lmi]->hasdeluxe)?1:0;
+}
 static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu_s *perm, qboolean entunchanged)
 {
 	vec4_t param4;
@@ -3815,6 +3835,7 @@ static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu
 					VectorScale(colscale[j], d_lightstylevalue[s]/256.0f, colscale[j]);
 				}
 
+				colscale[0][3] = BE_SSAO_LightDirFlag(prog);
 				qglUniform4fvARB(ph, j, (GLfloat*)colscale);
 				shaderstate.lastuniform = 0;
 			}
@@ -3836,6 +3857,7 @@ static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu
 				if (s != INVALID_LIGHTSTYLE)
 					VectorScale(param4, d_lightstylevalue[s]/256.0f, param4);
 
+				param4[3] = BE_SSAO_LightDirFlag(prog);
 				qglUniform4fvARB(ph, 1, (GLfloat*)param4);
 			}
 			break;
@@ -4129,6 +4151,15 @@ static void BE_RenderMeshProgram(const shader_t *shader, const shaderpass_t *pas
 		GL_LazyBind(i++, (shaderstate.curbatch->lightmap[3]>=0&&lightmap[shaderstate.curbatch->lightmap[3]]->hasdeluxe)?lightmap[shaderstate.curbatch->lightmap[3]+1]->lightmap_texture:missing_texture_normal);
 	}
 #endif
+	if (p->defaulttextures & (1u<<S_SSAO))
+	{	//its unit comes after every other default sampler the program uses (whether this permutation binds them or not).
+		unsigned int bits = p->defaulttextures & ((1u<<S_SSAO)-1), unit = p->numsamplers;
+		for (; bits; bits &= bits-1)
+			unit++;
+		while (i < unit)
+			GL_LazyBind(i++, r_nulltex);
+		GL_LazyBind(i++, TEXVALID(shaderstate.tex_ssao)?shaderstate.tex_ssao:r_whiteimage);
+	}
 	while (shaderstate.lastpasstmus > i)
 		GL_LazyBind(--shaderstate.lastpasstmus, r_nulltex);
 	shaderstate.lastpasstmus = i;
@@ -6549,6 +6580,149 @@ void GLBE_DrawLightPrePass(void)
 
 qboolean R_DrawSkyroom(shader_t *skyshader);
 
+
+//screen-space ambient occlusion: a depth-only prepass of the opaque world+entities, an occlusion pass and two blur passes,
+//all at r_ssao_scale of the view. the lighting shaders then sample the result through s_ssao.
+static void GLBE_SSAO_Generate(batch_t **worldbatches)
+{
+	static const unsigned int rtflags = IF_NOMIPMAP|IF_CLAMP|IF_RENDERTARGET|IF_NOSRGB;
+	texid_t depthtex, aotex[3];
+	uploadfmt_t dfmt, cfmt;
+	GLint vp[4];
+	int oldfbo, w, h, i;
+	float scale;
+	mesh_t *mesh;
+	entity_t *e;
+	vec3_t oldglowmod;
+	vec4_t oldrgba;
+	vec3_t oldaxis[3];
+
+	shaderstate.tex_ssao = r_nulltex;
+	if (!r_ssao.ival || r_refdef.recurse || !worldbatches || (r_refdef.flags & RDF_NOWORLDMODEL))
+		return;
+	if (!r_refdef.m_projection_std[11])
+		return;	//orthographic. the depth->distance maths needs a perspective projection.
+	if (!gl_config.arb_shader_objects || !gl_config.ext_framebuffer_objects || !sh_config.texture_non_power_of_two_pic)
+		return;
+	//looked up every time: it's a cheap hash lookup, and a cached pointer would dangle after the shader system gets flushed.
+	{
+		shaderstate.ssao_ao = R_RegisterShader("fte_ssao_ao", SUF_NONE,
+				"{\n"
+					"program ssao_ao\n"
+					"{\n"
+						"map $whiteimage\n"
+						"nodepthtest\n"
+						"cull disable\n"
+					"}\n"
+				"}\n");
+		shaderstate.ssao_blur = R_RegisterShader("fte_ssao_blur", SUF_NONE,
+				"{\n"
+					"program ssao_blur\n"
+					"{\n"
+						"map $whiteimage\n"
+						"nodepthtest\n"
+						"cull disable\n"
+					"}\n"
+				"}\n");
+	}
+	if (!shaderstate.ssao_ao || !shaderstate.ssao_ao->prog || !shaderstate.ssao_blur || !shaderstate.ssao_blur->prog)
+		return;	//glsl failed or something
+
+	if (sh_config.texfmt[PTI_DEPTH24_8])
+		dfmt = PTI_DEPTH24_8;
+	else if (sh_config.texfmt[PTI_DEPTH32])
+		dfmt = PTI_DEPTH32;
+	else if (sh_config.texfmt[PTI_DEPTH24])
+		dfmt = PTI_DEPTH24;
+	else if (sh_config.texfmt[PTI_DEPTH16])
+		dfmt = PTI_DEPTH16;
+	else
+		return;
+	if (r_ssao.ival >= 3)
+		cfmt = PTI_RGBA8;	//r=occlusion, gba=bent normal
+	else
+		cfmt = sh_config.texfmt[PTI_R8]?PTI_R8:PTI_RGBA8;
+
+	scale = bound(0.25, r_ssao_scale.value, 1);
+	w = max(1, r_refdef.pxrect.width * scale);
+	h = max(1, r_refdef.pxrect.height * scale);
+
+	if (shaderstate.ssao_w != w || shaderstate.ssao_h != h || shaderstate.ssao_fmt != cfmt)
+	{	//(re)allocate only when something changed, R2D_RT_Configure reuploads every time.
+		shaderstate.ssao_w = w;
+		shaderstate.ssao_h = h;
+		shaderstate.ssao_fmt = cfmt;
+		shaderstate.ssao_tex[0] = R2D_RT_Configure("rt/$ssaodepth", w, h, dfmt, rtflags|IF_NEAREST);
+		shaderstate.ssao_tex[1] = R2D_RT_Configure("rt/$ssao0", w, h, cfmt, rtflags|IF_LINEAR);
+		shaderstate.ssao_tex[2] = R2D_RT_Configure("rt/$ssao1", w, h, cfmt, rtflags|IF_LINEAR);
+		shaderstate.ssao_tex[3] = R2D_RT_Configure("rt/$ssao2", w, h, cfmt, rtflags|IF_LINEAR);
+	}
+	depthtex = shaderstate.ssao_tex[0];
+	aotex[0] = shaderstate.ssao_tex[1];
+	aotex[1] = shaderstate.ssao_tex[2];
+	aotex[2] = shaderstate.ssao_tex[3];
+	if (!TEXVALID(depthtex) || !TEXVALID(aotex[0]) || !TEXVALID(aotex[1]) || !TEXVALID(aotex[2]))
+	{
+		shaderstate.ssao_w = 0;	//try again next frame
+		return;
+	}
+
+	qglGetIntegerv(GL_VIEWPORT, vp);
+
+	//depth prepass of opaque stuff.
+	oldfbo = GLBE_FBO_Update(&shaderstate.fbo_ssaodepth, FBO_TEX_DEPTH, NULL, 0, depthtex, w, h, 0);
+	qglViewport(0, 0, w, h);
+	GL_ForceDepthWritable();
+	qglClear(GL_DEPTH_BUFFER_BIT);
+	GLBE_SelectEntity(&r_worldentity);
+	GLBE_SelectMode(BEM_DEPTHONLY);
+	shaderstate.polyoffset.factor = 0;	//that's for shadowmaps, we want the depth to match the real thing.
+	shaderstate.polyoffset.unit = 0;
+	GLBE_SubmitMeshes(worldbatches, SHADER_SORT_OPAQUE, SHADER_SORT_OPAQUE);	//(inclusive) alpha-tested stuff is skipped, depthonly can't mask it.
+	GLBE_SelectMode(BEM_STANDARD);
+
+	mesh = R_SSAO_Mesh();
+	//GLBE_DrawMesh_List always draws with the world entity, so the parameters have to go there (like bloom does).
+	VectorCopy(r_worldentity.glowmod, oldglowmod);
+	Vector4Copy(r_worldentity.shaderRGBAf, oldrgba);
+	memcpy(oldaxis, r_worldentity.axis, sizeof(oldaxis));
+
+	//occlusion
+	GLBE_FBO_Update(&shaderstate.fbo_ssaocolour, 0, &aotex[0], 1, r_nulltex, w, h, 0);
+	shaderstate.ssao_ao->defaulttextures->base = depthtex;
+	e = R_SSAO_Entity(0, w, h);
+	VectorCopy(e->glowmod, r_worldentity.glowmod);
+	Vector4Copy(e->shaderRGBAf, r_worldentity.shaderRGBAf);
+	memcpy(r_worldentity.axis, e->axis, sizeof(oldaxis));
+	GLBE_SelectEntity(&r_worldentity);	//rebuild its model matrix with those axes
+	GLBE_DrawMesh_Single(shaderstate.ssao_ao, mesh, NULL, BEF_FORCECOLOURMOD);
+	memcpy(r_worldentity.axis, oldaxis, sizeof(oldaxis));
+	GLBE_SelectEntity(&r_worldentity);
+
+	//blur it horizontally, then vertically, without blurring across depth discontinuities.
+	for (i = 1; i <= 2; i++)
+	{
+		GLBE_FBO_Update(&shaderstate.fbo_ssaocolour, 0, &aotex[i], 1, r_nulltex, w, h, 0);
+		shaderstate.ssao_blur->defaulttextures->base = aotex[i-1];
+		shaderstate.ssao_blur->defaulttextures->upperoverlay = depthtex;
+		e = R_SSAO_Entity(i, w, h);
+		VectorCopy(e->glowmod, r_worldentity.glowmod);
+		Vector4Copy(e->shaderRGBAf, r_worldentity.shaderRGBAf);
+		GLBE_DrawMesh_Single(shaderstate.ssao_blur, mesh, NULL, BEF_FORCECOLOURMOD);
+	}
+	VectorCopy(oldglowmod, r_worldentity.glowmod);
+	Vector4Copy(oldrgba, r_worldentity.shaderRGBAf);
+	shaderstate.ssao_blur->defaulttextures->base = r_nulltex;
+	shaderstate.ssao_blur->defaulttextures->upperoverlay = r_nulltex;
+	shaderstate.ssao_ao->defaulttextures->base = r_nulltex;
+
+	GLBE_FBO_Pop(oldfbo);
+	qglViewport(vp[0], vp[1], vp[2], vp[3]);
+	GLBE_SelectEntity(&r_worldentity);
+
+	shaderstate.tex_ssao = aotex[2];
+}
+
 void GLBE_DrawWorld (batch_t **worldbatches)
 {
 #ifdef RTLIGHTS
@@ -6556,8 +6730,10 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 #endif
 	batch_t *batches[SHADER_SORT_COUNT];
 	batch_t **ob = shaderstate.mbatches;
+	texid_t oldssao = shaderstate.tex_ssao;	//portals/mirrors recurse in here mid-scene, so restore the parent view's occlusion afterwards.
 	RSpeedLocals();
 	shaderstate.mbatches = batches;
+	shaderstate.tex_ssao = r_nulltex;
 
 	shaderstate.usingweaponviewmatrix = -1;
 
@@ -6661,7 +6837,10 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 			if (shaderstate.identitylighting == 0)
 				BE_SelectMode(BEM_DEPTHDARK);
 			else
+			{
+				GLBE_SSAO_Generate(worldbatches);
 				BE_SelectMode(BEM_STANDARD);
+			}
 
 			RSpeedRemark();
 			GLBE_SubmitMeshes(worldbatches, SHADER_SORT_PORTAL, SHADER_SORT_SEETHROUGH+1);
@@ -6756,6 +6935,7 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 	shaderstate.identitylighting = 1;
 
 	shaderstate.mbatches = ob;
+	shaderstate.tex_ssao = oldssao;
 
 	TRACE(("GLBE_DrawWorld: drawn everything\n"));
 }

@@ -1434,6 +1434,7 @@ const struct sh_defaultsamplers_s sh_defaultsamplers[] =
 	{"s_deluxemap2",	0},
 	{"s_deluxemap3",	0},
 #endif
+	{"s_ssao",			1u<<S_SSAO},
 	{NULL}
 };
 
@@ -6661,7 +6662,7 @@ shader_t *Mod_RegisterBasicShader(struct model_s *mod, const char *texname, unsi
 		maps |= SHADER_HASFULLBRIGHT;
 	if (r_loadbumpmapping || s->defaulttextures->reflectcube)
 		maps |= SHADER_HASNORMALMAP;
-	if (gl_specular.ival)
+	if (gl_specular.value > 0)	//not ival: the default 0.3 would round down to 0 and gloss maps would never load
 		maps |= SHADER_HASGLOSS;
 	COM_FileBase(mod->name, mapbase, sizeof(mapbase));
 	R_BuildLegacyTexnums(s, texname, mapbase, maps, 0, pixelfmt, width, height, pixeldata, palettedata);

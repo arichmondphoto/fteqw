@@ -12,6 +12,7 @@
 !!cvardf r_glsl_emissive=1
 !!cvardf r_glsl_pcf
 !!cvardf r_tessellation_level=5
+!!cvardf r_ssao=0
 !!samps diffuse
 !!samps !EIGHTBIT =FULLBRIGHT fullbright
 !!samps !EIGHTBIT =BUMP normalmap
@@ -24,6 +25,8 @@
 !!samps =DELUXE deluxemap
 !!samps =LIGHTSTYLED =DELUXE deluxemap1 deluxemap2 deluxemap3
 !!samps =FAKESHADOWS shadowmap
+!!samps ssao
+!!samps deluxemap
 
 #if defined(ORM) || defined(SG)
     #define PBR
@@ -60,6 +63,12 @@
 
 	#ifdef FAKESHADOWS	
 		varying vec4 vtexprojcoord;
+	#endif
+	#ifndef TESS
+		varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+		#if r_ssao >= 3
+			varying vec3 ssaos, ssaot, ssaon;	//surface basis, to turn the light directions (.lux) into world space
+		#endif
 	#endif
 #endif
 
@@ -111,6 +120,14 @@ void main ()
 	vtexprojcoord = (l_cubematrix*vec4(v_position.xyz, 1.0));
 #else
 	gl_Position = ftetransform();
+#endif
+#ifndef TESS
+	ssaopos = gl_Position;
+	#if r_ssao >= 3
+		ssaos = v_svector;
+		ssaot = v_tvector;
+		ssaon = v_normal;
+	#endif
 #endif
 }
 #endif
@@ -407,6 +424,39 @@ void main ()
 	rtc = rtc.x*invsurface[0] + rtc.y*invsurface[1] + rtc.z*invsurface[2];
 	rtc = (m_model * vec4(rtc.xyz,0.0)).xyz;
 	col.rgb += texture2D(s_reflectmask, tc).rgb * textureCube(s_reflectcube, rtc).rgb;
+#endif
+
+#if !defined(TESS) && r_ssao > 0
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+		float ao = aot.r;
+	#if r_ssao >= 3
+		//directional: plain occlusion (r), times the directional occlusion, which only darkens light arriving from the blocked side.
+		vec3 dv = aot.gba*2.0-1.0;	//bent normal scaled by how much it darkens
+		float amount = max(length(dv) - 0.01, 0.0);	//(minus a little, for the 8-bit zero not quite being zero)
+		#ifdef VERTEXLIT
+			ao *= 1.0 - amount;	//no light directions, so no way to tell. treat it as plain occlusion.
+		#else
+			#ifdef LIGHTSTYLED
+				if (e_lmscale[0].a > 0.5)	//the engine says this surface has light directions
+			#else
+				if (e_lmscale.a > 0.5)
+			#endif
+			{
+				vec3 dl = texture2D(s_deluxemap, lm0).rgb*2.0-1.0;	//tangent space
+				vec3 ldir = dl.x*ssaos + dl.y*ssaot + dl.z*ssaon;
+				ldir = m_model[0].xyz*ldir.x + m_model[1].xyz*ldir.y + m_model[2].xyz*ldir.z;
+				ao *= 1.0 - amount * (1.0 - clamp(dot(dv, normalize(ldir + vec3(0.0,0.0,0.0001))) / max(amount+0.01, 0.0001), 0.0, 1.0));
+			}
+			else
+				ao *= 1.0 - amount;	//no light directions (eg: ammo and health boxes), so treat it as plain occlusion.
+		#endif
+	#elif r_ssao == 2
+		//fade it out on brightly-lit surfaces so only shaded areas get darker.
+		ao = mix(ao, 1.0, smoothstep(0.35, 1.0, dot(lightmaps, vec3(0.299, 0.587, 0.114))));
+	#endif
+		lightmaps *= ao;
+	}
 #endif
 
 #ifdef EIGHTBIT //FIXME: with this extra flag, half the permutations are redundant.

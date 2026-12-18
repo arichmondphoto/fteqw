@@ -2459,6 +2459,7 @@ static GLuint GLSlang_CreateShader (program_t *prog, const char *name, int ver, 
 				"uniform sampler2D s_deluxemap1;\n",
 				"uniform sampler2D s_deluxemap2;\n",
 				"uniform sampler2D s_deluxemap3;\n",
+				"uniform sampler2D s_ssao;\n",
 			};
 			for (i = 0; i < countof(defaultsamplernames); i++)
 			{

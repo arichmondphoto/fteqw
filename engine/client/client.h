@@ -652,6 +652,12 @@ typedef struct {
 	int skeletalobject;
 	int sequence;	/*so we know if the ent is still valid*/
 	entity_state_t *entstate;
+
+	//cl_muzzleoffset: our own projectiles are drawn starting from the gun's barrel and blended onto their real path
+	qboolean muzzlecheck;	//just appeared, see if it's one of ours
+	float muzzlestart;		//when the offset started (0 = none)
+	vec3_t muzzleofs;		//full offset at the start
+	vec3_t muzzlelastofs;	//offset applied last frame (for trails)
 } lerpents_t;
 
 enum

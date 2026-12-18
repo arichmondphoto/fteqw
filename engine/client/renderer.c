@@ -225,6 +225,20 @@ cvar_t r_stains								= CVARFC("r_stains", IFMINIMAL("0","0"),
 cvar_t r_renderscale						= CVARFD("r_renderscale", "1", CVAR_ARCHIVE, "Provides a way to enable subsampling or super-sampling");
 cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Runs a post-procesing pass to strip the jaggies.");
 cvar_t r_graphics							= CVARFD("r_graphics", "1", CVAR_ARCHIVE, "Turning this off will result in ascii-style rendering.");
+static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
+{	//the shaders test this with the preprocessor, so keep it a whole number in range.
+	int v = bound(0, (int)var->value, 3);
+	if (var->value != v)
+		Cvar_ForceSetValue(var, v);
+}
+cvar_t r_ssao								= CVARFCD("r_ssao", "0", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, R_SSAO_Changed, "Screen-space ambient occlusion (OpenGL and Vulkan, glsl only). Darkens creases and corners from a depth-only prepass of the opaque scene.\n0: off.\n1: full strength, applied to all static and model lighting.\n2: applied inside the lighting shaders, fading out on brightly-lit surfaces so that only shaded areas are darkened.\n3: directional (SSDO): occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (.lux files, see r_deluxemapping), models use their lighting direction.");
+cvar_t r_ssao_radius						= CVARFD("r_ssao_radius", "32", CVAR_ARCHIVE, "World-space distance (in quake units) that SSAO looks for occluders within. (r_ssao 1 and 2. Directional mode has its own settings, see r_ssdo_*)");
+cvar_t r_ssao_strength						= CVARFD("r_ssao_strength", "1", CVAR_ARCHIVE, "Scales how dark SSAO occlusion gets. 0 has no effect, 2 is twice as dark. (r_ssao 1 and 2. Directional mode has its own settings, see r_ssdo_*)");
+cvar_t r_ssdo_radius						= CVARFD("r_ssdo_radius", "48", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "r_ssao 3: how far (in quake units) the directional occlusion looks for occluders.");
+cvar_t r_ssdo_strength						= CVARFD("r_ssdo_strength", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "r_ssao 3: how dark the directional occlusion gets. It only darkens light arriving from the blocked side (or everything, on surfaces with no light directions such as ammo and health boxes).");
+cvar_t r_ssdo_plain_radius					= CVARFD("r_ssdo_plain_radius", "24", CVAR_ARCHIVE, "r_ssao 3: how far (in quake units) the plain, non-directional occlusion that's always applied on top looks for occluders. Small values give contact shadows under objects.");
+cvar_t r_ssdo_plain_strength				= CVARFD("r_ssdo_plain_strength", "0.4", CVAR_ARCHIVE, "r_ssao 3: how dark the plain, non-directional occlusion that's always applied on top gets. 0 makes it purely directional.");
+cvar_t r_ssao_scale							= CVARFD("r_ssao_scale", "0.5", CVAR_ARCHIVE, "Resolution of the SSAO prepass and occlusion buffers relative to the view. 0.5 (half) is a good balance, 1 is sharper but slower.");
 cvar_t r_postprocshader						= CVARD("r_postprocshader", "", "Specifies a custom shader to use as a post-processing shader");
 cvar_t r_wallcolour							= CVARAF ("r_wallcolour", "128 128 128",
 													  "r_wallcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM);//FIXME: broken
@@ -899,6 +913,14 @@ void Renderer_Init(void)
 	Cvar_Register (&r_postprocshader, GRAPHICALNICETIES);
 	Cvar_Register (&r_fxaa, GRAPHICALNICETIES);
 	Cvar_Register (&r_graphics, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssao, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_radius, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_plain_radius, GRAPHICALNICETIES);
+	Cvar_Register (&r_ssdo_plain_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_renderscale, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_separation, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_convergence, GRAPHICALNICETIES);
@@ -1318,6 +1340,75 @@ static void R_RegisterBuiltinRenderers(void)
 	#endif
 }
 
+
+#if defined(GLQUAKE) || defined(VKQUAKE)
+//SSAO helpers shared by the gl and vulkan backends.
+//the fullscreen passes draw a quad directly in clip space (their vertex shaders ignore the matrices), with st set to match,
+//so texture orientation works out the same in both apis without any flipping.
+//shader parameters are passed through the entity: e_glowmod and e_colourident (drawn with BEF_FORCECOLOURMOD).
+static vecV_t ssao_mesh_xyz[4] = {{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};
+static vec2_t ssao_mesh_st[4] = {{0,0},{1,0},{1,1},{0,1}};
+static vec4_t ssao_mesh_colours[4] = {{1,1,1,1},{1,1,1,1},{1,1,1,1},{1,1,1,1}};
+static index_t ssao_mesh_indexes[6] = {0,1,2,0,2,3};
+static mesh_t ssao_mesh;
+static entity_t ssao_entity;
+
+mesh_t *R_SSAO_Mesh(void)
+{
+	ssao_mesh.numvertexes = 4;
+	ssao_mesh.numindexes = 6;
+	ssao_mesh.xyz_array = ssao_mesh_xyz;
+	ssao_mesh.st_array = ssao_mesh_st;
+	ssao_mesh.colors4f_array[0] = ssao_mesh_colours;
+	ssao_mesh.indexes = ssao_mesh_indexes;
+	ssao_mesh.istrifan = true;
+	return &ssao_mesh;
+}
+
+//pass 0 = occlusion (needs the view's projection to turn depth values back into view-space positions)
+//pass 1/2 = horizontal/vertical depth-aware blur over a texture of the given size
+entity_t *R_SSAO_Entity(int pass, int width, int height)
+{
+	const float *p = r_refdef.m_projection_std;
+	entity_t *e = &ssao_entity;
+	//stored depth is 0.5*(z/w)+0.5 in both gl and our vulkan transform, so view distance = b/(depth-a)
+	float a = 0.5 - 0.5*p[10];
+	float b = 0.5*p[14];
+
+	memset(e, 0, sizeof(*e));
+	e->scale = 1;
+	e->axis[0][0] = e->axis[1][1] = e->axis[2][2] = 1;
+	e->playerindex = -1;
+	e->topcolour = e->bottomcolour = TOP_DEFAULT;
+
+	if (pass == 0)
+	{
+		//the model matrix carries the view's axes, so the occlusion pass can turn its view-space bent normals into world space.
+		VectorCopy(vright, e->axis[0]);
+		VectorCopy(vup, e->axis[1]);
+		VectorCopy(vpn, e->axis[2]);
+		e->glowmod[0] = a;
+		e->glowmod[1] = b;
+		//the plain occlusion's settings. directional mode has its own copy (and gets its directional settings as shader cvars)
+		e->glowmod[2] = max(1, (r_ssao.ival>=3)?r_ssdo_plain_radius.value:r_ssao_radius.value);
+		e->shaderRGBAf[0] = p[0]?1.0/p[0]:1;
+		e->shaderRGBAf[1] = p[5]?1.0/p[5]:1;
+		e->shaderRGBAf[2] = bound(0, (r_ssao.ival>=3)?r_ssdo_plain_strength.value:r_ssao_strength.value, 4);
+		e->shaderRGBAf[3] = 1.0/width;	//texel size, for normal reconstruction (y is derived from the aspect).
+	}
+	else
+	{
+		e->glowmod[0] = (pass==1)?1.0/width:0;
+		e->glowmod[1] = (pass==2)?1.0/height:0;
+		e->glowmod[2] = 0;
+		e->shaderRGBAf[0] = a;
+		e->shaderRGBAf[1] = b;
+		e->shaderRGBAf[2] = 0;
+		e->shaderRGBAf[3] = 1;
+	}
+	return e;
+}
+#endif
 
 void R_SetRenderer(rendererinfo_t *ri)
 {

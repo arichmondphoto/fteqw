@@ -833,6 +833,7 @@ void M_Menu_Particles_f (void)
 		"Fancy+LG",
 		"Snazzy",
 		"Bare bones",
+		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
 		NULL
 	};
 	static const char *pdescvals[] =
@@ -844,6 +845,7 @@ void M_Menu_Particles_f (void)
 		"spikeset tsshaft",
 		"high tsshaft",
 		"minimal",
+		"qhd_modernfps high",	//qhd first; high only fills in anything qhd lacks
 		NULL
 	};
 
@@ -1999,6 +2001,25 @@ void M_Menu_Lighting_f (void)
 		NULL
 	};
 
+#if defined(GLQUAKE) || defined(VKQUAKE)
+	extern cvar_t r_ssao, r_ssao_radius, r_ssao_strength, r_ssao_scale, r_ssdo_radius, r_ssdo_strength, r_ssdo_plain_radius, r_ssdo_plain_strength;
+	static const char *ssaoopts[] =
+	{
+		"Off",
+		"Full strength",
+		"Shaded areas only",
+		"Directional (SSDO)",
+		NULL
+	};
+	static const char *ssaovalues[] =
+	{
+		"0",
+		"1",
+		"2",
+		"3",
+		NULL
+	};
+#endif
 	static const char *fb_models_opts[] =
 	{
 		"Disabled",
@@ -2104,7 +2125,7 @@ void M_Menu_Lighting_f (void)
 #endif
 			MB_COMBOCVAR("Lightmap Format", r_lightmap_format, lightmapformatopts, lightmapformatvalues, "Selects which format to use for lightmaps."),
 			MB_COMBOCVAR("LIT Loading", r_loadlits, loadlitopts, NULL, "Determines if the engine should use external colored lighting for maps. The generated setting will cause the engine to generate colored lighting for maps that don't have the associated data."),
-			MB_COMBOCVAR("Deluxemapping", r_deluxemapping_cvar, loaddeluxeopts, NULL, "Controls whether static lighting should respond to lighting directions."),
+			MB_COMBOCVAR("Deluxemapping", r_deluxemapping_cvar, loaddeluxeopts, NULL, "Controls whether static lighting should respond to lighting directions (.lux files). Directional ambient occlusion uses them on walls. Generate computes missing ones in the background the first time a map loads."),
 			MB_CHECKBOXCVAR("Lightstyle Lerp", r_lightstylesmooth, 0),
 			MB_SPACING(4),
 			MB_COMBOCVAR("Flash Blend", r_flashblend, fbopts, fbvalues, "Disables or enables the spherical light effect for dynamic lights. Traced means the sphere effect will be line of sight checked before displaying the effect."),
@@ -2114,6 +2135,16 @@ void M_Menu_Lighting_f (void)
 			MB_CHECKBOXCVAR("Powerup Shell", v_powerupshell, 0),
 			MB_SPACING(4),
 			MB_SLIDER("Blob Shadows", r_shadows, 0, 1, 0.05, "Small blobs underneath monsters and players, to add depth to the scene without excessive rendering."),
+#if defined(GLQUAKE) || defined(VKQUAKE)
+			MB_COMBOCVAR("Ambient Occlusion", r_ssao, ssaoopts, ssaovalues, "Screen-space ambient occlusion: darkens creases, corners and the ground around objects. 'Shaded areas only' fades it out on brightly-lit surfaces. 'Directional' only darkens light coming from the blocked side (walls need Deluxemapping enabled or generated)."),
+			MB_SLIDER("  AO Radius", r_ssao_radius, 8, 96, 4, "Full strength / shaded-areas modes: how far (in quake units) to look for occluders."),
+			MB_SLIDER("  AO Strength", r_ssao_strength, 0, 3, 0.1, "Full strength / shaded-areas modes: how dark the occlusion gets."),
+			MB_SLIDER("  SSDO Radius", r_ssdo_radius, 8, 128, 4, "Directional mode: how far to look for occluders for the directional part."),
+			MB_SLIDER("  SSDO Strength", r_ssdo_strength, 0, 3, 0.1, "Directional mode: how dark the directional part gets. It only darkens light from the blocked side (everything, on surfaces without light directions such as ammo and health boxes)."),
+			MB_SLIDER("  SSDO Plain Radius", r_ssdo_plain_radius, 8, 96, 4, "Directional mode: how far the plain occlusion that's always added looks. Small values give contact shadows under objects."),
+			MB_SLIDER("  SSDO Plain Strength", r_ssdo_plain_strength, 0, 2, 0.05, "Directional mode: how dark the plain occlusion that's always added gets. 0 makes it purely directional."),
+			MB_SLIDER("  AO Resolution", r_ssao_scale, 0.25, 1, 0.25, "Resolution of the occlusion buffers relative to the screen. 0.5 is a good balance, 1 is sharpest."),
+#endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
 			MB_CHECKBOXCVARTIP("No Light Direction", r_nolightdir, 0, "Disables shading calculations for uniform light levels on models from all directions."),
 			MB_COMBOCVAR("Model Fullbrights", r_fb_models, fb_models_opts, fb_models_values, "Affects loading of fullbrights on models/polymeshes."),

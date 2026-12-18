@@ -275,6 +275,10 @@ int generatevulkanblobs(struct blobheader *blob, size_t maxblobsize, const char 
 					else if (!strcasecmp(arg, "deluxemaps") || !strcasecmp(arg, "deluxmaps"))
 						blob->defaulttextures |= 1u<<S_DELUXEMAP0 | 1u<<S_DELUXEMAP1 | 1u<<S_DELUXEMAP2 | 1u<<S_DELUXEMAP3;
 
+					//view
+					else if (!strcasecmp(arg, "ssao"))
+						blob->defaulttextures |= 1u<<S_SSAO;
+
 					//shader pass
 					else if ((i=atoi(arg)))
 					{	//legacy
@@ -341,7 +345,10 @@ int generatevulkanblobs(struct blobheader *blob, size_t maxblobsize, const char 
 				"uniform sampler2D s_lightmap3;\n",
 				"uniform sampler2D s_deluxmap1;\n",
 				"uniform sampler2D s_deluxmap2;\n",
-				"uniform sampler2D s_deluxmap3;\n"
+				"uniform sampler2D s_deluxmap3;\n",
+
+				//view
+				"uniform sampler2D s_ssao;\n"
 			};
 			int binding = 2;	//defined in sys/defs.h
 			inheader = 0;

@@ -11,6 +11,8 @@
 !!cvarb r_fog_exp2=true
 !!cvarb r_fog_linear=false
 !!samps diffuse normalmap upper lower specular fullbright reflectcube reflectmask
+!!samps ssao
+!!cvari r_ssao=0
 
 #include "sys/defs.h"
 
@@ -24,6 +26,7 @@ layout(location=1) varying vec3 light;
 layout(location=2) varying vec3 eyevector;
 #endif
 layout(location=3) varying mat3 invsurface;
+layout(location=6) varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
 
 
 
@@ -59,6 +62,7 @@ void main ()
 		d = 0.0;	//this avoids the dark side going below the ambient level.
 	light = e_light_ambient + (dot(n,e_light_dir)*e_light_mul);
 	tcbase = v_texcoord;
+	ssaopos = gl_Position;
 }
 #endif
 #ifdef FRAGMENT_SHADER
@@ -106,7 +110,26 @@ void main ()
 		col.rgb += texture2D(s_reflectmask, tc).rgb * textureCube(s_reflectcube, rtc).rgb;
 }
 
-	col.rgb *= light;
+	vec3 lt = light;
+	if (cvar_r_ssao > 0)
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+		float ao = aot.r;
+		if (cvar_r_ssao >= 3)
+		{	//directional: the plain occlusion (r) applies to everything. on top of that the directional occlusion darkens the
+			//ambient term fully, but the lit term only when its light comes from the blocked side.
+			vec3 dv = aot.gba*2.0-1.0;	//bent normal scaled by how much it darkens
+			float amount = max(length(dv) - 0.01, 0.0);
+			vec3 ldir = normalize(mat3(m_model) * e_light_dir + vec3(0.0,0.0,0.0001));
+			float dao = 1.0 - amount * (1.0 - clamp(dot(dv, ldir) / max(amount+0.01, 0.0001), 0.0, 1.0));
+			lt = (e_light_ambient*(1.0-amount) + max(lt - e_light_ambient, vec3(0.0))*dao) * ao;
+		}
+		else if (cvar_r_ssao == 2)	//only take it from the ambient term, so directly-lit sides keep their brightness.
+			lt = max(lt - e_light_ambient * (1.0-ao), vec3(0.0));
+		else
+			lt *= ao;
+	}
+	col.rgb *= lt;
 
 	if (FULLBRIGHT)
 	{

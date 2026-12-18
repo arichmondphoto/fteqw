@@ -11,10 +11,12 @@
 !!cvarf gl_specular
 !!cvardf gl_affinemodels=0
 !!cvardf r_tessellation_level=5
+!!cvardf r_ssao=0
 !!samps !EIGHTBIT diffuse normalmap specular fullbright upper lower reflectmask reflectcube
 !!samps =EIGHTBIT paletted 1
 !!samps =OCCLUDE occlusion
 !!samps =USE_TRANSMISSION transmission	//only .r valid, multiplier for factor_transmission
+!!samps ssao
 !!samps =USE_VOLUME thickness			//only .g valid, multiplier for factor_volume_thickness, combined with factor_volume_rgb+factor_volume_distance(average distance travelled in metres)
 //!!permu VC			// adds rgba vertex colour multipliers
 //!!permu SPECULAR		// auto-added when gl_specular>0
@@ -59,6 +61,9 @@
 
 affine varying vec2 tc;
 varying vec4 light;
+#ifndef TESS
+varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+#endif
 #if defined(SPECULAR) || defined(OFFSETMAPPING) || defined(REFLECTCUBEMASK) || defined(PBR)
 varying vec3 eyevector;
 #endif
@@ -121,6 +126,8 @@ void main ()
 #ifdef TESS
 	normal = n;
 	vertex = w;
+#else
+	ssaopos = gl_Position;
 #endif
 }
 #endif
@@ -257,6 +264,9 @@ uniform float cvar_gl_specular;
 
 affine varying vec2 tc;
 varying vec4 light;
+#ifndef TESS
+varying vec4 ssaopos;	//clip position, for looking up screen-space ambient occlusion
+#endif
 #if defined(SPECULAR) || defined(OFFSETMAPPING) || defined(REFLECTCUBEMASK) || defined(PBR)
 varying vec3 eyevector;
 #endif
@@ -395,7 +405,28 @@ void main ()
 #elif defined(occlusion) && !defined(NOOCCLUDE)
 	col.rgb *= occlusion;
 #endif
-	col *= light * e_colourident;
+	vec4 lt = light;
+#if !defined(TESS) && r_ssao > 0
+	{	//screen-space ambient occlusion from this view's depth prepass (white when unavailable).
+		vec4 aot = texture2D(s_ssao, ssaopos.xy/ssaopos.w*0.5+0.5);
+		float ao = aot.r;
+	#if defined(PBR) || r_ssao == 1
+		lt.rgb *= ao;
+	#elif r_ssao == 2
+		//only take it from the ambient term, so directly-lit sides keep their brightness.
+		lt.rgb = max(lt.rgb - e_light_ambient * (1.0-ao), vec3(0.0));
+	#else
+		//directional: the plain occlusion (r) applies to everything. on top of that the directional occlusion darkens the
+		//ambient term fully, but the lit term only when its light comes from the blocked side.
+		vec3 dv = aot.gba*2.0-1.0;	//bent normal scaled by how much it darkens
+		float amount = max(length(dv) - 0.01, 0.0);
+		vec3 ldir = normalize(m_model[0].xyz*e_light_dir.x + m_model[1].xyz*e_light_dir.y + m_model[2].xyz*e_light_dir.z + vec3(0.0,0.0,0.0001));
+		float dao = 1.0 - amount * (1.0 - clamp(dot(dv, ldir) / max(amount+0.01, 0.0001), 0.0, 1.0));
+		lt.rgb = (e_light_ambient*(1.0-amount) + max(lt.rgb - e_light_ambient, vec3(0.0))*dao) * ao;
+	#endif
+	}
+#endif
+	col *= lt * e_colourident;
 
 	#ifdef FULLBRIGHT
 		vec4 fb = texture2D(s_fullbright, tc);

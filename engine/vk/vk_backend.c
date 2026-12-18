@@ -284,6 +284,7 @@ typedef struct
 	struct vk_rendertarg rt_reflection;
 	struct vk_rendertarg rt_refraction;
 	texid_t tex_refraction;	//separate from rt_reflection, because $reasons
+	texid_t tex_ssao;		//current view's ambient occlusion (NULL when inactive, which gives white)
 	texid_t tex_ripplemap;
 
 	vkrendercontext_t rc;
@@ -3174,7 +3175,7 @@ static void BE_SetupAccelerationDescriptor(VkDescriptorSet set, VkWriteDescripto
 
 //e_lmscale depends on the batch's lightstyles, which aren't known when the entity's ubo is written (BE_RotateForEntity).
 //work out what this batch needs (matching gl's SP_E_LMSCALE) and, if it differs, stream a modified copy of the entity ubo.
-static void BE_ApplyBatchLightmapScale(int perm)
+static void BE_ApplyBatchLightmapScale(program_t *p, int perm)
 {
 	vec4_t want[MAXRLIGHTMAPS];
 	const batch_t *b = shaderstate.curbatch;
@@ -3211,6 +3212,14 @@ static void BE_ApplyBatchLightmapScale(int perm)
 			Vector4Set(want[j], sc, sc, sc, 1);
 	}
 
+	//the wall shaders don't otherwise use the alpha, so for ssao programs it says whether the batch has light directions (deluxemap).
+	//directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
+	if (p->defaulttextures & (1u<<S_SSAO))
+	{
+		unsigned int lmi = b->lightmap[0];
+		want[0][3] = (lmi < numlightmaps && lightmap[lmi]->hasdeluxe)?1:0;
+	}
+
 	if (!memcmp(want, shaderstate.ubo_entity_cpu.e_lmscale, sizeof(want)))
 		return;	//already what's bound (the common case: cpu lightmaps, or the same style as the last batch).
 	memcpy(shaderstate.ubo_entity_cpu.e_lmscale, want, sizeof(want));
@@ -3242,7 +3251,7 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 		perm |= PERMUTATION_LIGHTSTYLES;
 #endif
 	perm &= p->supportedpermutations;
-	BE_ApplyBatchLightmapScale(perm);
+	BE_ApplyBatchLightmapScale(p, perm);
 
 	BE_BindPipeline(p, shaderbits, VKBE_ApplyShaderBits(pass->shaderbits), perm);
 	if (!shaderstate.rc.activepipeline)
@@ -3326,7 +3335,7 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 			unsigned int lmi = shaderstate.curbatch->lightmap[0];
 			if (lmi<numlightmaps && lightmap[lmi]->hasdeluxe)
 				delux = lightmap[lmi+1]->lightmap_texture;
-			BE_SetupTextureDescriptor(delux, r_whiteimage, set, descs, desc++, img++);
+			BE_SetupTextureDescriptor(delux, missing_texture_normal, set, descs, desc++, img++);	//no light directions = straight out of the surface.
 		}
 #if MAXRLIGHTMAPS > 1
 		if (p->defaulttextures & ((1u<<S_LIGHTMAP1)|(1u<<S_LIGHTMAP2)|(1u<<S_LIGHTMAP3)))
@@ -3357,6 +3366,10 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 			}
 		}
 #endif
+
+		//view
+		if (p->defaulttextures & (1u<<S_SSAO))
+			BE_SetupTextureDescriptor(shaderstate.tex_ssao, r_whiteimage, set, descs, desc++, img++);
 
 		//shader / pass
 		for (i = 0; i < p->numsamplers; i++)
@@ -5642,6 +5655,16 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 #else
 	shaderstate.rc.activepipeline = VK_NULL_HANDLE;
 	vkCmdEndRenderPass(targ->cbuf);
+	if (targ->rpassflags&RP_SAMPLED)
+	{	//our renderpasses have no external dependencies, so make the attachment writes visible to whatever samples them next (later submissions on this queue).
+		VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+		mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_TRANSFER_READ_BIT;
+		vkCmdPipelineBarrier(targ->cbuf,
+				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+				VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
+				0, 1, &mb, 0, NULL, 0, NULL);
+	}
 	if ((targ->rpassflags&RP_SAMPLED) || (targ->rpassflags&RP_MULTISAMPLE && !targ->externalimage))
 		targ->colour.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//what the renderpass left it in, so descriptors say the right thing.
 	if ((targ->rpassflags&RP_SAMPLED) && !(targ->rpassflags&RP_MULTISAMPLE))
@@ -6723,10 +6746,233 @@ void VKBE_BeginShadowmapFace(void)
 }
 #endif
 
+
+//screen-space ambient occlusion: a depth-only prepass of the opaque world+entities, an occlusion pass and two blur passes,
+//all at r_ssao_scale of the view. the lighting shaders then sample the result through s_ssao.
+//each pass is its own nested render target, so they're all submitted (in order) before the scene that uses them.
+static struct
+{
+	uint32_t width, height;
+	vk_image_t depth;
+	image_t q_depth;
+	VkFramebuffer framebuffer;
+	VkClearValue clear;
+	struct vk_rendertarg rt;	//just for VKBE_RT_Begin/End's command buffer handling. no images of its own.
+} ssao_prepass;
+static struct vk_rendertarg ssao_rt[3];
+
+static void VKBE_SSAO_PurgePrepass(void)
+{
+	if (ssao_prepass.framebuffer)
+	{
+		struct vkbe_rtpurge *purge = VK_AtFrameEnd(VKBE_RT_Purge, NULL, sizeof(*purge));
+		memset(purge, 0, sizeof(*purge));
+		purge->framebuffer = ssao_prepass.framebuffer;
+		purge->depth = ssao_prepass.depth;
+	}
+	memset(&ssao_prepass.depth, 0, sizeof(ssao_prepass.depth));
+	ssao_prepass.framebuffer = VK_NULL_HANDLE;
+	ssao_prepass.width = ssao_prepass.height = 0;
+}
+void VKBE_SSAO_Shutdown(void)
+{
+	unsigned int i;
+	VKBE_SSAO_PurgePrepass();
+	for (i = 0; i < countof(ssao_rt); i++)
+		VKBE_RT_Gen(&ssao_rt[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+	shaderstate.tex_ssao = NULL;
+}
+
+//a depth-only target (using the same RP_DEPTHONLY renderpass as shadowmaps, so BEM_DEPTHONLY pipelines are compatible with it).
+static void VKBE_SSAO_GenPrepass(uint32_t width, uint32_t height)
+{
+	VkImageCreateInfo imginfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+	VkImageViewCreateInfo ivci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+	VkSamplerCreateInfo sampinfo = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+	VkFramebufferCreateInfo fbinfo = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+
+	if (ssao_prepass.framebuffer && ssao_prepass.width == width && ssao_prepass.height == height)
+		return;
+	VKBE_SSAO_PurgePrepass();
+
+	imginfo.flags = 0;
+	imginfo.imageType = VK_IMAGE_TYPE_2D;
+	imginfo.format = vk.depthformat;
+	imginfo.extent.width = width;
+	imginfo.extent.height = height;
+	imginfo.extent.depth = 1;
+	imginfo.mipLevels = 1;
+	imginfo.arrayLayers = 1;
+	imginfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imginfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imginfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+	imginfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imginfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	VkAssert(vkCreateImage(vk.device, &imginfo, vkallocationcb, &ssao_prepass.depth.image));
+	DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)ssao_prepass.depth.image, "SSAO Depth");
+	VK_AllocateBindImageMemory(&ssao_prepass.depth, true);
+
+	ivci.image = ssao_prepass.depth.image;
+	ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	ivci.format = imginfo.format;
+	ivci.components.r = VK_COMPONENT_SWIZZLE_R;
+	ivci.components.g = VK_COMPONENT_SWIZZLE_G;
+	ivci.components.b = VK_COMPONENT_SWIZZLE_B;
+	ivci.components.a = VK_COMPONENT_SWIZZLE_A;
+	ivci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	ivci.subresourceRange.baseMipLevel = 0;
+	ivci.subresourceRange.levelCount = 1;
+	ivci.subresourceRange.baseArrayLayer = 0;
+	ivci.subresourceRange.layerCount = 1;
+	VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &ssao_prepass.depth.view));
+
+	//plain sampler2D reads, nearest because linear filtering of depth formats is optional.
+	sampinfo.minFilter = sampinfo.magFilter = VK_FILTER_NEAREST;
+	sampinfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	sampinfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.mipLodBias = 0.0;
+	sampinfo.anisotropyEnable = VK_FALSE;
+	sampinfo.maxAnisotropy = 1.0;
+	sampinfo.compareEnable = VK_FALSE;
+	sampinfo.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+	sampinfo.minLod = 0;
+	sampinfo.maxLod = 0;
+	sampinfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+	sampinfo.unnormalizedCoordinates = VK_FALSE;
+	VK_CreateSamplerInfo(&sampinfo, &ssao_prepass.depth);
+
+	ssao_prepass.depth.width = width;
+	ssao_prepass.depth.height = height;
+	ssao_prepass.depth.vkformat = imginfo.format;
+	ssao_prepass.depth.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+	fbinfo.renderPass = VK_GetRenderPass(RP_DEPTHONLY);
+	fbinfo.attachmentCount = 1;
+	fbinfo.pAttachments = &ssao_prepass.depth.view;
+	fbinfo.width = width;
+	fbinfo.height = height;
+	fbinfo.layers = 1;
+	VkAssert(vkCreateFramebuffer(vk.device, &fbinfo, vkallocationcb, &ssao_prepass.framebuffer));
+
+	memset(&ssao_prepass.q_depth, 0, sizeof(ssao_prepass.q_depth));
+	ssao_prepass.q_depth.vkimage = &ssao_prepass.depth;
+	ssao_prepass.q_depth.status = TEX_LOADED;
+	ssao_prepass.q_depth.width = width;
+	ssao_prepass.q_depth.height = height;
+	ssao_prepass.width = width;
+	ssao_prepass.height = height;
+}
+
+static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
+{
+	shader_t *aoshader, *blurshader;
+	pxrect_t oprect;
+	uint32_t w, h;
+	unsigned int i;
+	float scale;
+	mesh_t *mesh;
+
+	shaderstate.tex_ssao = NULL;
+	if (!r_ssao.ival || r_refdef.recurse || !worldbatches || (r_refdef.flags & RDF_NOWORLDMODEL))
+		return;
+	if (!r_refdef.m_projection_std[11])
+		return;	//orthographic. the depth->distance maths needs a perspective projection.
+
+	//looked up every time: it's a cheap hash lookup, and a cached pointer would dangle after the shader system gets flushed.
+	aoshader = R_RegisterShader("fte_ssao_ao", SUF_NONE,
+			"{\n"
+				"program ssao_ao\n"
+				"{\n"
+					"map $whiteimage\n"
+					"nodepthtest\n"
+					"cull disable\n"
+				"}\n"
+			"}\n");
+	blurshader = R_RegisterShader("fte_ssao_blur", SUF_NONE,
+			"{\n"
+				"program ssao_blur\n"
+				"{\n"
+					"map $whiteimage\n"
+					"nodepthtest\n"
+					"cull disable\n"
+				"}\n"
+			"}\n");
+	if (!aoshader || !aoshader->prog || !blurshader || !blurshader->prog)
+		return;
+
+	scale = bound(0.25, r_ssao_scale.value, 1);
+	w = max(1, r_refdef.pxrect.width * scale);
+	h = max(1, r_refdef.pxrect.height * scale);
+	oprect = r_refdef.pxrect;
+
+	//depth prepass of opaque stuff.
+	VKBE_SSAO_GenPrepass(w, h);
+	memset(&ssao_prepass.rt, 0, sizeof(ssao_prepass.rt));
+	ssao_prepass.rt.width = w;
+	ssao_prepass.rt.height = h;
+	ssao_prepass.rt.rpassflags = RP_SAMPLED;	//nothing else, so the pipelines match RP_DEPTHONLY. (sampled gets the end-of-pass barrier)
+	ssao_prepass.clear.depthStencil.depth = 1;
+	ssao_prepass.clear.depthStencil.stencil = 0;
+	ssao_prepass.rt.restartinfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+	ssao_prepass.rt.restartinfo.renderPass = VK_GetRenderPass(RP_DEPTHONLY);
+	ssao_prepass.rt.restartinfo.framebuffer = ssao_prepass.framebuffer;
+	ssao_prepass.rt.restartinfo.renderArea.extent.width = w;
+	ssao_prepass.rt.restartinfo.renderArea.extent.height = h;
+	ssao_prepass.rt.restartinfo.clearValueCount = 1;
+	ssao_prepass.rt.restartinfo.pClearValues = &ssao_prepass.clear;
+	VKBE_RT_Begin(&ssao_prepass.rt);
+	VKBE_SelectEntity(&r_worldentity);
+	VKBE_SelectMode(BEM_DEPTHONLY);
+	VKBE_SubmitMeshes(worldbatches, batches, SHADER_SORT_OPAQUE, SHADER_SORT_OPAQUE+1);	//alpha-tested stuff is skipped, depthonly can't mask it.
+	VKBE_SelectMode(BEM_STANDARD);
+	VKBE_RT_End(&ssao_prepass.rt);
+	ssao_prepass.depth.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//RP_DEPTHONLY's final layout.
+
+	mesh = R_SSAO_Mesh();
+
+	//occlusion
+	ssao_rt[0].rpassflags = 0;
+	VKBE_RT_Gen(&ssao_rt[0], NULL, w, h, false, RT_IMAGEFLAGS);
+	VKBE_RT_Begin(&ssao_rt[0]);
+	aoshader->defaulttextures->base = &ssao_prepass.q_depth;
+	shaderstate.flags = BEF_FORCECOLOURMOD;	//the entity's uniforms are generated on selection.
+	VKBE_SelectEntity(R_SSAO_Entity(0, w, h));
+	VKBE_DrawMesh_Single(aoshader, mesh, NULL, BEF_FORCECOLOURMOD);
+	VKBE_RT_End(&ssao_rt[0]);
+
+	//blur it horizontally, then vertically, without blurring across depth discontinuities.
+	for (i = 1; i <= 2; i++)
+	{
+		ssao_rt[i].rpassflags = 0;
+		VKBE_RT_Gen(&ssao_rt[i], NULL, w, h, false, RT_IMAGEFLAGS);
+		VKBE_RT_Begin(&ssao_rt[i]);
+		blurshader->defaulttextures->base = &ssao_rt[i-1].q_colour;
+		blurshader->defaulttextures->upperoverlay = &ssao_prepass.q_depth;
+		shaderstate.flags = BEF_FORCECOLOURMOD;
+		VKBE_SelectEntity(R_SSAO_Entity(i, w, h));
+		VKBE_DrawMesh_Single(blurshader, mesh, NULL, BEF_FORCECOLOURMOD);
+		VKBE_RT_End(&ssao_rt[i]);
+	}
+	aoshader->defaulttextures->base = NULL;
+	blurshader->defaulttextures->base = NULL;
+	blurshader->defaulttextures->upperoverlay = NULL;
+
+	r_refdef.pxrect = oprect;
+	shaderstate.flags = 0;
+	VKBE_SelectEntity(&r_worldentity);
+
+	shaderstate.tex_ssao = &ssao_rt[2].q_colour;
+}
+
 void VKBE_DrawWorld (batch_t **worldbatches)
 {
 	batch_t *batches[SHADER_SORT_COUNT];
+	texid_t oldssao = shaderstate.tex_ssao;	//portals/mirrors recurse in here mid-scene, so restore the parent view's occlusion afterwards.
 	RSpeedLocals();
+
+	shaderstate.tex_ssao = NULL;
 
 	shaderstate.curentity = NULL;
 
@@ -6793,6 +7039,7 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 		}
 		else
 		{
+			VKBE_SSAO_Generate(worldbatches, batches);
 			VKBE_SelectMode(BEM_STANDARD);
 
 			
@@ -6835,6 +7082,8 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 		RQ_RenderBatch();
 	else
 		RQ_RenderBatchClear();
+
+	shaderstate.tex_ssao = oldssao;
 }
 
 void VKBE_VBO_Begin(vbobctx_t *ctx, size_t maxsize)

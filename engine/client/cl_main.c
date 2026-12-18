@@ -5935,6 +5935,10 @@ void CL_Init (void)
 	Cvar_Register (&cl_dlemptyterminate,				cl_controlgroup);
 
 	Cvar_Register (&cl_gunx,					cl_controlgroup);
+	{
+		extern cvar_t cl_muzzleoffset;
+		Cvar_Register (&cl_muzzleoffset,		cl_controlgroup);
+	}
 	Cvar_Register (&cl_guny,					cl_controlgroup);
 	Cvar_Register (&cl_gunz,					cl_controlgroup);
 
