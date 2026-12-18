@@ -846,8 +846,8 @@ void M_Menu_Particles_f (void)
 		"spikeset tsshaft",
 		"high tsshaft",
 		"minimal",
-		"qhd_eternal high tsshaft",	//weapon effects from qhd, the rest from high
-		"qhd_champions high tsshaft",
+		"qhd_eternal high",	//qhd first; high only fills in anything qhd lacks
+		"qhd_champions high",
 		NULL
 	};
 
