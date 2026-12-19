@@ -19,50 +19,57 @@ The short version; each item is described in its section below.
 5. **The first particle set listed keeps its model trails and effects.**
 6. **"Modern FPS" in Options > Particles.**
 7. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
+8. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
+9. **Effect models and sprites move at the right speed** at any frame rate.
 
 **Gameplay compatibility**
 
-8. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
+10. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
+
+**Stability**
+
+11. **No crash when quitting right after starting.**
 
 **Vulkan rendering**
 
-9. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
-10. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
-11. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
-12. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
-13. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
-14. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-15. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
+12. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
+13. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
+14. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
+15. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
+16. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
+17. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
+18. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
 
 **OpenGL rendering**
 
-16. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
-17. **Lightmap updates upload only the changed rectangle.**
-18. **Moving brush models are no longer see-through** until you get close.
+19. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
+20. **Lightmap updates upload only the changed rectangle.**
+21. **Moving brush models are no longer see-through** until you get close.
 
 **Display and resolution**
 
-19. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
-20. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
-21. **The console reports the real rendering size.**
+22. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
+23. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
+24. **The console reports the real rendering size.**
 
 **Linux (Wayland and EGL)**
 
-22. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
-23. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
-24. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
+25. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
+26. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
+27. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
 
 **macOS**
 
-25. **The `FTEQW.app` bundle**, with settings and saves inside the app.
-26. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
-27. **HTTPS works** through Apple's TLS.
-28. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+28. **The `FTEQW.app` bundle**, with settings and saves inside the app.
+29. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
+30. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
+31. **HTTPS works** through Apple's TLS.
+32. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
 **Builds**
 
-29. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-30. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
+33. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+34. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
 
 ## Builds and downloads
 
@@ -84,11 +91,15 @@ The GitHub Actions builds (`make-*` jobs) produce:
   - **Installing:** follow these steps in this order.
     1. Move `FTEQW.app` to `/Applications`.
     2. Allow the app before changing anything inside it. It isn't notarised, so macOS quarantines it when it's downloaded. Clear that in Terminal with `xattr -dr com.apple.quarantine /Applications/FTEQW.app`, or open the app once and approve it in **System Settings > Privacy & Security > Open Anyway**.
-    3. Copy `id1` into `FTEQW.app/Contents/Resources` (right-click the app, then choose **Show Package Contents**).
+    3. Copy `pak0.pak` and `pak1.pak` from your Quake install's `id1` folder into `FTEQW.app/Contents/Resources/id1` (right-click the app, then choose **Show Package Contents**). Copy the files, not the whole `id1` folder: replacing the app's `id1` folder deletes the files that come with it.
 
     Do step 2 before step 3. macOS checks a quarantined app's contents on its first launch, and an app with added files fails that check and is reported as damaged. Once it's allowed, files inside it can be added or changed freely.
-  - **Where settings and saves go:** next to the game data inside the app, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
-  - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy `id1`, your configs and your saves across.
+  - **What comes in the app's `id1` folder:** *(9581ea0, 6770c85, f85f2e8)*
+    - `fte.cfg`, the default settings (Faithful particles, among others). The game saves your own settings over it.
+    - `qwprogs.dat`, QuakeWorld game code built from id's GPL Quake source release, which the default settings select for local games.
+    - `copy_pak0_and_pak1_here.txt`, saying what to add.
+  - **Where settings and saves go:** in the app's `id1` folder, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
+  - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the pak files, your configs and your saves across.
 - **Vulkan through MoltenVK**, in the `macos-arm64-moltenvk` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
@@ -162,6 +173,9 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **With several particle sets listed in `r_particledesc`, the first one keeps its model trails and effects.** The first set already won for effect names, but `r_trail`/`r_effect` attachments were taken over by whichever set loaded last, so `high`'s nail tracer, vore and laser trails and shambler effect replaced the first set's. An attachment is now only replaced by a set listed earlier, or by one that isn't in the list (`map_` configs, the console). *(7745a33)*
 - **"Modern FPS" in Options > Particles > Particle Set.** It selects `qhd_modernfps high`, a separate particle pack (`qhd_particles.pk3`, not part of this repo); `high` only fills in effects it doesn't define. *(3f7bb4c, b14f15f, f281f5e, 11a8ad8)*
 - **Projectiles leave the gun barrel, `cl_muzzleoffset`.** Quake's game code fires nails, rockets and grenades from near the eye, so they appear in front of the view weapon instead of coming out of it. Now your own projectiles are drawn starting at the view weapon's barrel tip (following `cl_gunx`/`cl_guny`/`cl_gunz` and view bob) and eased onto their real path over `cl_muzzleoffset` seconds (default `0.12`, `0` disables). Rocket and grenade trails follow the drawn position, and QuakeWorld nails (`svc_nails`) are followed between packets. It's purely visual: nothing is sent to the server and where the projectile really is doesn't change, so it works with any server and game code. *(b548ab6)*
+  - The barrel ends are measured from the id1 view models in their firing frames, and the point turns with `cl_gunanglex`/`y`/`z` and allows for `r_viewmodel_fov`, so projectiles stay on the barrel whatever the gun settings. *(a6c178f)*
+- **QuakeWorld shotgun blasts are drawn like id1's.** QuakeWorld servers send a whole blast as one puff with a pellet count, and its flesh hits as one blood burst. The client now redraws them as id1's spread, from the shooter toward the reported hit: 6 pellets for the shotgun, 14 for the super shotgun, with a blood puff where each pellet enters a body and no wall spark behind a pellet a player or monster would have stopped. It's visual only: hits and damage are unchanged and nothing is sent to the server. If the shooter can't be identified, the old single puff is drawn. *(f1b0318, a40d56f)*
+- **Models and sprites spawned by particle effects move at the right speed.** Their velocity was applied per frame instead of per second, so they moved too far at high frame rates and landed in the wrong place. *(8d0e1ca)*
 
 ## Gameplay compatibility
 
@@ -170,6 +184,8 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 ## General
 
 - **The console reports the real rendering size.** After a video mode change, a "Rendering at W*H pixels" line shows the size actually being drawn. The "Setting mode" line only shows what was requested, which on HiDPI and Retina desktops is in points (e.g. 1710×1107 for a 3420×2214 window). *(4cdeaf5)*
+
+- **No crash when quitting moments after starting.** The loader threads' shutdown could free their locks before a newly started thread first used one. *(3ce968e)*
 
 ## Known issues
 
