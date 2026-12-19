@@ -66,10 +66,14 @@ The short version; each item is described in its section below.
 31. **HTTPS works** through Apple's TLS.
 32. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
+**Updates menu**
+
+33. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
+
 **Builds**
 
-33. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-34. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
+34. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+35. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
 
 ## Builds and downloads
 
@@ -176,6 +180,12 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
   - The barrel ends are measured from the id1 view models in their firing frames, and the point turns with `cl_gunanglex`/`y`/`z` and allows for `r_viewmodel_fov`, so projectiles stay on the barrel whatever the gun settings. *(a6c178f)*
 - **QuakeWorld shotgun blasts are drawn like id1's.** QuakeWorld servers send a whole blast as one puff with a pellet count, and its flesh hits as one blood burst. The client now redraws them as id1's spread, from the shooter toward the reported hit: 6 pellets for the shotgun, 14 for the super shotgun, with a blood puff where each pellet enters a body and no wall spark behind a pellet a player or monster would have stopped. It's visual only: hits and damage are unchanged and nothing is sent to the server. If the shooter can't be identified, the old single puff is drawn. *(f1b0318, a40d56f)*
 - **Models and sprites spawned by particle effects move at the right speed.** Their velocity was applied per frame instead of per second, so they moved too far at high frame rates and landed in the wrong place. *(8d0e1ca)*
+
+## Updates menu
+
+- **Quake's Updates menu lists the QHD packs.** For Quake, its mission packs and the Quake-based modes, the menu reads `qhd-packages.txt` from the newest release of [arichmondphoto/qhd](https://github.com/arichmondphoto/qhd/releases) instead of upstream's `updates.triptohell.info`. So it offers the QHD textures, normal maps, model skins, Modern FPS particles and entities, plus the community packs released alongside them, and no longer offers upstream's engine builds, plugins or mods. The list is a release file, so a new release brings a new list without an engine change. Quake 2, Hexen II and Quake 3 keep upstream's list. *(7cb1a5e)*
+  - The prompt when the menu first finds the source reads "Enable QHD packs from github.com/arichmondphoto/qhd".
+  - If FTE's own source was enabled before, it's dropped, and only the QHD list is queried.
 
 ## Gameplay compatibility
 
