@@ -43,21 +43,29 @@ chmod 644 "$APP/Contents/Resources/id1/fte.cfg"
 cp "$HERE/qwprogs.dat" "$APP/Contents/Resources/id1/qwprogs.dat"
 chmod 644 "$APP/Contents/Resources/id1/qwprogs.dat"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
-printf '%s\n' "Copy the id1 folder from your Steam/GOG/CD install of Quake into this folder (FTEQW.app/Contents/Resources). The files inside should be lower case: id1/pak0.pak and id1/pak1.pak." > "$APP/Contents/Resources/put_id1_here.txt"
+cat > "$APP/Contents/Resources/id1/copy_pak0_and_pak1_here.txt" <<'EOF'
+Copy pak0.pak and pak1.pak from the id1 folder of your Quake install (Steam, GOG or CD)
+into this folder. Copy the files themselves rather than the whole id1 folder: replacing
+this folder would delete the settings and game files that come with the app.
+
+The file names must be lower case: pak0.pak and pak1.pak.
+EOF
 cat > "$APP/Contents/Resources/README.txt" <<'EOF'
 FTEQW.app keeps its game data inside the app:
   1. Move FTEQW.app to your Applications folder.
   2. Clear the download quarantine (the app isn't notarised), in Terminal:
          xattr -dr com.apple.quarantine /Applications/FTEQW.app
-  3. Right-click FTEQW.app, choose Show Package Contents, open Contents/Resources,
-     and copy your Quake id1 folder in there. (If you just open the app without id1,
-     it opens that folder for you.)
+  3. Right-click FTEQW.app, choose Show Package Contents, open Contents/Resources/id1,
+     and copy pak0.pak and pak1.pak from your Quake install's id1 folder into it.
+     Copy the files, not the whole id1 folder: replacing the app's id1 folder would
+     delete the settings and game files that come with it. (If you open the app
+     without the pak files, it opens Contents/Resources for you.)
 
 Do step 2 before step 3: macOS checks a downloaded app's contents on first launch,
 and would treat one with extra files in it as damaged.
 
-Settings and saves are stored next to id1, inside the app. When you replace the app
-with a newer build, copy them across along with id1 (if Contents/Resources isn't
+Settings and saves are stored in the app's id1 folder. When you replace the app with a
+newer build, copy them across along with the pak files (if Contents/Resources isn't
 writable, eg: on a standard user account, they go in ~/Library/Application Support/fte).
 
 To use game data from somewhere else instead:
