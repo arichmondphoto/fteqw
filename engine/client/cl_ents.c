@@ -4296,24 +4296,18 @@ void V_ViewModelFovScale(float *sx, float *sy);
 //the view weapon's barrel tip, relative to the weapon matrix (forward, left, up), following cl_gunx/y/z and
 //cl_gunanglex/y/z the way the gun itself is placed. Things drawn at this point use the world's projection while the gun
 //uses r_viewmodel_fov's, so if those differ the point is moved to where the gun's barrel actually shows on screen.
-static void CL_ViewWeaponTip(model_t *vm, vec3_t tip)
+static void CL_ViewWeaponPlace(const vec3_t pos, vec3_t tip)
 {
+	vec3_t t;
 	extern cvar_t cl_gunx, cl_guny, cl_gunz, cl_gunanglex, cl_gunangley, cl_gunanglez;
-	vec3_t t, ang, axis[3];
+	vec3_t ang, axis[3];
 	float sx, sy;
 	size_t i;
-	for (i = 0; i < countof(cl_muzzletips); i++)
-		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
-			break;
-	if (i < countof(cl_muzzletips))
-		VectorCopy(cl_muzzletips[i].tip, t);
-	else
-	{	//unknown gun: the front of its bounds
-		t[0] = vm->maxs[0];
-		t[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
-		t[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
-	}
 	//turned by cl_gunangle*, like the gun (same conventions as the renderer uses for its angles)
+	//a sprite's sideways offset in the weapon matrix runs the opposite way to the gun model's own left/right
+	t[0] = pos[0];
+	t[1] = -pos[1];
+	t[2] = pos[2];
 	ang[0] = cl_gunanglex.value * r_meshpitch.value;
 	ang[1] = cl_gunangley.value;
 	ang[2] = cl_gunanglez.value * r_meshroll.value;
@@ -4329,6 +4323,70 @@ static void CL_ViewWeaponTip(model_t *vm, vec3_t tip)
 	V_ViewModelFovScale(&sx, &sy);
 	tip[1] *= sx;
 	tip[2] *= sy;
+}
+static void CL_ViewWeaponTip(model_t *vm, vec3_t tip)
+{
+	vec3_t t;
+	size_t i;
+	for (i = 0; i < countof(cl_muzzletips); i++)
+		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
+			break;
+	if (i < countof(cl_muzzletips))
+		VectorCopy(cl_muzzletips[i].tip, t);
+	else
+	{	//unknown gun: the front of its bounds
+		t[0] = vm->maxs[0];
+		t[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
+		t[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
+	}
+	CL_ViewWeaponPlace(t, tip);
+}
+
+//the centre of the id1 view models' own muzzle flash (their fullbright flash cone) in each frame that shows it.
+//The nailgun alternates barrels and the super nailgun's flash follows its spinning barrels.
+static const struct
+{
+	const char *viewmodel;
+	int frame;
+	vec3_t pos;	//forward, left, up
+} cl_muzzleflashes[] =
+{
+	{"progs/v_shot.mdl",	1,	{24.0,	-0.0,	-8.9}},
+	{"progs/v_shot2.mdl",	1,	{15.4,	0.0,	-8.2}},
+	{"progs/v_nail.mdl",	1,	{33.1,	-3.8,	-13.4}},
+	{"progs/v_nail.mdl",	2,	{33.8,	3.9,	-13.0}},
+	{"progs/v_nail.mdl",	3,	{33.8,	-3.8,	-12.8}},
+	{"progs/v_nail.mdl",	4,	{34.0,	3.9,	-12.9}},
+	{"progs/v_nail.mdl",	5,	{33.1,	-3.8,	-13.0}},
+	{"progs/v_nail.mdl",	6,	{33.6,	3.9,	-12.7}},
+	{"progs/v_nail.mdl",	7,	{33.6,	-3.8,	-13.4}},
+	{"progs/v_nail.mdl",	8,	{33.2,	3.9,	-13.4}},
+	{"progs/v_nail2.mdl",	1,	{44.9,	-2.8,	-13.9}},
+	{"progs/v_nail2.mdl",	2,	{44.6,	3.4,	-16.3}},
+	{"progs/v_nail2.mdl",	3,	{44.7,	-2.7,	-18.9}},
+	{"progs/v_nail2.mdl",	4,	{45.0,	-0.0,	-13.1}},
+	{"progs/v_nail2.mdl",	5,	{45.1,	2.6,	-19.1}},
+	{"progs/v_nail2.mdl",	6,	{44.8,	-3.5,	-16.7}},
+	{"progs/v_nail2.mdl",	7,	{44.8,	2.5,	-14.0}},
+	{"progs/v_nail2.mdl",	8,	{45.0,	-0.1,	-20.1}},
+	{"progs/v_rock.mdl",	1,	{28.0,	0.0,	-10.6}},
+	{"progs/v_rock2.mdl",	1,	{50.2,	0.2,	-17.9}},
+	{"progs/v_rock2.mdl",	2,	{41.7,	0.2,	-12.8}},
+	{"progs/v_light.mdl",	1,	{26.7,	0.4,	-11.8}},
+	{"progs/v_light.mdl",	2,	{27.7,	0.5,	-11.2}},
+	{"progs/v_light.mdl",	3,	{27.5,	1.8,	-11.4}},
+	{"progs/v_light.mdl",	4,	{28.0,	-0.5,	-11.7}},
+};
+static qboolean CL_ViewWeaponFlashPoint(model_t *vm, int frame, vec3_t pos)
+{
+	size_t i;
+	for (i = 0; i < countof(cl_muzzleflashes); i++)
+		if (cl_muzzleflashes[i].frame == frame && !strcmp(vm->name, cl_muzzleflashes[i].viewmodel))
+		{
+			VectorCopy(cl_muzzleflashes[i].pos, pos);
+			return true;
+		}
+	return false;
 }
 
 /*
@@ -4358,7 +4416,7 @@ static float CL_ViewFlashArg(const char *desc, const char *key, float def)
 	return p ? atof(p + strlen(key)) : def;
 }
 
-static void CL_StartViewFlash(playerview_t *pv, model_t *vm)
+static void CL_StartViewFlash(playerview_t *pv, model_t *vm, int frame)
 {
 	extern cvar_t cl_muzzleflash;
 	char name[MAX_QPATH], base[MAX_QPATH], desc[4096], mdl[MAX_QPATH];
@@ -4396,22 +4454,34 @@ static void CL_StartViewFlash(playerview_t *pv, model_t *vm)
 	pv->vm.flashadditive = strstr(e, " additive") != NULL;
 	pv->vm.flashstart = cl.time;
 	pv->vm.flashend = cl.time + pv->vm.flashframes / pv->vm.flashframerate;
+	pv->vm.flashhaspoint = CL_ViewWeaponFlashPoint(vm, frame, pv->vm.flashpoint);
 }
 
 static void CL_AddViewFlash(playerview_t *pv, model_t *vm, entity_t *gun)
 {
 	entity_t fl;
 	float frame;
-	if (!pv->vm.flashmodel || cl.time >= pv->vm.flashend || cl.time < pv->vm.flashstart)
+	vec3_t cone;
+	qboolean hascone;
+	if (!pv->vm.flashmodel || cl.time < pv->vm.flashstart || pv->vm.flashmodel->loadstate != MLS_LOADED)
 		return;
-	if (pv->vm.flashmodel->loadstate != MLS_LOADED)
-		return;
+	//guns whose own muzzle flash we know: show ours exactly while theirs shows (the whole firing frame), on top of it
+	hascone = CL_ViewWeaponFlashPoint(vm, pv->vm.prevframe, cone);
+	if (hascone)
+	{
+		if (cl.time > pv->vm.flashstart + 0.5)	//not from an old shot
+			return;
+	}
+	else if (pv->vm.flashhaspoint || cl.time >= pv->vm.flashend)
+		return;	//theirs has gone (or ours has run its time)
 	V_ClearEntity(&fl);
 	fl.model = pv->vm.flashmodel;
-	CL_ViewWeaponTip(vm, fl.origin);
+	//on top of the gun's own flash where we know it, else at the barrel tip
+	if (hascone)
+		CL_ViewWeaponPlace(cone, fl.origin);
+	else
+		CL_ViewWeaponTip(vm, fl.origin);
 	fl.scale = pv->vm.flashscale;
-	//Q3's flashes sit just in front of the muzzle rather than on it
-	fl.origin[0] += pv->vm.flashmodel->maxs[1] * fl.scale * 0.8;
 	{
 		float sx, sy;
 		V_ViewModelFovScale(&sx, &sy);
@@ -6303,7 +6373,7 @@ void CL_LinkViewModel(void)
 		else if (pv->stats[STAT_WEAPONFRAME] != pv->vm.prevframe)
 		{
 			if (CL_ViewWeaponFired(ent.model, pv->vm.prevframe, pv->stats[STAT_WEAPONFRAME]))
-				CL_StartViewFlash(pv, ent.model);
+				CL_StartViewFlash(pv, ent.model, pv->stats[STAT_WEAPONFRAME]);
 			pv->vm.oldframe = pv->vm.prevframe;
 			pv->vm.prevframe = pv->stats[STAT_WEAPONFRAME];
 			pv->vm.oldlerptime = pv->vm.lerptime;

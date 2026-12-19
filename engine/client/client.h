@@ -814,6 +814,8 @@ struct playerview_s
 		float flashframes;
 		float flashscale;
 		qboolean flashadditive;
+		vec3_t flashpoint;		//where the gun's own flash is in the frame that fired, if known
+		qboolean flashhaspoint;
 	} vm;
 
 	struct
