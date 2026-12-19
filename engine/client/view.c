@@ -1320,6 +1320,23 @@ restart:
 		break;
 	}
 }
+
+//how much further from the centre of the view the view weapon is drawn than the world's projection would put the
+//same point (1,1 unless r_viewmodel_fov differs from fov). Used to place things drawn at the gun's barrel.
+void V_ViewModelFovScale(float *sx, float *sy)
+{
+	extern cvar_t scr_fov_viewmodel;
+	float wx, wy, vx, vy, w = vid.fbvwidth, h = vid.fbvheight;
+	*sx = *sy = 1;
+	if (!scr_fov_viewmodel.value || scr_fov_viewmodel.value == scr_fov.value || w <= 0 || h <= 0)
+		return;
+	V_CalcAFov(scr_fov.value, &wx, &wy, w, h);
+	V_CalcAFov(scr_fov_viewmodel.value, &vx, &vy, w, h);
+	if (wx > 0 && vx > 0)
+		*sx = tan(wx * M_PI / 360) / tan(vx * M_PI / 360);
+	if (wy > 0 && vy > 0)
+		*sy = tan(wy * M_PI / 360) / tan(vy * M_PI / 360);
+}
 void V_ApplyAFov(playerview_t *pv)
 {
 	//explicit fov overrides aproximate fov.

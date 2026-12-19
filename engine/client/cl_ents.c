@@ -4273,14 +4273,14 @@ static const struct
 	const char *viewmodel;
 	vec3_t tip;		//barrel tip in the view model: forward, left, up
 } cl_muzzletips[] =
-{	//measured from the id1 view models
-	{"progs/v_nail.mdl",	{29.5,	0,	-13.5}},
-	{"progs/v_nail2.mdl",	{35,	0,	-16.5}},
-	{"progs/v_rock.mdl",	{22.5,	0,	-10.5}},	//grenade launcher
-	{"progs/v_rock2.mdl",	{48,	0,	-18}},		//rocket launcher
-	{"progs/v_shot.mdl",	{20,	0,	-10}},
-	{"progs/v_shot2.mdl",	{13,	0,	-8}},
-	{"progs/v_light.mdl",	{27,	0,	-11}},
+{	//the barrel ends of the id1 view models in their firing frames (when shots leave and the muzzle flash shows)
+	{"progs/v_nail.mdl",	{30.2,	0,	-13.7}},
+	{"progs/v_nail2.mdl",	{36.5,	0,	-16.6}},
+	{"progs/v_rock.mdl",	{24.5,	0,	-11.3}},	//grenade launcher
+	{"progs/v_rock2.mdl",	{46.9,	0.4,	-17.8}},	//rocket launcher
+	{"progs/v_shot.mdl",	{20.7,	0,	-8.7}},
+	{"progs/v_shot2.mdl",	{12.5,	0,	-8.2}},
+	{"progs/v_light.mdl",	{27.1,	0,	-11.4}},
 };
 
 static qboolean CL_IsMuzzleProjectile(model_t *model)
@@ -4292,26 +4292,43 @@ static qboolean CL_IsMuzzleProjectile(model_t *model)
 	return !strcmp(n, "progs/spike.mdl") || !strcmp(n, "progs/s_spike.mdl") || !strcmp(n, "progs/missile.mdl") || !strcmp(n, "progs/grenade.mdl");
 }
 
-//the view weapon's barrel tip, relative to the weapon matrix (forward, left, up), including cl_gunx/y/z
+void V_ViewModelFovScale(float *sx, float *sy);
+//the view weapon's barrel tip, relative to the weapon matrix (forward, left, up), following cl_gunx/y/z and
+//cl_gunanglex/y/z the way the gun itself is placed. Things drawn at this point use the world's projection while the gun
+//uses r_viewmodel_fov's, so if those differ the point is moved to where the gun's barrel actually shows on screen.
 static void CL_ViewWeaponTip(model_t *vm, vec3_t tip)
 {
-	extern cvar_t cl_gunx, cl_guny, cl_gunz;
+	extern cvar_t cl_gunx, cl_guny, cl_gunz, cl_gunanglex, cl_gunangley, cl_gunanglez;
+	vec3_t t, ang, axis[3];
+	float sx, sy;
 	size_t i;
 	for (i = 0; i < countof(cl_muzzletips); i++)
 		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
 			break;
 	if (i < countof(cl_muzzletips))
-		VectorCopy(cl_muzzletips[i].tip, tip);
+		VectorCopy(cl_muzzletips[i].tip, t);
 	else
 	{	//unknown gun: the front of its bounds
-		tip[0] = vm->maxs[0];
-		tip[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
-		tip[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
+		t[0] = vm->maxs[0];
+		t[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
+		t[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
 	}
+	//turned by cl_gunangle*, like the gun (same conventions as the renderer uses for its angles)
+	ang[0] = cl_gunanglex.value * r_meshpitch.value;
+	ang[1] = cl_gunangley.value;
+	ang[2] = cl_gunanglez.value * r_meshroll.value;
+	AngleVectors(ang, axis[0], axis[1], axis[2]);
+	VectorInverse(axis[1]);
+	for (i = 0; i < 3; i++)
+		tip[i] = axis[0][i]*t[0] + axis[1][i]*t[1] + axis[2][i]*t[2];
 	//the view model sits at the weapon matrix, moved by cl_gunz forward, cl_gunx right, cl_guny down
 	tip[0] += cl_gunz.value;
 	tip[1] -= cl_gunx.value;
 	tip[2] -= cl_guny.value;
+	//match the gun's field of view
+	V_ViewModelFovScale(&sx, &sy);
+	tip[1] *= sx;
+	tip[2] *= sy;
 }
 
 /*
@@ -4393,6 +4410,13 @@ static void CL_AddViewFlash(playerview_t *pv, model_t *vm, entity_t *gun)
 	fl.model = pv->vm.flashmodel;
 	CL_ViewWeaponTip(vm, fl.origin);
 	fl.scale = pv->vm.flashscale;
+	//Q3's flashes sit just in front of the muzzle rather than on it
+	fl.origin[0] += pv->vm.flashmodel->maxs[1] * fl.scale * 0.8;
+	{
+		float sx, sy;
+		V_ViewModelFovScale(&sx, &sy);
+		fl.scale *= sx;
+	}
 	frame = pv->vm.flashframestart + (int)((cl.time - pv->vm.flashstart) * pv->vm.flashframerate);
 	if (frame > pv->vm.flashframestart + pv->vm.flashframes - 1)
 		frame = pv->vm.flashframestart + pv->vm.flashframes - 1;
