@@ -84,6 +84,13 @@ static char *vidfilenames[] =	//list of filenames to check to see if graphics st
 	#endif
 #endif
 
+//this fork's Quake updates list: the QHD packs, attached to the newest release of arichmondphoto/qhd.
+#ifdef HAVE_SSL
+	#define QHDUPDATEURL	"https://github.com/arichmondphoto/qhd/releases/latest/download/qhd-packages.txt"
+#else
+	#define QHDUPDATEURL	NULL
+#endif
+
 #define QUAKEPROT "FTE-Quake DarkPlaces-Quake"
 
 typedef struct {
@@ -132,21 +139,21 @@ static const gamemode_info_t gamemode_info[] = {
 #ifdef HAVE_LEGACY
 	//cmdline switch exename    protocol name(dpmaster)  identifying file				exec     dir1       dir2    dir3       dir(fte)     full name
 	//use rerelease behaviours if we seem to be running from that dir.
-	{"-quake_rerel",NULL,		"FTE-QuakeRerelease",	{"QuakeEX.kpf"},				KEXCFG,	{"id1",							"*fte"},	"Quake Re-Release",					UPDATEURL(Q1)},
+	{"-quake_rerel",NULL,		"FTE-QuakeRerelease",	{"QuakeEX.kpf"},				KEXCFG,	{"id1",							"*fte"},	"Quake Re-Release",					QHDUPDATEURL},
 	//standard quake
-	{"-quake",		"q1",		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},QCFG,	{"id1",		"qw",				"*fte"},	"Quake",							UPDATEURL(Q1)},
+	{"-quake",		"q1",		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},QCFG,	{"id1",		"qw",				"*fte"},	"Quake",							QHDUPDATEURL},
 	//alternative name, because fmf file install names are messy when a single name is used for registry install path.
-	{"-afterquake",	NULL,		"FTE-Quake",			{"id1/pak0.pak", "id1/quake.rc"},QCFG,	{"id1",		"qw",				"*fte"},	"AfterQuake",						UPDATEURL(Q1),	NULL},
+	{"-afterquake",	NULL,		"FTE-Quake",			{"id1/pak0.pak", "id1/quake.rc"},QCFG,	{"id1",		"qw",				"*fte"},	"AfterQuake",						QHDUPDATEURL,	NULL},
 	//netquake-specific quake that avoids qw/ with its nquake fuckups, and disables nqisms
-	{"-netquake",	NULL,		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},NQCFG,	{"id1"},									"NetQuake",							UPDATEURL(Q1)},
+	{"-netquake",	NULL,		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},NQCFG,	{"id1"},									"NetQuake",							QHDUPDATEURL},
 	//common variant of fitzquake that includes its own special pak file in the basedir
-	{"-spasm",		NULL,		QUAKEPROT,				{"quakespasm.pak"},				SPASMCFG,{"/id1"},									"FauxSpasm",						UPDATEURL(Q1)},
+	{"-spasm",		NULL,		QUAKEPROT,				{"quakespasm.pak"},				SPASMCFG,{"/id1"},									"FauxSpasm",						QHDUPDATEURL},
 	//because we can. 'fps_preset spasm' is hopefully close enough...
-	{"-fitz",		"nq",		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},FITZCFG,{"id1"},									"FauxFitz",							UPDATEURL(Q1)},
+	{"-fitz",		"nq",		QUAKEPROT,				{"id1/pak0.pak","id1/quake.rc"},FITZCFG,{"id1"},									"FauxFitz",							QHDUPDATEURL},
 	//because we can
-	{"-tenebrae",	NULL,		QUAKEPROT,				{"tenebrae/Pak0.pak","id1/quake.rc"},TENEBRAECFG,{"id1",				"tenebrae"},"FauxTenebrae",						UPDATEURL(Q1)},
+	{"-tenebrae",	NULL,		QUAKEPROT,				{"tenebrae/Pak0.pak","id1/quake.rc"},TENEBRAECFG,{"id1",				"tenebrae"},"FauxTenebrae",						QHDUPDATEURL},
 	//for the luls
-	{"-ezquake",	"ez",		"FTE-Quake",			{"id1/pak0.pak", "id1/quake.rc"},EZCFG,	{"id1",		"qw",				"*ezquake"},"ezFTE",							UPDATEURL(Q1),	NULL},
+	{"-ezquake",	"ez",		"FTE-Quake",			{"id1/pak0.pak", "id1/quake.rc"},EZCFG,	{"id1",		"qw",				"*ezquake"},"ezFTE",							QHDUPDATEURL,	NULL},
 
 #if defined(Q2CLIENT) || defined(Q2SERVER)
 	//list quake2 before q1 missionpacks, to avoid confusion about rogue/pak0.pak
@@ -156,15 +163,15 @@ static const gamemode_info_t gamemode_info[] = {
 #endif
 
 	//quake's mission packs technically have their own protocol (thanks to stat_items). copyrights mean its best to keep them separate, too.
-	{"-hipnotic",	"hipnotic",	"FTE-Hipnotic",			{"hipnotic/pak0.pak","hipnotic/gfx.wad"},QCFG,{"id1","qw",	"hipnotic",	"*fte"},	"Quake: Scourge of Armagon",		UPDATEURL(Q1)},
-	{"-rogue",		"rogue",	"FTE-Rogue",			{"rogue/pak0.pak","rogue/gfx.wad"},QCFG,{"id1",		"qw",	"rogue",	"*fte"},	"Quake: Dissolution of Eternity",	UPDATEURL(Q1)},
-	{"-dopa",		NULL,		QUAKEPROT,				{"dopa/pak0.pak"},				KEXCFG,	{"id1",		"qw",	"dopa",		"*fte"},	"Quake: Dimensions of the Past",	UPDATEURL(Q1)},
-	{"-mg1",		NULL,		QUAKEPROT,				{"mga/pak0.pak"},				KEXCFG,	{"id1",		"qw",	"mg1",		"*fte"},	"Quake: Dimension of the Machine",	UPDATEURL(Q1)},
+	{"-hipnotic",	"hipnotic",	"FTE-Hipnotic",			{"hipnotic/pak0.pak","hipnotic/gfx.wad"},QCFG,{"id1","qw",	"hipnotic",	"*fte"},	"Quake: Scourge of Armagon",		QHDUPDATEURL},
+	{"-rogue",		"rogue",	"FTE-Rogue",			{"rogue/pak0.pak","rogue/gfx.wad"},QCFG,{"id1",		"qw",	"rogue",	"*fte"},	"Quake: Dissolution of Eternity",	QHDUPDATEURL},
+	{"-dopa",		NULL,		QUAKEPROT,				{"dopa/pak0.pak"},				KEXCFG,	{"id1",		"qw",	"dopa",		"*fte"},	"Quake: Dimensions of the Past",	QHDUPDATEURL},
+	{"-mg1",		NULL,		QUAKEPROT,				{"mga/pak0.pak"},				KEXCFG,	{"id1",		"qw",	"mg1",		"*fte"},	"Quake: Dimension of the Machine",	QHDUPDATEURL},
 
 	//various quake-dependant non-standalone mods that require hacks
 	//quoth needed an extra arg just to enable hipnotic hud drawing, it doesn't actually do anything weird, but most engines have a -quoth arg, so lets have one too.
-	{"-quoth",		"quoth",	"FTE-Quake",			{"quoth/pak0.pak"},				QCFG,	{"id1",		"qw",	"quoth",	"*fte"},	"Quake: Quoth",						UPDATEURL(Q1)},
-	{"-nehahra",	"nehahra",	"FTE-Quake",			{"nehahra/pak0.pak"},			NEHCFG,	{"id1",		"qw",	"nehahra",	"*fte"},	"Quake: Seal Of Nehahra",			UPDATEURL(Q1)},
+	{"-quoth",		"quoth",	"FTE-Quake",			{"quoth/pak0.pak"},				QCFG,	{"id1",		"qw",	"quoth",	"*fte"},	"Quake: Quoth",						QHDUPDATEURL},
+	{"-nehahra",	"nehahra",	"FTE-Quake",			{"nehahra/pak0.pak"},			NEHCFG,	{"id1",		"qw",	"nehahra",	"*fte"},	"Quake: Seal Of Nehahra",			QHDUPDATEURL},
 	//various quake-based standalone mods.
 	{"-librequake",	"librequake","LibreQuake",			{"lq1/pak0.pak","lq1/gfx.pk3","lq1/quake.rc"},QCFG,	{"lq1"},									"LibreQuake",			UPDATEURL(LQ)},
 //	{"-nexuiz",		"nexuiz",	"Nexuiz",				{"nexuiz.exe"},					NEXCFG,	{"data",						"*ftedata"},"Nexuiz"},

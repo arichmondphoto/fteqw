@@ -6887,7 +6887,11 @@ qboolean PM_AreSourcesNew(qboolean doprompt)
 			ret = true;	//something is dirty.
 			if (doprompt)
 			{
-				const char *msg = va(localtext("Enable update source\n\n^x66F%s"), (pm_source[i].flags&SRCFL_MANIFEST)?PrettyHostFromURL(pm_source[i].url):pm_source[i].url);
+				const char *msg;
+				if (strstr(pm_source[i].url, "github.com/arichmondphoto/qhd/"))
+					msg = localtext("Enable QHD packs from\n\n^x66Fgithub.com/arichmondphoto/qhd");
+				else
+					msg = va(localtext("Enable update source\n\n^x66F%s"), (pm_source[i].flags&SRCFL_MANIFEST)?PrettyHostFromURL(pm_source[i].url):pm_source[i].url);
 				pm_pendingprompts++;
 				Menu_Prompt(PM_ConfirmSource, Z_StrDup(pm_source[i].url), msg, "Enable", "Configure", "Later", true);
 				pm_source[i].flags |= SRCFL_PROMPTED;
