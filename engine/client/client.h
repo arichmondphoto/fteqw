@@ -804,6 +804,16 @@ struct playerview_s
 		float frameduration;
 		int prevframe;
 		int oldframe;
+
+		//view weapon muzzle flash (see CL_StartViewFlash)
+		float flashstart;
+		float flashend;
+		struct model_s *flashmodel;
+		float flashframestart;
+		float flashframerate;
+		float flashframes;
+		float flashscale;
+		qboolean flashadditive;
 	} vm;
 
 	struct

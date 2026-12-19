@@ -4292,10 +4292,125 @@ static qboolean CL_IsMuzzleProjectile(model_t *model)
 	return !strcmp(n, "progs/spike.mdl") || !strcmp(n, "progs/s_spike.mdl") || !strcmp(n, "progs/missile.mdl") || !strcmp(n, "progs/grenade.mdl");
 }
 
+//the view weapon's barrel tip, relative to the weapon matrix (forward, left, up), including cl_gunx/y/z
+static void CL_ViewWeaponTip(model_t *vm, vec3_t tip)
+{
+	extern cvar_t cl_gunx, cl_guny, cl_gunz;
+	size_t i;
+	for (i = 0; i < countof(cl_muzzletips); i++)
+		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
+			break;
+	if (i < countof(cl_muzzletips))
+		VectorCopy(cl_muzzletips[i].tip, tip);
+	else
+	{	//unknown gun: the front of its bounds
+		tip[0] = vm->maxs[0];
+		tip[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
+		tip[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
+	}
+	//the view model sits at the weapon matrix, moved by cl_gunz forward, cl_gunx right, cl_guny down
+	tip[0] += cl_gunz.value;
+	tip[1] -= cl_gunx.value;
+	tip[2] -= cl_guny.value;
+}
+
+/*
+View weapon muzzle flashes, in the style of Quake 3: a sprite drawn at the barrel tip as part of the gun for a moment
+after each shot. Shots are read from the view weapon's firing animation, so it works with any server and game code,
+and nothing is sent anywhere.
+It is opt-in per particle set: a set enables it by defining an effect named viewflash_<gun> (viewflash_v_shot,
+viewflash_v_nail2, ...) whose first 'model' line names the sprite, e.g.
+	r_part viewflash_v_shot { model sprites/flash.spr framestart=0 frames=1 framerate=25 scalemin=0.1 scalemax=0.1 additive }
+The flash lasts frames/framerate seconds, playing those frames. Sets without such effects (all the stock ones) are
+unaffected. cl_muzzleflash 0 or 2 turns it off, as for the muzzle light.
+*/
+static qboolean CL_ViewWeaponFired(model_t *vm, int oldframe, int newframe)
+{
+	const char *n = vm->name;
+	if (newframe <= 0 || newframe == oldframe)
+		return false;
+	if (newframe == 1)	//the first frame of a firing animation
+		return true;
+	//these fire on every frame of their firing animation
+	return !strcmp(n, "progs/v_nail.mdl") || !strcmp(n, "progs/v_nail2.mdl") || !strcmp(n, "progs/v_light.mdl");
+}
+
+static float CL_ViewFlashArg(const char *desc, const char *key, float def)
+{
+	const char *p = strstr(desc, key);
+	return p ? atof(p + strlen(key)) : def;
+}
+
+static void CL_StartViewFlash(playerview_t *pv, model_t *vm)
+{
+	extern cvar_t cl_muzzleflash;
+	char name[MAX_QPATH], base[MAX_QPATH], desc[4096], mdl[MAX_QPATH];
+	const char *m, *e;
+	int type;
+	model_t *flash;
+
+	if (!cl_muzzleflash.ival || cl_muzzleflash.ival == 2 || !pe || !pe->ParticleQuery)
+		return;
+	COM_FileBase(vm->name, base, sizeof(base));
+	Q_snprintfz(name, sizeof(name), "viewflash_%s", base);
+	type = P_FindParticleType(name);
+	if (type == P_INVALID || !pe->ParticleQuery(type, 1, desc, sizeof(desc)))
+		return;
+	m = strstr(desc, "model \"");
+	if (!m)
+		return;
+	m += 7;
+	e = strchr(m, '"');
+	if (!e || e - m >= sizeof(mdl))
+		return;
+	memcpy(mdl, m, e - m);
+	mdl[e - m] = 0;
+	flash = Mod_ForName(mdl, MLV_WARN);
+	if (!flash)
+		return;
+
+	pv->vm.flashmodel = flash;
+	pv->vm.flashframestart = CL_ViewFlashArg(e, "framestart=", 0);
+	pv->vm.flashframes = max(1, CL_ViewFlashArg(e, "frames=", 1));
+	pv->vm.flashframerate = CL_ViewFlashArg(e, "framerate=", 10);
+	if (pv->vm.flashframerate <= 0)
+		pv->vm.flashframerate = 10;
+	pv->vm.flashscale = CL_ViewFlashArg(e, "scalemin=", 1);
+	pv->vm.flashadditive = strstr(e, " additive") != NULL;
+	pv->vm.flashstart = cl.time;
+	pv->vm.flashend = cl.time + pv->vm.flashframes / pv->vm.flashframerate;
+}
+
+static void CL_AddViewFlash(playerview_t *pv, model_t *vm, entity_t *gun)
+{
+	entity_t fl;
+	float frame;
+	if (!pv->vm.flashmodel || cl.time >= pv->vm.flashend || cl.time < pv->vm.flashstart)
+		return;
+	if (pv->vm.flashmodel->loadstate != MLS_LOADED)
+		return;
+	V_ClearEntity(&fl);
+	fl.model = pv->vm.flashmodel;
+	CL_ViewWeaponTip(vm, fl.origin);
+	fl.scale = pv->vm.flashscale;
+	frame = pv->vm.flashframestart + (int)((cl.time - pv->vm.flashstart) * pv->vm.flashframerate);
+	if (frame > pv->vm.flashframestart + pv->vm.flashframes - 1)
+		frame = pv->vm.flashframestart + pv->vm.flashframes - 1;
+	fl.framestate.g[FS_REG].frame[0] = fl.framestate.g[FS_REG].frame[1] = frame;
+	fl.framestate.g[FS_REG].lerpweight[0] = 1;
+	fl.shaderRGBAf[0] = fl.shaderRGBAf[1] = fl.shaderRGBAf[2] = 1;
+	fl.shaderRGBAf[3] = gun->shaderRGBAf[3];
+	//drawn over the gun (like an additive glow), or the barrel would hide most of it: you look straight down it
+	fl.flags = RF_WEAPONMODEL | RF_DEPTHHACK | RF_NODEPTHTEST | RF_NOSHADOW | (gun->flags & (RF_WEAPONMODELNOBOB | RF_TRANSLUCENT));
+	if (pv->vm.flashadditive)
+		fl.flags |= RF_ADDITIVE;
+	V_AddEntity(&fl);
+}
+
 //if the projectile at org has just left our own gun, gives the offset from org to the gun's barrel tip
 static qboolean CL_MuzzleOffsetFor(model_t *projmodel, const vec3_t org, vec3_t ofs)
 {
-	extern cvar_t cl_gunx, cl_guny, cl_gunz, r_drawviewmodel;
+	extern cvar_t r_drawviewmodel;
 	playerview_t *pv = &cl.playerview[0];
 	model_t *vm;
 	vec3_t tip, rel;
@@ -4317,22 +4432,7 @@ static qboolean CL_MuzzleOffsetFor(model_t *projmodel, const vec3_t org, vec3_t 
 	if (DotProduct(rel, rel) > 96*96 || DotProduct(rel, m[0]) < -8)
 		return false;
 
-	for (i = 0; i < countof(cl_muzzletips); i++)
-		if (!strcmp(vm->name, cl_muzzletips[i].viewmodel))
-			break;
-	if (i < countof(cl_muzzletips))
-		VectorCopy(cl_muzzletips[i].tip, tip);
-	else
-	{	//unknown gun: the front of its bounds
-		tip[0] = vm->maxs[0];
-		tip[1] = (vm->mins[1] + vm->maxs[1]) * 0.5;
-		tip[2] = (vm->mins[2] + vm->maxs[2]) * 0.5;
-	}
-	//the view model sits at the weapon matrix, moved by cl_gunz forward, cl_gunx right, cl_guny down
-	tip[0] += cl_gunz.value;
-	tip[1] -= cl_gunx.value;
-	tip[2] -= cl_guny.value;
-
+	CL_ViewWeaponTip(vm, tip);
 	for (i = 0; i < 3; i++)
 		ofs[i] = m[3][i] + m[0][i]*tip[0] + m[1][i]*tip[1] + m[2][i]*tip[2] - org[i];
 	return true;
@@ -6170,6 +6270,7 @@ void CL_LinkViewModel(void)
 		if (ent.model != pv->vm.oldmodel)
 		{
 			pv->vm.oldmodel = ent.model;
+			pv->vm.flashend = 0;
 			pv->vm.oldframe = pv->vm.prevframe = pv->stats[STAT_WEAPONFRAME];
 			pv->vm.oldlerptime = pv->vm.lerptime = cl.time;
 			pv->vm.frameduration = 0.1;
@@ -6177,6 +6278,8 @@ void CL_LinkViewModel(void)
 		//if the frame changed, update the oldframe to lerp into the new frame
 		else if (pv->stats[STAT_WEAPONFRAME] != pv->vm.prevframe)
 		{
+			if (CL_ViewWeaponFired(ent.model, pv->vm.prevframe, pv->stats[STAT_WEAPONFRAME]))
+				CL_StartViewFlash(pv, ent.model);
 			pv->vm.oldframe = pv->vm.prevframe;
 			pv->vm.prevframe = pv->stats[STAT_WEAPONFRAME];
 			pv->vm.oldlerptime = pv->vm.lerptime;
@@ -6235,6 +6338,7 @@ void CL_LinkViewModel(void)
 	ent.h2playerclass = cl.players[plnum].h2playerclass;
 */
 	CLQ1_AddPowerupShell(V_AddEntity(&ent), true, playereffects);
+	CL_AddViewFlash(pv, ent.model, &ent);
 
 	//small hack to mask depth so only the front faces of the weaponmodel appear (no glitchy intra faces).
 	if (alpha < 1 && qrenderer == QR_OPENGL)
