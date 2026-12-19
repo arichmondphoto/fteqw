@@ -1129,6 +1129,66 @@ CL_ParseTEnt
 =================
 */
 
+
+/*
+QuakeWorld lumps a shotgun blast's wall hits into one message ("cnt pellets hit here"), so they would all be drawn on
+one spot, where NetQuake sends one message per pellet at each pellet's real hit. To look the same, redraw the blast the
+way id1's shotguns fire it (FireBullets: 6 pellets spread 0.04 x 0.04, or 14 spread 0.14 x 0.08), from whoever just fired
+(their svc_muzzleflash arrives just before) towards the reported point. Visual only: the hits are whatever the server said.
+*/
+static qboolean CL_SpreadQWGunshot(vec3_t pos, int cnt)
+{
+	extern int cl_lastmuzzle_ent;
+	extern double cl_lastmuzzle_time;
+	playerview_t *pv = &cl.playerview[0];
+	vec3_t eye, fwd, right, up, dir, end, impact, normal;
+	float sx, sy;
+	int i, pn = cl_lastmuzzle_ent - 1;
+	qboolean ssg = cnt > 6;
+
+	if (pn < 0 || cl.time < cl_lastmuzzle_time || cl.time - cl_lastmuzzle_time > 0.25)
+		return false;
+	if (pn == pv->playernum)
+	{
+		VectorCopy(pv->simorg, eye);
+		eye[2] += pv->viewheight;
+		if (pv->stats[STAT_WEAPONMODELI] > 0 && pv->stats[STAT_WEAPONMODELI] < MAX_PRECACHE_MODELS &&
+			cl.model_precache[pv->stats[STAT_WEAPONMODELI]] && !strcmp(cl.model_precache[pv->stats[STAT_WEAPONMODELI]]->name, "progs/v_shot2.mdl"))
+			ssg = true;
+	}
+	else if ((unsigned)pn < cl.allocated_client_slots)
+	{
+		player_state_t *pl = &cl.inframes[cl.validsequence&UPDATE_MASK].playerstate[pn];
+		if (pl->messagenum != cl.validsequence)
+			return false;
+		VectorCopy(pl->origin, eye);
+		eye[2] += (pl->szmins[2] == 0)?pl->szmaxs[2]-10:22;	//eye height (0-based hulls have the origin at the feet)
+	}
+	else
+		return false;
+
+	VectorSubtract(pos, eye, fwd);
+	if (VectorNormalize(fwd) < 1)
+		return false;
+	VectorVectors(fwd, right, up);
+	sx = ssg?0.14:0.04;
+	sy = ssg?0.08:0.04;
+	cl_lastmuzzle_time = 0;	//one blast per shot
+	for (i = 0; i < cnt; i++)
+	{
+		VectorMA(fwd, crandom()*sx, right, dir);
+		VectorMA(dir, crandom()*sy, up, dir);
+		VectorMA(eye, 2048, dir, end);
+		if (CL_TraceLine(eye, end, impact, normal, NULL) >= 1)
+			continue;
+		VectorMA(impact, -4, dir, impact);
+		if (cl_legacystains.ival) Surf_AddStain(impact, -10, -10, -10, 20);
+		if (P_RunParticleEffectType(impact, NULL, 1, pt_gunshot))
+			P_RunParticleEffect (impact, vec3_origin, 0, 20);
+	}
+	return true;
+}
+
 #ifdef NQPROT
 void CL_ParseTEnt (qboolean nqprot)
 #else
@@ -1651,6 +1711,9 @@ void CL_ParseTEnt (void)
 		pos[2] = MSG_ReadCoord ();
 
 		if (cl_legacystains.ival) Surf_AddStain(pos, -10, -10, -10, 20);
+
+		if (cnt > 1 && CL_SpreadQWGunshot(pos, cnt))
+			break;
 
 		if (P_RunParticleEffectType(pos, NULL, cnt, pt_gunshot))
 			P_RunParticleEffect (pos, vec3_origin, 0, 20*cnt);

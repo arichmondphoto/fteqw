@@ -6278,6 +6278,8 @@ static void CL_ParseExtendedStat(int destsplit)
 CL_MuzzleFlash
 ==============
 */
+int cl_lastmuzzle_ent;			//who last fired (see CL_SpreadQWGunshot)
+double cl_lastmuzzle_time;
 static void CL_MuzzleFlash (int entnum)
 {
 	dlight_t	*dl;
@@ -6291,6 +6293,9 @@ static void CL_MuzzleFlash (int entnum)
 	int dlightkey = 0;
 	extern int pt_muzzleflash;
 	extern cvar_t cl_muzzleflash;
+
+	cl_lastmuzzle_ent = entnum;
+	cl_lastmuzzle_time = cl.time;
 
 	//was it us?
 	if (!cl_muzzleflash.ival) // remove all muzzleflashes
