@@ -805,17 +805,6 @@ struct playerview_s
 		int prevframe;
 		int oldframe;
 
-		//view weapon muzzle flash (see CL_StartViewFlash)
-		float flashstart;
-		float flashend;
-		struct model_s *flashmodel;
-		float flashframestart;
-		float flashframerate;
-		float flashframes;
-		float flashscale;
-		qboolean flashadditive;
-		vec3_t flashpoint;		//where the gun's own flash is in the frame that fired, if known
-		qboolean flashhaspoint;
 	} vm;
 
 	struct

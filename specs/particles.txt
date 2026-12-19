@@ -457,17 +457,3 @@ rainfrequency <multiplier>
 
 flurry <magnitude>
 	These particles will periodically all change their direction, in a vauge attempt to approximate snow flurries.
-
-View weapon muzzle flashes (viewflash_<gun>)
-	Not a keyword: a naming convention the engine looks for. When your own view weapon fires (read from its firing
-	animation, so it works with any server), the engine looks for an effect called viewflash_ plus the view model's
-	name without path or extension (viewflash_v_shot, viewflash_v_nail2, viewflash_v_rock2, ...). If one is loaded,
-	the sprite named by its first 'model' line is drawn at the gun's barrel tip as part of the gun, over the gun, for
-	frames/framerate seconds, scaled by scalemin, additive if marked so. Nothing else in the effect is used.
-	Sets without such effects get no flash, as before. cl_muzzleflash 0 or 2 turns it off.
-	example:
-		r_part viewflash_v_shot
-		{
-			model sprites/flash.spr framestart=0 frames=1 framerate=20 scalemin=0.0625 scalemax=0.0625 additive
-			count 0
-		}
