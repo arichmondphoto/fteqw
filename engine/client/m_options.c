@@ -833,8 +833,7 @@ void M_Menu_Particles_f (void)
 		"Fancy+LG",
 		"Snazzy",
 		"Bare bones",
-		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
-		"Quake 3",			//needs qhd_q3fx.pk3 (qhd tools/make_q3fx.py)
+		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py), which also carries its particle sheet
 		NULL
 	};
 	static const char *pdescvals[] =
@@ -847,7 +846,6 @@ void M_Menu_Particles_f (void)
 		"high tsshaft",
 		"minimal",
 		"qhd_modernfps high",	//qhd first; high only fills in anything qhd lacks
-		"qhd_q3 high",
 		NULL
 	};
 
