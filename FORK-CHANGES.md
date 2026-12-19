@@ -186,6 +186,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Quake's Updates menu lists the QHD packs.** For Quake, its mission packs and the Quake-based modes, the menu reads `qhd-packages.txt` from the newest release of [arichmondphoto/qhd](https://github.com/arichmondphoto/qhd/releases) instead of upstream's `updates.triptohell.info`. So it offers the QHD textures, normal maps, model skins, Modern FPS particles and entities, plus the community packs released alongside them, and no longer offers upstream's engine builds, plugins or mods. The list is a release file, so a new release brings a new list without an engine change. Quake 2, Hexen II and Quake 3 keep upstream's list. *(7cb1a5e)*
   - The prompt when the menu first finds the source reads "Enable QHD packs from github.com/arichmondphoto/qhd".
   - If FTE's own source was enabled before, it's dropped, and only the QHD list is queried.
+  - The console no longer prints a line for every web redirect, which filled it with long GitHub download addresses at startup. They're shown with `developer 1`; failed downloads still report their errors. *(see below)*
 
 ## Gameplay compatibility
 

@@ -557,7 +557,7 @@ static qboolean HTTP_DL_Work(struct dl_download *dl)
 				if (nl)
 					*nl = '\0';
 				COM_TrimString(msg, trimmed, sizeof(trimmed));
-				Con_Printf(S_COLOR_GRAY "%s: %s %s (%s)\n", dl->url, buffer, trimmed, Location);
+				Con_DPrintf(S_COLOR_GRAY "%s: %s %s (%s)\n", dl->url, buffer, trimmed, Location);	//routine (github downloads redirect twice): only shown with developer set
 				if (!*Location)
 				{
 					Con_Printf("Server redirected to null location\n");
