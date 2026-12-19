@@ -35,6 +35,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$FW"
 cp "$BIN" "$EXE"
 chmod 755 "$EXE"
 cp "$HERE/FTEQW.icns" "$APP/Contents/Resources/FTEQW.icns"
+# default settings, in id1 where the engine reads and saves its config.
+mkdir -p "$APP/Contents/Resources/id1"
+cp "$HERE/fte.cfg" "$APP/Contents/Resources/id1/fte.cfg"
+chmod 644 "$APP/Contents/Resources/id1/fte.cfg"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf '%s\n' "Copy the id1 folder from your Steam/GOG/CD install of Quake into this folder (FTEQW.app/Contents/Resources). The files inside should be lower case: id1/pak0.pak and id1/pak1.pak." > "$APP/Contents/Resources/put_id1_here.txt"
 cat > "$APP/Contents/Resources/README.txt" <<'EOF'
