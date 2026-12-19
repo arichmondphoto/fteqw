@@ -3536,7 +3536,7 @@ void CL_UpdateExplosions (float frametime)
 		}
 		else
 		{
-			VectorMA (ex->origin, f, ex->velocity, ent->origin);
+			VectorMA (ex->origin, cl.time - ex->start, ex->velocity, ent->origin);	//velocity is per second (f counts frames)
 		}
 		VectorMA(ex->angles, frametime, ex->avel, ex->angles);
 
