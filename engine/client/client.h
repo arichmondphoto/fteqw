@@ -804,6 +804,7 @@ struct playerview_s
 		float frameduration;
 		int prevframe;
 		int oldframe;
+
 	} vm;
 
 	struct

@@ -833,7 +833,7 @@ void M_Menu_Particles_f (void)
 		"Fancy+LG",
 		"Snazzy",
 		"Bare bones",
-		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py)
+		"Modern FPS",		//needs qhd_particles.pk3 (qhd tools/make_particles.py), which also carries its particle sheet
 		NULL
 	};
 	static const char *pdescvals[] =

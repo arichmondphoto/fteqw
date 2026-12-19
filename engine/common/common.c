@@ -6435,6 +6435,28 @@ void COM_DestroyWorkerThread(void)
 	while(COM_DoWork(WG_MAIN, false))
 		;
 
+	//a worker only counts itself live once it is running, so one that was created just before we got here (eg: quitting
+	//right after startup) is not covered by the sync above, and would otherwise wake up to a destroyed conditional.
+	//wait for every thread we created to report that it stopped (it gets joined in COM_WorkerSync_WorkerStopped).
+	{
+		double giveup = Sys_DoubleTime() + 5;
+		for (;;)
+		{
+			for (i = 0; i < WORKERTHREADS; i++)
+				if (com_worker[i].thread)
+					break;
+			if (i == WORKERTHREADS)
+				break;	//all gone
+			if (Sys_DoubleTime() > giveup)
+			{
+				Con_Printf("worker threads failed to stop\n");
+				return;	//leak them rather than pull the conditionals out from under them
+			}
+			if (!COM_DoWork(WG_MAIN, false) && !COM_DoWork(WG_LOADER, false))
+				Sys_Sleep(0.001);
+		}
+	}
+
 	for (i = 0; i < WG_COUNT; i++)
 	{
 		if (com_workercondition[i])

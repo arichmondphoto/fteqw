@@ -1129,6 +1129,214 @@ CL_ParseTEnt
 =================
 */
 
+
+/*
+QuakeWorld lumps a shotgun blast's hits into one message per kind ("cnt pellets hit the wall here", then "cnt hit flesh
+here"), so they would all be drawn on one spot, where NetQuake sends one message per pellet at each pellet's real hit.
+To look the same, redraw the blast the way id1's shotguns fire it (FireBullets: 6 pellets spread 0.04 x 0.04, or 14
+spread 0.14 x 0.08), from whoever just fired (their svc_muzzleflash arrives just before) towards the reported point.
+Visual only: the hits are whatever the server said.
+*/
+typedef struct
+{
+	vec3_t mins, maxs;
+} pelletbox_t;
+static pelletbox_t pelletbox[128];
+static int numpelletboxes;
+static double pellet_wallshot, pellet_bloodshot;	//muzzle times already drawn, so each kind is drawn once per blast
+
+//entry fraction of the ray start+dir*len into a box, or 2 for a miss (or a start inside it)
+static float CL_PelletBoxFrac(const vec3_t start, const vec3_t dir, float len, const pelletbox_t *b)
+{
+	float t0 = 0, t1 = len, t, ta, tb;
+	int k;
+	for (k = 0; k < 3; k++)
+	{
+		if (dir[k] > -0.0001 && dir[k] < 0.0001)
+		{
+			if (start[k] < b->mins[k] || start[k] > b->maxs[k])
+				return 2;
+			continue;
+		}
+		ta = (b->mins[k] - start[k]) / dir[k];
+		tb = (b->maxs[k] - start[k]) / dir[k];
+		if (ta > tb) {t = ta; ta = tb; tb = t;}
+		if (ta > t0) t0 = ta;
+		if (tb < t1) t1 = tb;
+		if (t0 > t1)
+			return 2;
+	}
+	if (t0 <= 0)
+		return 2;
+	return t0 / len;
+}
+
+//the bodies a pellet could hit: monsters and the like (alias models) and the other players
+static void CL_PelletBoxes(const vec3_t eye, int shooter)
+{
+	packet_entities_t *pack = cl.currentpackentities;
+	int i;
+	pelletbox_t *b;
+	numpelletboxes = 0;
+	for (i = 0; pack && i < pack->num_entities && numpelletboxes < countof(pelletbox); i++)
+	{
+		entity_state_t *es = &pack->entities[i];
+		model_t *mod;
+		if (es->number == shooter || !es->modelindex || es->modelindex >= MAX_PRECACHE_MODELS)
+			continue;
+		mod = cl.model_precache[es->modelindex];
+		if (!mod || mod->loadstate != MLS_LOADED || mod->type != mod_alias)
+			continue;
+		b = &pelletbox[numpelletboxes];
+		VectorAdd(es->origin, mod->mins, b->mins);
+		VectorAdd(es->origin, mod->maxs, b->maxs);
+		if (eye[0] >= b->mins[0] && eye[0] <= b->maxs[0] && eye[1] >= b->mins[1] && eye[1] <= b->maxs[1] && eye[2] >= b->mins[2] && eye[2] <= b->maxs[2])
+			continue;	//the shooter's own body (or a weapon model on them)
+		numpelletboxes++;
+	}
+	for (i = 0; i < cl.allocated_client_slots && numpelletboxes < countof(pelletbox); i++)
+	{
+		player_state_t *pl = &cl.inframes[cl.validsequence&UPDATE_MASK].playerstate[i];
+		if (i+1 == shooter || pl->messagenum != cl.validsequence || !pl->modelindex)
+			continue;
+		b = &pelletbox[numpelletboxes++];
+		VectorAdd(pl->origin, pl->szmins, b->mins);
+		VectorAdd(pl->origin, pl->szmaxs, b->maxs);
+		if (b->mins[0] >= b->maxs[0])
+		{	//no size sent, use the standard player box
+			VectorSet(b->mins, pl->origin[0]-16, pl->origin[1]-16, pl->origin[2]-24);
+			VectorSet(b->maxs, pl->origin[0]+16, pl->origin[1]+16, pl->origin[2]+32);
+		}
+	}
+}
+
+//finds who fired this blast and from where. false if it can't be told (then the old single puff is drawn).
+static qboolean CL_PelletShot(vec3_t pos, int cnt, double *used, vec3_t eye, vec3_t fwd, vec3_t right, vec3_t up, float *sx, float *sy)
+{
+	extern int cl_lastmuzzle_ent;
+	extern double cl_lastmuzzle_time;
+	playerview_t *pv = &cl.playerview[0];
+	int pn = cl_lastmuzzle_ent - 1;
+	qboolean ssg = cnt > 6;
+
+	if (pn < 0 || *used == cl_lastmuzzle_time || cl.time < cl_lastmuzzle_time || cl.time - cl_lastmuzzle_time > 0.25)
+		return false;
+	if (pn == pv->playernum)
+	{
+		VectorCopy(pv->simorg, eye);
+		eye[2] += pv->viewheight;
+		if (pv->stats[STAT_WEAPONMODELI] > 0 && pv->stats[STAT_WEAPONMODELI] < MAX_PRECACHE_MODELS &&
+			cl.model_precache[pv->stats[STAT_WEAPONMODELI]] && !strcmp(cl.model_precache[pv->stats[STAT_WEAPONMODELI]]->name, "progs/v_shot2.mdl"))
+			ssg = true;
+	}
+	else if ((unsigned)pn < cl.allocated_client_slots)
+	{
+		player_state_t *pl = &cl.inframes[cl.validsequence&UPDATE_MASK].playerstate[pn];
+		if (pl->messagenum != cl.validsequence)
+			return false;
+		VectorCopy(pl->origin, eye);
+		eye[2] += (pl->szmins[2] == 0)?pl->szmaxs[2]-10:22;	//eye height (0-based hulls have the origin at the feet)
+	}
+	else
+		return false;
+
+	VectorSubtract(pos, eye, fwd);
+	if (VectorNormalize(fwd) < 1)
+		return false;
+	VectorVectors(fwd, right, up);
+	*sx = ssg?0.14:0.04;
+	*sy = ssg?0.08:0.04;
+	*used = cl_lastmuzzle_time;
+	CL_PelletBoxes(eye, cl_lastmuzzle_ent);
+	return true;
+}
+
+static void CL_PelletDir(const vec3_t fwd, const vec3_t right, const vec3_t up, float sx, float sy, vec3_t dir)
+{
+	VectorMA(fwd, crandom()*sx, right, dir);
+	VectorMA(dir, crandom()*sy, up, dir);
+	VectorNormalize(dir);
+}
+
+//wall hits: each pellet on the wall where its own line ends, skipping lines that a body would have stopped
+static qboolean CL_SpreadQWGunshot(vec3_t pos, int cnt)
+{
+	vec3_t eye, fwd, right, up, dir, end, impact, normal;
+	float sx, sy, frac;
+	int i, j, tries;
+
+	if (!CL_PelletShot(pos, cnt, &pellet_wallshot, eye, fwd, right, up, &sx, &sy))
+		return false;
+	for (i = 0; i < cnt; i++)
+	{
+		for (tries = 0; tries < 8; tries++)
+		{
+			CL_PelletDir(fwd, right, up, sx, sy, dir);
+			VectorMA(eye, 2048, dir, end);
+			frac = CL_TraceLine(eye, end, impact, normal, NULL);
+			if (frac >= 1)
+				continue;
+			for (j = 0; j < numpelletboxes; j++)
+				if (CL_PelletBoxFrac(eye, dir, 2048, &pelletbox[j]) < frac)
+					break;
+			if (j == numpelletboxes)
+				break;
+		}
+		if (tries == 8)
+			continue;
+		VectorMA(impact, -4, dir, impact);
+		if (cl_legacystains.ival) Surf_AddStain(impact, -10, -10, -10, 20);
+		if (P_RunParticleEffectType(impact, NULL, 1, pt_gunshot))
+			P_RunParticleEffect (impact, vec3_origin, 0, 20);
+	}
+	return true;
+}
+
+//flesh hits: each pellet on the body that was hit, where its own line enters it
+static qboolean CL_SpreadQWBlood(vec3_t pos, int cnt)
+{
+	vec3_t eye, fwd, right, up, dir, impact;
+	float sx, sy, frac, d, bestd = 24;
+	int i, j, tries, best = -1;
+
+	if (!CL_PelletShot(pos, cnt, &pellet_bloodshot, eye, fwd, right, up, &sx, &sy))
+		return false;
+	for (j = 0; j < numpelletboxes; j++)
+	{	//the body nearest the reported hit
+		vec3_t c;
+		int k;
+		for (k = 0; k < 3; k++)
+			c[k] = bound(pelletbox[j].mins[k], pos[k], pelletbox[j].maxs[k]);
+		VectorSubtract(c, pos, c);
+		d = VectorLength(c);
+		if (d < bestd)
+		{
+			bestd = d;
+			best = j;
+		}
+	}
+	for (i = 0; i < cnt; i++)
+	{
+		VectorCopy(pos, impact);
+		if (best >= 0)
+		{
+			for (tries = 0; tries < 16; tries++)
+			{
+				CL_PelletDir(fwd, right, up, sx, sy, dir);
+				frac = CL_PelletBoxFrac(eye, dir, 2048, &pelletbox[best]);
+				if (frac <= 1)
+				{
+					VectorMA(eye, frac*2048 - 4, dir, impact);
+					break;
+				}
+			}
+		}
+		if (cl_legacystains.ival) Surf_AddStain(impact, 0, -10, -10, 40);
+		P_RunParticleEffect (impact, vec3_origin, 73, 8);	//what id1's SpawnBlood sends per pellet (colour 73, damage*2)
+	}
+	return true;
+}
+
 #ifdef NQPROT
 void CL_ParseTEnt (qboolean nqprot)
 #else
@@ -1650,6 +1858,9 @@ void CL_ParseTEnt (void)
 		pos[1] = MSG_ReadCoord ();
 		pos[2] = MSG_ReadCoord ();
 
+		if (cnt > 1 && CL_SpreadQWGunshot(pos, cnt))
+			break;
+
 		if (cl_legacystains.ival) Surf_AddStain(pos, -10, -10, -10, 20);
 
 		if (P_RunParticleEffectType(pos, NULL, cnt, pt_gunshot))
@@ -1662,6 +1873,9 @@ void CL_ParseTEnt (void)
 		pos[0] = MSG_ReadCoord ();
 		pos[1] = MSG_ReadCoord ();
 		pos[2] = MSG_ReadCoord ();
+
+		if (cnt > 1 && CL_SpreadQWBlood(pos, cnt))
+			break;
 
 		if (cl_legacystains.ival) Surf_AddStain(pos, 0, -10, -10, 40);
 
@@ -3322,7 +3536,7 @@ void CL_UpdateExplosions (float frametime)
 		}
 		else
 		{
-			VectorMA (ex->origin, f, ex->velocity, ent->origin);
+			VectorMA (ex->origin, cl.time - ex->start, ex->velocity, ent->origin);	//velocity is per second (f counts frames)
 		}
 		VectorMA(ex->angles, frametime, ex->avel, ex->angles);
 
