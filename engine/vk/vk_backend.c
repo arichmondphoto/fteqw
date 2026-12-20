@@ -6884,19 +6884,19 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	aoshader = R_RegisterShader("fte_ssao_ao", SUF_NONE,
 			"{\n"
 				"program ssao_ao\n"
+				"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 				"{\n"
 					"map $whiteimage\n"
 					"nodepthtest\n"
-					"cull disable\n"
 				"}\n"
 			"}\n");
 	blurshader = R_RegisterShader("fte_ssao_blur", SUF_NONE,
 			"{\n"
 				"program ssao_blur\n"
+				"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 				"{\n"
 					"map $whiteimage\n"
 					"nodepthtest\n"
-					"cull disable\n"
 				"}\n"
 			"}\n");
 	if (!aoshader || !aoshader->prog || !blurshader || !blurshader->prog)

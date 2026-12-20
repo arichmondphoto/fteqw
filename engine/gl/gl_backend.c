@@ -115,6 +115,7 @@ static struct {
 		shader_t *ssao_ao;
 		shader_t *ssao_blur;
 		int ssao_w, ssao_h, ssao_fmt;	//current size/format of the rt/$ssao* textures
+		qboolean ssao_prepass;		//BEM_DEPTHONLY is drawing the ssao depth prepass, which wants everything opaque (unlike shadowmaps)
 		texid_t ssao_tex[4];			//depth, occlusion, blur, blur
 		texid_t tex_reflection[R_MAX_RECURSE];	/*basically a portal rendered to texture*/
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
@@ -5716,7 +5717,7 @@ static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 			if (shaderstate.mode == BEM_LIGHT)
 				continue;
 		if (batch->flags & BEF_NOSHADOWS)
-			if (shaderstate.mode == BEM_STENCIL || shaderstate.mode == BEM_DEPTHONLY)	//fixme: depthonly is not just shadows.
+			if (shaderstate.mode == BEM_STENCIL || (shaderstate.mode == BEM_DEPTHONLY && !shaderstate.ssao_prepass))	//the ssao prepass needs the viewmodel etc too, like vulkan's.
 				continue;
 
 		//buildmeshes updates shaders and generates pose information for sufaces that need it.
@@ -5748,7 +5749,7 @@ static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 			if (shaderstate.mode == BEM_LIGHT)
 				continue;
 		if (bs->flags & SHADER_NOSHADOWS)
-			if (shaderstate.mode == BEM_STENCIL || shaderstate.mode == BEM_DEPTHONLY)	//fixme: depthonly is not just shadows.
+			if (shaderstate.mode == BEM_STENCIL || (shaderstate.mode == BEM_DEPTHONLY && !shaderstate.ssao_prepass))	//the ssao prepass needs the viewmodel etc too, like vulkan's.
 				continue;
 		if (bs->flags & SHADER_SKY)
 		{
@@ -6585,7 +6586,8 @@ qboolean R_DrawSkyroom(shader_t *skyshader);
 //all at r_ssao_scale of the view. the lighting shaders then sample the result through s_ssao.
 static void GLBE_SSAO_Generate(batch_t **worldbatches)
 {
-	static const unsigned int rtflags = IF_NOMIPMAP|IF_CLAMP|IF_RENDERTARGET|IF_NOSRGB;
+	//IF_NOPURGE: nothing else references these, so a map load's image purge would otherwise unload them.
+	static const unsigned int rtflags = IF_NOMIPMAP|IF_CLAMP|IF_RENDERTARGET|IF_NOSRGB|IF_NOPURGE;
 	texid_t depthtex, aotex[3];
 	uploadfmt_t dfmt, cfmt;
 	GLint vp[4];
@@ -6609,19 +6611,19 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		shaderstate.ssao_ao = R_RegisterShader("fte_ssao_ao", SUF_NONE,
 				"{\n"
 					"program ssao_ao\n"
+					"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 					"{\n"
 						"map $whiteimage\n"
 						"nodepthtest\n"
-						"cull disable\n"
 					"}\n"
 				"}\n");
 		shaderstate.ssao_blur = R_RegisterShader("fte_ssao_blur", SUF_NONE,
 				"{\n"
 					"program ssao_blur\n"
+					"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 					"{\n"
 						"map $whiteimage\n"
 						"nodepthtest\n"
-						"cull disable\n"
 					"}\n"
 				"}\n");
 	}
@@ -6647,6 +6649,9 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 
+	for (i = 0; i < countof(shaderstate.ssao_tex); i++)
+		if (shaderstate.ssao_w && (!TEXVALID(shaderstate.ssao_tex[i]) || shaderstate.ssao_tex[i]->status != TEX_LOADED))
+			shaderstate.ssao_w = 0;	//something unloaded them (eg: an image purge), so they need creating again.
 	if (shaderstate.ssao_w != w || shaderstate.ssao_h != h || shaderstate.ssao_fmt != cfmt)
 	{	//(re)allocate only when something changed, R2D_RT_Configure reuploads every time.
 		shaderstate.ssao_w = w;
@@ -6678,7 +6683,9 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	GLBE_SelectMode(BEM_DEPTHONLY);
 	shaderstate.polyoffset.factor = 0;	//that's for shadowmaps, we want the depth to match the real thing.
 	shaderstate.polyoffset.unit = 0;
+	shaderstate.ssao_prepass = true;
 	GLBE_SubmitMeshes(worldbatches, SHADER_SORT_OPAQUE, SHADER_SORT_OPAQUE);	//(inclusive) alpha-tested stuff is skipped, depthonly can't mask it.
+	shaderstate.ssao_prepass = false;
 	GLBE_SelectMode(BEM_STANDARD);
 
 	mesh = R_SSAO_Mesh();
@@ -6708,6 +6715,7 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		e = R_SSAO_Entity(i, w, h);
 		VectorCopy(e->glowmod, r_worldentity.glowmod);
 		Vector4Copy(e->shaderRGBAf, r_worldentity.shaderRGBAf);
+		shaderstate.lastuniform = 0;	//same program+entity as the previous pass, but its parameters changed, so they must be resent.
 		GLBE_DrawMesh_Single(shaderstate.ssao_blur, mesh, NULL, BEF_FORCECOLOURMOD);
 	}
 	VectorCopy(oldglowmod, r_worldentity.glowmod);
