@@ -6585,7 +6585,8 @@ qboolean R_DrawSkyroom(shader_t *skyshader);
 //all at r_ssao_scale of the view. the lighting shaders then sample the result through s_ssao.
 static void GLBE_SSAO_Generate(batch_t **worldbatches)
 {
-	static const unsigned int rtflags = IF_NOMIPMAP|IF_CLAMP|IF_RENDERTARGET|IF_NOSRGB;
+	//IF_NOPURGE: nothing else references these, so a map load's image purge would otherwise unload them.
+	static const unsigned int rtflags = IF_NOMIPMAP|IF_CLAMP|IF_RENDERTARGET|IF_NOSRGB|IF_NOPURGE;
 	texid_t depthtex, aotex[3];
 	uploadfmt_t dfmt, cfmt;
 	GLint vp[4];
@@ -6647,6 +6648,9 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 
+	for (i = 0; i < countof(shaderstate.ssao_tex); i++)
+		if (shaderstate.ssao_w && (!TEXVALID(shaderstate.ssao_tex[i]) || shaderstate.ssao_tex[i]->status != TEX_LOADED))
+			shaderstate.ssao_w = 0;	//something unloaded them (eg: an image purge), so they need creating again.
 	if (shaderstate.ssao_w != w || shaderstate.ssao_h != h || shaderstate.ssao_fmt != cfmt)
 	{	//(re)allocate only when something changed, R2D_RT_Configure reuploads every time.
 		shaderstate.ssao_w = w;
