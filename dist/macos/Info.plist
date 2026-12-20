@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>FTEQW</string>
+	<string>FTE-Forked</string>
 	<key>CFBundleExecutable</key>
-	<string>fteqw</string>
+	<string>fte-forked</string>
 	<key>CFBundleIconFile</key>
-	<string>FTEQW</string>
+	<string>FTE-Forked</string>
 	<key>CFBundleIdentifier</key>
-	<string>org.fteqw.fteqw</string>
+	<string>io.github.arichmondphoto.fte-forked</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>FTEQW</string>
+	<string>FTE-Forked</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,7 +29,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>FTEQW is free software under the GNU General Public License v2. Quake source (c) 1999 id Software.</string>
+	<string>FTE-Forked (a fork of FTEQW) is free software under the GNU General Public License v2. Quake source (c) 1999 id Software.</string>
 	<!-- SDL_GetBasePath() (the engine's binarydir) is Contents/Resources by default, so game data (id1 etc) goes there.
 	     Configs and saves go there too, unless it isn't writable (then ~/Library/Application Support/fte). -->
 </dict>

@@ -1,0 +1,231 @@
+name: release
+
+# Builds a release of the fork: macOS, Linux 64 and Windows 64, published as a GitHub Release.
+# Only runs when started by hand (Actions > release > Run workflow, or the API). Never on push.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, MMDDYYYY. Leave empty for today's date (US Central time)."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -n "$V" ] || V="$(TZ=America/Chicago date +%m%d%Y)"
+          case "$V" in
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+            *) echo "version must be MMDDYYYY (8 digits), got '$V'"; exit 1 ;;
+          esac
+          echo "Release version: $V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: linux64
+            fte_target: linux64
+            os: ubuntu-latest
+            packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev zip"
+          - name: win64
+            fte_target: win64
+            os: ubuntu-latest
+            packages: "binutils-mingw-w64-x86-64 gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 zip"
+          - name: macos
+            # apple silicon, both renderers, vulkan on metal through MoltenVK (same as the main workflow's mac build).
+            fte_target: SDL2
+            args: "ARCH=arm STRIPFLAGS="
+            os: macos-latest
+            packages: "sdl2 dylibbundler"
+            macos_target: "11.0"
+            cache_suffix: "-macos11"
+
+    name: build-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_target }}
+      VERSION: ${{ needs.version.outputs.version }}
+
+    steps:
+      - name: Get number of CPU cores
+        uses: SimenB/github-actions-cpu-cores@v2
+        id: cpu-cores
+
+      - uses: actions/checkout@v4
+
+      - name: Extract versions
+        run: grep 'VER=' engine/Makefile | tee makelibs_versions
+
+      # same cache keys as the main workflow, so the libraries it already built get reused.
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: engine/libs-*
+          key: ${{ runner.os }}-${{ matrix.fte_target }}-${{ hashFiles('makelibs_versions') }}${{ matrix.cache_suffix }}
+
+      - name: Install dependencies (linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends ${{ matrix.packages }}
+
+      - name: Install dependencies (macos)
+        if: startsWith(matrix.os, 'macos')
+        run: brew install ${{ matrix.packages }}
+
+      - name: Build dependencies
+        working-directory: engine
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: make FTE_TARGET=${{ matrix.fte_target }} makelibs ${{ matrix.args }}
+
+      - uses: ammaraskar/gcc-problem-matcher@0.3.0
+
+      - name: Build
+        working-directory: engine
+        # FTE_RELEASE_VERSION makes the version text read "FTE-Forked MMDDYYYY".
+        run: |
+          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} m-rel ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1 FTE_CONFIG_EXTRA="-DFTE_RELEASE_VERSION=$VERSION"
+
+      - name: Package Linux
+        if: matrix.name == 'linux64'
+        run: |
+          D="FTE-Forked-$VERSION-Linux64"
+          mkdir -p "out/$D/id1"
+          cp engine/release/fteqw64 "out/$D/fte-forked64"
+          chmod +x "out/$D/fte-forked64"
+          install -m 644 dist/linux/fte.cfg "out/$D/id1/fte.cfg"
+          install -m 755 dist/linux/install-shortcut.sh "out/$D/install-shortcut.sh"
+          install -m 644 dist/linux/fte-forked.png "out/$D/fte-forked.png"
+          install -m 644 dist/linux/README.txt "out/$D/README.txt"
+          cd out && zip -qr "$D.zip" "$D" && rm -rf "$D" && ls -l
+
+      - name: Package Windows
+        if: matrix.name == 'win64'
+        run: |
+          D="FTE-Forked-$VERSION-Win64"
+          EXE=engine/release/fteqw64.exe
+          [ -f "$EXE" ] || { ls engine/release; echo "fteqw64.exe not found"; exit 1; }
+          mkdir -p "out/$D/id1"
+          cp "$EXE" "out/$D/fte-forked64.exe"
+          # the linux default settings: nothing in them is linux-specific.
+          install -m 644 dist/linux/fte.cfg "out/$D/id1/fte.cfg"
+          sed 's/$/\r/' dist/windows/README.txt > "out/$D/README.txt"
+          cd out && zip -qr "$D.zip" "$D" && rm -rf "$D" && ls -l
+
+      - name: Fetch MoltenVK
+        if: startsWith(matrix.os, 'macos')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$(gh api repos/KhronosGroup/MoltenVK/releases/latest --jq .tag_name)"
+          echo "MoltenVK $TAG"
+          gh release download "$TAG" -R KhronosGroup/MoltenVK -p 'MoltenVK-macos.tar' -D /tmp
+          mkdir -p /tmp/mvk && tar -xf /tmp/MoltenVK-macos.tar -C /tmp/mvk
+          LIB="$(find /tmp/mvk -path '*dylib/macOS/libMoltenVK.dylib' | head -n1)"
+          [ -n "$LIB" ] || { find /tmp/mvk -name '*.dylib'; echo "libMoltenVK.dylib not found"; exit 1; }
+          echo "MOLTENVK_LIB=$LIB" >> "$GITHUB_ENV"
+
+      - name: Package macOS
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
+          D="FTE-Forked-$VERSION-macOS"
+          SDL2_VER=2.32.10
+          curl -fsSL -o /tmp/SDL2.dmg "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-$SDL2_VER.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl2dmg /tmp/SDL2.dmg
+          mkdir -p "out/$D"
+          SDL2_LIB=/tmp/sdl2dmg/SDL2.framework/Versions/A/SDL2 sh dist/macos/make_app.sh "$BIN" "out/$D" "$VERSION"
+          hdiutil detach /tmp/sdl2dmg
+          cat > "out/$D/README.txt" <<EOF
+          FTE-Forked $VERSION for macOS (Apple Silicon, macOS 11 or later)
+
+          FTE-Forked.app has both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
+
+          Installing:
+          1. Move FTE-Forked.app to your Applications folder.
+          2. The app isn't notarised, so clear the download quarantine first (in Terminal):
+               xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
+          3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
+             FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package Contents).
+             Copy the files, not the whole id1 folder, which would replace the settings that come with the app.
+             Opening the app without the pak files opens Contents/Resources for you.
+
+          Settings and saves are kept in the app's id1 folder, so copy them across along with the pak files
+          when you replace the app with a newer release.
+
+          The Updates menu offers the QHD high-definition packs: https://github.com/arichmondphoto/qhd/releases
+          EOF
+          # ditto keeps the app's executable bits and signatures, which a plain zip of an upload would lose.
+          cd out && ditto -c -k --sequesterRsrc --keepParent "$D" "$D.zip" && rm -rf "$D" && ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: out/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          # changes since the previous release (other than one being replaced), or the last 30 commits for the first one.
+          PREV="$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -vx "$VERSION" | head -n1 || true)"
+          {
+            echo "FTE-Forked $VERSION: macOS (Apple Silicon), Linux 64-bit and Windows 64-bit."
+            echo
+            echo "Each zip has a README with installing instructions. You also need pak0.pak and pak1.pak from your own copy of Quake."
+            echo "The QHD high-definition packs are in the game's Updates menu, or at https://github.com/arichmondphoto/qhd/releases"
+            echo
+            if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then
+              echo "Changes since $PREV:"
+              git log --no-merges --pretty='- %s' "$PREV..HEAD"
+            else
+              echo "Recent changes:"
+              git log --no-merges --pretty='- %s' -n 30
+            fi
+            echo
+            echo "Full list of the fork's changes: FORK-CHANGES.md"
+          } > notes.md
+          cat notes.md
+
+      - name: Publish
+        run: |
+          # a second release on the same day replaces the first.
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Replacing the existing $VERSION release"
+            gh release delete "$VERSION" --yes --cleanup-tag
+          fi
+          git push -q origin ":refs/tags/$VERSION" 2>/dev/null || true
+          ls -l assets
+          gh release create "$VERSION" assets/*.zip --title "FTE-Forked $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest

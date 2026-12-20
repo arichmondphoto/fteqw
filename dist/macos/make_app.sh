@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wraps an FTE SDL2 build into a self-contained FTEQW.app bundle.
+# Wraps an FTE SDL2 build into a self-contained FTE-Forked.app bundle.
 #
 # usage: dist/macos/make_app.sh <engine binary> <output dir> [version]
 #   eg:  dist/macos/make_app.sh engine/release/fteqw-glsdl2 engine/release 1.06
@@ -25,8 +25,8 @@ if [ -z "$BIN" ] || [ -z "$OUT" ] || [ ! -f "$BIN" ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="$OUT/FTEQW.app"
-EXE="$APP/Contents/MacOS/fteqw"
+APP="$OUT/FTE-Forked.app"
+EXE="$APP/Contents/MacOS/fte-forked"	#matches CFBundleExecutable
 FW="$APP/Contents/Frameworks"
 
 rm -rf "$APP"
@@ -34,12 +34,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$FW"
 
 cp "$BIN" "$EXE"
 chmod 755 "$EXE"
-cp "$HERE/FTEQW.icns" "$APP/Contents/Resources/FTEQW.icns"
+cp "$HERE/FTE-Forked.icns" "$APP/Contents/Resources/FTE-Forked.icns"
 # default settings, in id1 where the engine reads and saves its config.
 mkdir -p "$APP/Contents/Resources/id1"
 cp "$HERE/fte.cfg" "$APP/Contents/Resources/id1/fte.cfg"
 chmod 644 "$APP/Contents/Resources/id1/fte.cfg"
-# QuakeWorld gamecode (built from the GPL Quake source release), which fte.cfg's sv_progs selects.
+# QuakeWorld gamecode (built from the GPL Quake source release), for hosting QuakeWorld-rules games (fte.cfg itself uses progs.dat).
 cp "$HERE/qwprogs.dat" "$APP/Contents/Resources/id1/qwprogs.dat"
 chmod 644 "$APP/Contents/Resources/id1/qwprogs.dat"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -51,11 +51,11 @@ this folder would delete the settings and game files that come with the app.
 The file names must be lower case: pak0.pak and pak1.pak.
 EOF
 cat > "$APP/Contents/Resources/README.txt" <<'EOF'
-FTEQW.app keeps its game data inside the app:
-  1. Move FTEQW.app to your Applications folder.
+FTE-Forked.app keeps its game data inside the app:
+  1. Move FTE-Forked.app to your Applications folder.
   2. Clear the download quarantine (the app isn't notarised), in Terminal:
-         xattr -dr com.apple.quarantine /Applications/FTEQW.app
-  3. Right-click FTEQW.app, choose Show Package Contents, open Contents/Resources/id1,
+         xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
+  3. Right-click FTE-Forked.app, choose Show Package Contents, open Contents/Resources/id1,
      and copy pak0.pak and pak1.pak from your Quake install's id1 folder into it.
      Copy the files, not the whole id1 folder: replacing the app's id1 folder would
      delete the settings and game files that come with it. (If you open the app
@@ -69,7 +69,7 @@ newer build, copy them across along with the pak files (if Contents/Resources is
 writable, eg: on a standard user account, they go in ~/Library/Application Support/fte).
 
 To use game data from somewhere else instead:
-    open /Applications/FTEQW.app --args -basedir "/path/to/quake"
+    open /Applications/FTE-Forked.app --args -basedir "/path/to/quake"
 EOF
 
 # copy in homebrew (or other non-system) libraries and rewrite the load paths to point inside the bundle.
