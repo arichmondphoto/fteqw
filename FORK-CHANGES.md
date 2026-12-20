@@ -171,6 +171,11 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
   - `r_ssao 2`: applied inside the lighting shaders, fading out on brightly lit surfaces, so only shaded areas darken.
   - `r_ssao 3`: directional (SSDO). Occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (`.lux` files, or generated with `r_deluxemapping 2`), models their lighting direction, and surfaces without light directions (such as ammo and health boxes) get plain occlusion. A plain, non-directional part is always added on top for contact shadows.
   - Settings: `r_ssao_radius`, `r_ssao_strength` (modes 1 and 2), `r_ssdo_radius`, `r_ssdo_strength`, `r_ssdo_plain_radius`, `r_ssdo_plain_strength` (mode 3), and `r_ssao_scale`, the occlusion buffers' resolution (0.5 is a good balance).
+  - **OpenGL fixes:**
+    - SSAO no longer turns the map's lighting black. The occlusion shaders' `cull disable` was inside their pass, where it's ignored, so OpenGL culled the full-screen quad and the occlusion was never drawn. *(ee58128)*
+    - Its textures survive map changes, instead of being unloaded and never recreated. *(988beb7)*
+    - The second blur pass gets its own settings, so it blurs vertically instead of repeating the horizontal pass. *(ee58128)*
+    - The depth pass includes the view model and other models that cast no shadows, as Vulkan's does, so the world's occlusion no longer shows through the gun and those models darken their surroundings. OpenGL and Vulkan now look nearly the same at the same strength. *(09d18fe)*
 - **Gloss maps load whenever `gl_specular` is above 0.** The check rounded the value down, so at the default `0.3` `_gloss` textures were never loaded; they only appeared after setting `gl_specular 1`, and stayed until the next map. *(0cfeb2f)*
 
 ## Particles and effects
