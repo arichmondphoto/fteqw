@@ -1,34 +1,34 @@
 FTE-Forked for Linux (x86_64)
 =============================
 
-A fork of the FTE Quake engine. One program, fteqw64, with both renderers: Vulkan and OpenGL.
+A fork of the FTE Quake engine. One program, fte-forked64, with both renderers: Vulkan and OpenGL.
 On a Wayland desktop it runs natively on Wayland; on X11 it uses X11.
 
 What's in this zip
 ------------------
-  fteqw64               the game
+  fte-forked64          the game
   id1/fte.cfg           default settings
   install-shortcut.sh   adds the game to your application menu
-  fteqw.png             the menu icon
+  fte-forked.png        the menu icon
 
 Installing
 ----------
 1. Unzip everything into a folder of its own, for example ~/Games/Quake.
-   fteqw64 must sit next to the id1 folder.
+   fte-forked64 must sit next to the id1 folder.
 2. Copy pak0.pak and pak1.pak from your Quake install's id1 folder (Steam, GOG or CD) into
    the id1 folder here. The file names must be lower case: pak0.pak and pak1.pak.
    Copy the files rather than the whole id1 folder, so you keep the fte.cfg that comes with the game.
 3. Add it to your application menu:
      sh install-shortcut.sh
    Or just start it from the folder:
-     ./fteqw64
-   (If it won't start, your unzip tool may have dropped the executable bit: chmod +x fteqw64)
+     ./fte-forked64
+   (If it won't start, your unzip tool may have dropped the executable bit: chmod +x fte-forked64)
 
 Renderers
 ---------
 It starts in Vulkan. To switch, use the video options menu, or start it with:
-  ./fteqw64 +vid_renderer vk     (Vulkan)
-  ./fteqw64 +vid_renderer gl     (OpenGL)
+  ./fte-forked64 +vid_renderer vk     (Vulkan)
+  ./fte-forked64 +vid_renderer gl     (OpenGL)
 
 Settings and updating
 ---------------------

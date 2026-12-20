@@ -177,25 +177,25 @@ jobs:
           hdiutil detach /tmp/sdl2dmg
           cd engine/release
           # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
-          ditto -c -k --sequesterRsrc --keepParent FTEQW.app "$ZIPNAME"
-          rm -rf FTEQW.app
+          ditto -c -k --sequesterRsrc --keepParent FTE-Forked.app "$ZIPNAME"
+          rm -rf FTE-Forked.app
         if: startsWith(matrix.os, 'macos')
 
       - name: Attach macOS docs
         run: |
           cat <<EOF > engine/release/fte_macos.txt
-          FTEQW.app (fteqw-macos-arm64-moltenvk.app.zip), Apple Silicon, macOS 11 or later, no homebrew needed.
+          FTE-Forked.app (fteqw-macos-arm64-moltenvk.app.zip), Apple Silicon, macOS 11 or later, no homebrew needed.
           It includes both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
             Vulkan: setrenderer vk
             OpenGL: setrenderer gl
-          To start in Vulkan: open /Applications/FTEQW.app --args +vid_renderer vk
+          To start in Vulkan: open /Applications/FTE-Forked.app --args +vid_renderer vk
 
           Installing:
-          1. Unzip it and move FTEQW.app to your Applications folder.
+          1. Unzip it and move FTE-Forked.app to your Applications folder.
           2. The app isn't notarised, so clear the download quarantine first:
-             xattr -dr com.apple.quarantine /Applications/FTEQW.app
+             xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
           3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
-             FTEQW.app/Contents/Resources/id1 (right-click the app > Show Package
+             FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package
              Contents). Copy the files, not the whole id1 folder, which would replace
              the settings and game files that come with the app. Opening the app
              without the pak files opens Contents/Resources for you.

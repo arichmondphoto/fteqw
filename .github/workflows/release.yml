@@ -107,11 +107,11 @@ jobs:
         run: |
           D="FTE-Forked-$VERSION-Linux64"
           mkdir -p "out/$D/id1"
-          cp engine/release/fteqw64 "out/$D/fteqw64"
-          chmod +x "out/$D/fteqw64"
+          cp engine/release/fteqw64 "out/$D/fte-forked64"
+          chmod +x "out/$D/fte-forked64"
           install -m 644 dist/linux/fte.cfg "out/$D/id1/fte.cfg"
           install -m 755 dist/linux/install-shortcut.sh "out/$D/install-shortcut.sh"
-          install -m 644 dist/linux/fteqw.png "out/$D/fteqw.png"
+          install -m 644 dist/linux/fte-forked.png "out/$D/fte-forked.png"
           install -m 644 dist/linux/README.txt "out/$D/README.txt"
           cd out && zip -qr "$D.zip" "$D" && rm -rf "$D" && ls -l
 
@@ -122,7 +122,7 @@ jobs:
           EXE=engine/release/fteqw64.exe
           [ -f "$EXE" ] || { ls engine/release; echo "fteqw64.exe not found"; exit 1; }
           mkdir -p "out/$D/id1"
-          cp "$EXE" "out/$D/fteqw64.exe"
+          cp "$EXE" "out/$D/fte-forked64.exe"
           # the linux default settings: nothing in them is linux-specific.
           install -m 644 dist/linux/fte.cfg "out/$D/id1/fte.cfg"
           sed 's/$/\r/' dist/windows/README.txt > "out/$D/README.txt"
@@ -155,14 +155,14 @@ jobs:
           cat > "out/$D/README.txt" <<EOF
           FTE-Forked $VERSION for macOS (Apple Silicon, macOS 11 or later)
 
-          FTEQW.app has both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
+          FTE-Forked.app has both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
 
           Installing:
-          1. Move FTEQW.app to your Applications folder.
+          1. Move FTE-Forked.app to your Applications folder.
           2. The app isn't notarised, so clear the download quarantine first (in Terminal):
-               xattr -dr com.apple.quarantine /Applications/FTEQW.app
+               xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
           3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
-             FTEQW.app/Contents/Resources/id1 (right-click the app > Show Package Contents).
+             FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package Contents).
              Copy the files, not the whole id1 folder, which would replace the settings that come with the app.
              Opening the app without the pak files opens Contents/Resources for you.
 
