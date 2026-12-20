@@ -238,7 +238,9 @@ void Draw_FunStringWidthFont(struct font_s *font, float x, float y, const void *
 	//be generous and round up, to avoid too many issues with truncations
 	width = ceil((width*(float)vid.rotpixelwidth)/vid.width);
 
-	if (highlight&4)
+	if (highlight&8)
+		codeflags = (COLOR_DARKGREY<<CON_FGSHIFT)|CON_HALFALPHA;	//disabled menu items
+	else if (highlight&4)
 		codeflags = COLOR_GREY<<CON_FGSHIFT;
 	else
 		codeflags = (highlight&1)?CON_ALTMASK:CON_WHITEMASK;

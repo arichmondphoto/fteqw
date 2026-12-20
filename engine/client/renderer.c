@@ -532,6 +532,7 @@ cvar_t r_fog_lit							= CVARFD ("r_fog_lit", "0", CVAR_ARCHIVE, "Experimental, 
 cvar_t r_fog_lit_strength					= CVARFD ("r_fog_lit_strength", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly lights show up in lit fog (r_fog_lit 1).");
 cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
 cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
+cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95). Smooths banding and flicker in the light from map lights, at the cost of a little lag. 0 disables. Moving lights are never smoothed.");
 cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty.");
 cvar_t r_fog_grid_range						= CVARFD ("r_fog_grid_range", "4096", CVAR_ARCHIVE, "Experimental, Vulkan only. How far (in quake units) the lit/volumetric fog grid reaches. Fog beyond it continues as standard fog.");
 cvar_t r_fog_permutation					= CVARFD ("r_fog_permutation", "1", CVAR_SHADERSYSTEM, "Renders fog using a material permutation. 0 plays nicer with q3 shaders, but 1 is otherwise a better choice.");
@@ -928,6 +929,7 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_renders, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_smoothing, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);

@@ -7008,7 +7008,13 @@ struct foglight_gpu
 };
 struct foglights_gpu
 {
-	vec4_t header;			//count, unused...
+	vec4_t header;			//count, strength, debug, number of map lights (the rest are moving lights)
+	vec4_t temporal;		//jitter, history weight, history valid, unused
+	vec4_t preveye;			//last frame's view, for reprojecting its lighting
+	vec4_t prevfwd;
+	vec4_t prevright;		//scaled by 1/tan(fovx/2)
+	vec4_t prevup;			//scaled by 1/tan(fovy/2)
+	vec4_t prevslice;		//near, 1/log2(far/near), unused, unused
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
 static struct
@@ -7018,7 +7024,6 @@ static struct
 	image_t q_grid;
 	VkDescriptorSetLayout dsl;
 	VkDescriptorPool pool;
-	VkDescriptorSet set;
 	VkPipelineLayout layout;
 	VkPipeline pipeline;
 
@@ -7035,6 +7040,15 @@ static struct
 	} slot[FOGLIGHTS_MAX];
 	unsigned int refresh;		//round-robin for re-rendering cached map lights
 	model_t *slotmodel;
+
+	//the light reaching each cell from map lights, last frame's and this frame's (ping-ponged), so it can be smoothed over time.
+	vk_image_t lighting[2];
+	image_t q_lighting[2];
+	VkDescriptorSet sets[2];	//one per ping-pong parity
+	unsigned int parity;
+	qboolean historyvalid;
+	vec3_t preveye, prevfwd, prevright, prevup;
+	float prevnear, prevfar;
 
 	//light lists
 	VkBuffer lightbuf;
@@ -7064,6 +7078,10 @@ void VKBE_VolFog_Shutdown(void)
 		vkDestroyDescriptorSetLayout(vk.device, volfog.dsl, vkallocationcb);
 	if (volfog.grid.image)
 		VK_DestroyVkTexture(&volfog.grid);
+	if (volfog.lighting[0].image)
+		VK_DestroyVkTexture(&volfog.lighting[0]);
+	if (volfog.lighting[1].image)
+		VK_DestroyVkTexture(&volfog.lighting[1]);
 	{
 		int i;
 		for (i = 0; i < FOGLIGHTS_MAX; i++)
@@ -7087,18 +7105,20 @@ void VKBE_VolFog_Shutdown(void)
 	shaderstate.volfog_active = false;
 }
 
-//the grid image. created on first use, cleared to 'no fog' so it's harmless to bind before anything has filled it.
-static texid_t VKBE_VolFog_Texture(void)
+//a view-aligned 3D image the size of the grid, in general layout (written by compute, sampled by shaders), cleared to the given colour.
+static qboolean VKBE_VolFog_Create3D(vk_image_t *img, image_t *q, const char *name, float clearr, float clearg, float clearb, float cleara)
 {
 	VkImageCreateInfo imginfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 	VkImageViewCreateInfo ivci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 	VkSamplerCreateInfo sampinfo = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 	VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-	VkClearColorValue nofog = {{0, 0, 0, 1}};
+	VkClearColorValue clear;
 	struct vk_fencework *work;
 
-	if (volfog.grid.image)
-		return &volfog.q_grid;
+	clear.float32[0] = clearr;
+	clear.float32[1] = clearg;
+	clear.float32[2] = clearb;
+	clear.float32[3] = cleara;
 
 	imginfo.imageType = VK_IMAGE_TYPE_3D;
 	imginfo.format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -7112,16 +7132,15 @@ static texid_t VKBE_VolFog_Texture(void)
 	imginfo.usage = VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	imginfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	imginfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	if (vkCreateImage(vk.device, &imginfo, vkallocationcb, &volfog.grid.image) != VK_SUCCESS)
+	if (vkCreateImage(vk.device, &imginfo, vkallocationcb, &img->image) != VK_SUCCESS)
 	{
-		volfog.grid.image = VK_NULL_HANDLE;
-		volfog.failed = true;
-		return NULL;
+		img->image = VK_NULL_HANDLE;
+		return false;
 	}
-	DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)volfog.grid.image, "Fog Grid");
-	VK_AllocateBindImageMemory(&volfog.grid, true);
+	DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)img->image, name);
+	VK_AllocateBindImageMemory(img, true);
 
-	ivci.image = volfog.grid.image;
+	ivci.image = img->image;
 	ivci.viewType = VK_IMAGE_VIEW_TYPE_3D;
 	ivci.format = imginfo.format;
 	ivci.components.r = VK_COMPONENT_SWIZZLE_R;
@@ -7129,7 +7148,7 @@ static texid_t VKBE_VolFog_Texture(void)
 	ivci.components.b = VK_COMPONENT_SWIZZLE_B;
 	ivci.components.a = VK_COMPONENT_SWIZZLE_A;
 	ivci.subresourceRange = range;
-	VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &volfog.grid.view));
+	VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &img->view));
 
 	sampinfo.minFilter = sampinfo.magFilter = VK_FILTER_LINEAR;
 	sampinfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -7145,29 +7164,42 @@ static texid_t VKBE_VolFog_Texture(void)
 	sampinfo.maxLod = 0;
 	sampinfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
 	sampinfo.unnormalizedCoordinates = VK_FALSE;
-	VK_CreateSamplerInfo(&sampinfo, &volfog.grid);
+	VK_CreateSamplerInfo(&sampinfo, img);
 
-	volfog.grid.width = VOLFOG_WIDTH;
-	volfog.grid.height = VOLFOG_HEIGHT;
-	volfog.grid.vkformat = imginfo.format;
-	volfog.grid.layout = VK_IMAGE_LAYOUT_GENERAL;	//it stays in general: written by compute, sampled by the fogged shaders.
+	img->width = VOLFOG_WIDTH;
+	img->height = VOLFOG_HEIGHT;
+	img->vkformat = imginfo.format;
+	img->layout = VK_IMAGE_LAYOUT_GENERAL;	//it stays in general: written by compute, sampled by shaders.
 
-	//one-off: into general, and cleared to no fog.
+	//one-off: into general, and cleared.
 	work = VK_FencedBegin(NULL, 0);
-	set_image_layout(work->cbuf, volfog.grid.image, VK_IMAGE_ASPECT_COLOR_BIT,
+	set_image_layout(work->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_UNDEFINED,	0,								VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 			VK_IMAGE_LAYOUT_GENERAL,	VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT);
-	vkCmdClearColorImage(work->cbuf, volfog.grid.image, VK_IMAGE_LAYOUT_GENERAL, &nofog, 1, &range);
-	set_image_layout(work->cbuf, volfog.grid.image, VK_IMAGE_ASPECT_COLOR_BIT,
+	vkCmdClearColorImage(work->cbuf, img->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+	set_image_layout(work->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_GENERAL,	VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_IMAGE_LAYOUT_GENERAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+			VK_IMAGE_LAYOUT_GENERAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 	VK_FencedSubmit(work);
 
-	memset(&volfog.q_grid, 0, sizeof(volfog.q_grid));
-	volfog.q_grid.vkimage = &volfog.grid;
-	volfog.q_grid.status = TEX_LOADED;
-	volfog.q_grid.width = VOLFOG_WIDTH;
-	volfog.q_grid.height = VOLFOG_HEIGHT;
+	memset(q, 0, sizeof(*q));
+	q->vkimage = img;
+	q->status = TEX_LOADED;
+	q->width = VOLFOG_WIDTH;
+	q->height = VOLFOG_HEIGHT;
+	return true;
+}
+
+//the grid image. created on first use, cleared to 'no fog' so it's harmless to bind before anything has filled it.
+static texid_t VKBE_VolFog_Texture(void)
+{
+	if (volfog.grid.image)
+		return &volfog.q_grid;
+	if (volfog.failed || !VKBE_VolFog_Create3D(&volfog.grid, &volfog.q_grid, "Fog Grid", 0, 0, 0, 1))
+	{
+		volfog.failed = true;
+		return NULL;
+	}
 	return &volfog.q_grid;
 }
 
@@ -7325,13 +7357,14 @@ static qboolean VKBE_FogLightBuffer_Create(void)
 
 static qboolean VKBE_VolFog_Setup(void)
 {
-	VkDescriptorSetLayoutBinding binding[3];
+	VkDescriptorSetLayoutBinding binding[5];
 	VkDescriptorSetLayoutCreateInfo dslci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	VkDescriptorPoolSize poolsize[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
+	VkDescriptorPoolSize poolsize[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
+	VkDescriptorSetLayout layouts[2];
 	VkDescriptorBufferInfo lightinfo;
-	VkDescriptorImageInfo shadowinfo;
-	VkWriteDescriptorSet writes[3];
-	int i;
+	VkDescriptorImageInfo shadowinfo, lightoutinfo[2], historyinfo[2];
+	VkWriteDescriptorSet writes[10];
+	int i, p;
 	VkDescriptorPoolCreateInfo dpci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	VkDescriptorSetAllocateInfo dsai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 	VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(struct volfog_push)};
@@ -7353,7 +7386,9 @@ static qboolean VKBE_VolFog_Setup(void)
 	//the graphics queue we use has to do compute too (vulkan guarantees one such family exists, but not that it's the one we picked).
 	vkGetPhysicalDeviceQueueFamilyProperties(vk.gpu, &qcount, qprops);
 	compute = vk.queuefam[0] < qcount && (qprops[vk.queuefam[0]].queueFlags & VK_QUEUE_COMPUTE_BIT);
-	if (!compute || !VKBE_VolFog_Texture() || !VKBE_FogShadow_Create() || !VKBE_FogLightBuffer_Create())
+	if (!compute || !VKBE_VolFog_Texture() || !VKBE_FogShadow_Create() || !VKBE_FogLightBuffer_Create() ||
+		!VKBE_VolFog_Create3D(&volfog.lighting[0], &volfog.q_lighting[0], "Fog Lighting 0", 0, 0, 0, 0) ||
+		!VKBE_VolFog_Create3D(&volfog.lighting[1], &volfog.q_lighting[1], "Fog Lighting 1", 0, 0, 0, 0))
 	{
 		Con_Printf(CON_WARNING"Lit/volumetric fog unavailable: %s. Using standard fog.\n", compute?"couldn't create the fog's images or buffers":"the graphics queue has no compute support");
 		volfog.failed = true;
@@ -7367,25 +7402,30 @@ static qboolean VKBE_VolFog_Setup(void)
 	binding[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;	//this frame's lights
 	binding[2].binding = 2;
 	binding[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;	//their shadowmaps
-	for (i = 0; i < 3; i++)
+	binding[3].binding = 3;
+	binding[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;	//this frame's map-light lighting
+	binding[4].binding = 4;
+	binding[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;	//last frame's, to smooth with
+	for (i = 0; i < 5; i++)
 	{
 		binding[i].descriptorCount = 1;
 		binding[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	}
-	dslci.bindingCount = 3;
+	dslci.bindingCount = 5;
 	dslci.pBindings = binding;
 	VkAssert(vkCreateDescriptorSetLayout(vk.device, &dslci, vkallocationcb, &volfog.dsl));
 
-	dpci.maxSets = 1;
+	dpci.maxSets = 2;
 	dpci.poolSizeCount = 3;
 	dpci.pPoolSizes = poolsize;
 	VkAssert(vkCreateDescriptorPool(vk.device, &dpci, vkallocationcb, &volfog.pool));
+	layouts[0] = layouts[1] = volfog.dsl;
 	dsai.descriptorPool = volfog.pool;
-	dsai.descriptorSetCount = 1;
-	dsai.pSetLayouts = &volfog.dsl;
-	VkAssert(vkAllocateDescriptorSets(vk.device, &dsai, &volfog.set));
+	dsai.descriptorSetCount = 2;
+	dsai.pSetLayouts = layouts;
+	VkAssert(vkAllocateDescriptorSets(vk.device, &dsai, volfog.sets));
 
-	//nothing in the set ever changes (the light list moves via the dynamic offset), so it's written once.
+	//two sets that swap which lighting volume is written and which is last frame's. nothing in them changes afterwards (the light list moves via the dynamic offset).
 	imginfo.sampler = VK_NULL_HANDLE;
 	imginfo.imageView = volfog.grid.view;
 	imginfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -7395,18 +7435,30 @@ static qboolean VKBE_VolFog_Setup(void)
 	shadowinfo.sampler = volfog.shadow.sampler;
 	shadowinfo.imageView = volfog.shadow.view;
 	shadowinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	for (i = 0; i < 3; i++)
+	for (p = 0; p < 2; p++)
 	{
-		writes[i] = write;
-		writes[i].dstSet = volfog.set;
-		writes[i].dstBinding = i;
-		writes[i].descriptorCount = 1;
-		writes[i].descriptorType = binding[i].descriptorType;
+		lightoutinfo[p].sampler = VK_NULL_HANDLE;
+		lightoutinfo[p].imageView = volfog.lighting[p].view;
+		lightoutinfo[p].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+		historyinfo[p].sampler = volfog.lighting[!p].sampler;
+		historyinfo[p].imageView = volfog.lighting[!p].view;
+		historyinfo[p].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+		for (i = 0; i < 5; i++)
+		{
+			VkWriteDescriptorSet *w = &writes[p*5+i];
+			*w = write;
+			w->dstSet = volfog.sets[p];
+			w->dstBinding = i;
+			w->descriptorCount = 1;
+			w->descriptorType = binding[i].descriptorType;
+		}
+		writes[p*5+0].pImageInfo = &imginfo;
+		writes[p*5+1].pBufferInfo = &lightinfo;
+		writes[p*5+2].pImageInfo = &shadowinfo;
+		writes[p*5+3].pImageInfo = &lightoutinfo[p];
+		writes[p*5+4].pImageInfo = &historyinfo[p];
 	}
-	writes[0].pImageInfo = &imginfo;
-	writes[1].pBufferInfo = &lightinfo;
-	writes[2].pImageInfo = &shadowinfo;
-	vkUpdateDescriptorSets(vk.device, 3, writes, 0, NULL);
+	vkUpdateDescriptorSets(vk.device, 10, writes, 0, NULL);
 
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &volfog.dsl;
@@ -7650,6 +7702,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 	for (s = 0; s < FOGLIGHTS_STATIC; s++)
 		if (volfog.slot[s].selected && volfog.slot[s].light)
 			VKBE_FogLight_Write(&out->light[i++], volfog.slot[s].light, s);
+	out->header[3] = i;	//map lights first, smoothed over time. moving lights after.
 	for (n = 0; n < ndbest; n++)
 		VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n);
 	out->header[0] = i;
@@ -7662,7 +7715,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 //fills the grid for the current view. leaves shaderstate.volfog_active saying whether the fogged shaders should use it.
 static void VKBE_VolFog_Generate(void)
 {
-	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_grid_range, r_fog_exp2, r_fog_linear;
+	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
 	struct volfog_push pc;
 	uint32_t lightoffset;
 	VkCommandBuffer cbuf;
@@ -7690,8 +7743,38 @@ static void VKBE_VolFog_Generate(void)
 
 	//lit fog: shadowmaps for the chosen lights (their own command buffers, submitted before ours), and this frame's light list.
 	lightoffset = VKBE_FogLights_Update(far);
-	((struct foglights_gpu*)(volfog.lightmap + lightoffset))->header[1] = max(0, r_fog_lit_strength.value);
-	((struct foglights_gpu*)(volfog.lightmap + lightoffset))->header[2] = r_fog_lit_debug.ival;
+	{
+		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
+		static unsigned int seq;
+		vec3_t moved;
+		float weight = bound(0, r_fog_lit_smoothing.value, 0.95);
+		qboolean lit = lights->header[0] > 0;
+
+		lights->header[1] = max(0, r_fog_lit_strength.value);
+		lights->header[2] = r_fog_lit_debug.ival;
+
+		//smoothing: each frame samples the lighting at a different depth within each cell, and blends it with last frame's (reprojected).
+		//last frame's is no good if there wasn't one, the grid changed shape, or we teleported.
+		VectorSubtract(r_refdef.vieworg, volfog.preveye, moved);
+		if (!lit || !weight || volfog.prevnear != near || volfog.prevfar != far || DotProduct(moved, moved) > 256*256)
+			volfog.historyvalid = false;
+		if (weight)
+		{	//golden-ratio sequence: evenly covers 0-1 over time.
+			float j = (seq++ % 1000) * 0.618034f;
+			lights->temporal[0] = j - floor(j);
+		}
+		else
+			lights->temporal[0] = 0.5;	//middle of each cell, as without smoothing
+		lights->temporal[1] = 1-weight;	//how much of this frame's sample to take
+		lights->temporal[2] = volfog.historyvalid;
+		lights->temporal[3] = 0;
+		VectorCopy(volfog.preveye, lights->preveye);		lights->preveye[3] = 0;
+		VectorCopy(volfog.prevfwd, lights->prevfwd);		lights->prevfwd[3] = 0;
+		VectorCopy(volfog.prevright, lights->prevright);	lights->prevright[3] = 0;
+		VectorCopy(volfog.prevup, lights->prevup);			lights->prevup[3] = 0;
+		Vector4Set(lights->prevslice, volfog.prevnear, volfog.prevfar>volfog.prevnear?1/log2(volfog.prevfar/volfog.prevnear):0, 0, 0);
+		volfog.historyvalid = lit && weight;	//next frame can use this one's
+	}
 
 	//corner rays, scaled to one unit of view depth (so position = eye + ray*viewdepth). uv (0,0) is the top-left of the view.
 	tx = 1/fabs(r_refdef.m_projection_std[0]);
@@ -7720,12 +7803,13 @@ static void VKBE_VolFog_Generate(void)
 	vkBeginCommandBuffer(cbuf, &begininf);
 
 	//anything still reading last frame's grid must finish before we overwrite it, and the shadowmaps rendered just before us must be finished and visible.
-	mb.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	//and last frame's lighting, written by the last dispatch, is read back as history.
+	mb.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
+	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
 
 	vkCmdBindPipeline(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.pipeline);
-	vkCmdBindDescriptorSets(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.layout, 0, 1, &volfog.set, 1, &lightoffset);
+	vkCmdBindDescriptorSets(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.layout, 0, 1, &volfog.sets[volfog.parity], 1, &lightoffset);
 	vkCmdPushConstants(cbuf, volfog.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 	vkCmdDispatch(cbuf, (VOLFOG_WIDTH+7)/8, (VOLFOG_HEIGHT+7)/8, 1);
 
@@ -7734,6 +7818,15 @@ static void VKBE_VolFog_Generate(void)
 	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
 	vkEndCommandBuffer(cbuf);
 	VK_Submit_Work(cbuf, VK_NULL_HANDLE, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, NULL);
+
+	//next frame reprojects into this one, and reads what this one wrote.
+	VectorCopy(r_refdef.vieworg, volfog.preveye);
+	VectorCopy(r_refdef.viewaxis[0], volfog.prevfwd);
+	VectorScale(right, 1/tx, volfog.prevright);
+	VectorScale(r_refdef.viewaxis[2], 1/ty, volfog.prevup);
+	volfog.prevnear = near;
+	volfog.prevfar = far;
+	volfog.parity ^= 1;
 
 	//how the fogged shaders find their texel: gl_FragCoord is in framebuffer pixels, the grid covers the view's rect.
 	Vector4Set(shaderstate.volfog_rect,
