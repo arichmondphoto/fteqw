@@ -60,20 +60,21 @@ The short version; each item is described in its section below.
 
 **macOS**
 
-28. **The `FTEQW.app` bundle**, with settings and saves inside the app.
-29. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
-30. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
-31. **HTTPS works** through Apple's TLS.
-32. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+28. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
+29. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
+30. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
+31. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
+32. **HTTPS works** through Apple's TLS.
+33. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
 **Updates menu**
 
-33. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
+34. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
 
 **Builds**
 
-34. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-35. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
+35. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+36. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
 
 ## Builds and downloads
 
@@ -83,26 +84,36 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTEQW.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+
+**Releases** *(2526668, 219a77a, e386dad)*:
+- `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
+- Three zips, each with a `README.txt` explaining how to install:
+  - **macOS:** `FTE-Forked.app` (Apple Silicon, OpenGL and Vulkan through MoltenVK).
+  - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), `id1/fte.cfg`, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
+  - **Windows 64:** `fte-forked64.exe` and the same `id1/fte.cfg` as Linux.
+- Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `FTE_CONFIG_EXTRA`).
+- The game is named FTE-Forked: `FTE-Forked.app`, with its own bundle id `io.github.arichmondphoto.fte-forked` (macOS-only; it doesn't affect networking), `fte-forked64` and `fte-forked64.exe`. The engine's name as servers see it is unchanged.
+- One icon for all three, made from `dist/org.fteqw.fteqw.svg`: a 256 px PNG for the Linux menu, `FTE-Forked.icns` for the Mac app, and `fte_forked.ico` built into the Windows program.
 
 **Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
 
-**Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)*
+**Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)* Both default configs use `progs.dat` (`sv_progs`), the game code inside the original paks. *(2526668)*
 
 **CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed. The macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
 
 ## macOS
 
-- **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTEQW.app`. It targets macOS 11 and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
+- **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTE-Forked.app`. It targets macOS 11 and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
   - **Installing:** follow these steps in this order.
-    1. Move `FTEQW.app` to `/Applications`.
-    2. Allow the app before changing anything inside it. It isn't notarised, so macOS quarantines it when it's downloaded. Clear that in Terminal with `xattr -dr com.apple.quarantine /Applications/FTEQW.app`, or open the app once and approve it in **System Settings > Privacy & Security > Open Anyway**.
-    3. Copy `pak0.pak` and `pak1.pak` from your Quake install's `id1` folder into `FTEQW.app/Contents/Resources/id1` (right-click the app, then choose **Show Package Contents**). Copy the files, not the whole `id1` folder: replacing the app's `id1` folder deletes the files that come with it.
+    1. Move `FTE-Forked.app` to `/Applications`.
+    2. Allow the app before changing anything inside it. It isn't notarised, so macOS quarantines it when it's downloaded. Clear that in Terminal with `xattr -dr com.apple.quarantine /Applications/FTE-Forked.app`, or open the app once and approve it in **System Settings > Privacy & Security > Open Anyway**.
+    3. Copy `pak0.pak` and `pak1.pak` from your Quake install's `id1` folder into `FTE-Forked.app/Contents/Resources/id1` (right-click the app, then choose **Show Package Contents**). Copy the files, not the whole `id1` folder: replacing the app's `id1` folder deletes the files that come with it.
 
     Do step 2 before step 3. macOS checks a quarantined app's contents on its first launch, and an app with added files fails that check and is reported as damaged. Once it's allowed, files inside it can be added or changed freely.
   - **What comes in the app's `id1` folder:** *(9581ea0, 6770c85, f85f2e8)*
     - `fte.cfg`, the default settings (Faithful particles, among others). The game saves your own settings over it.
-    - `qwprogs.dat`, QuakeWorld game code built from id's GPL Quake source release, which the default settings select for local games.
+    - `qwprogs.dat`, QuakeWorld game code built from id's GPL Quake source release, for hosting games with QuakeWorld rules. The default settings use the normal `progs.dat`.
     - `copy_pak0_and_pak1_here.txt`, saying what to add.
   - **Where settings and saves go:** in the app's `id1` folder, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
   - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the pak files, your configs and your saves across.
