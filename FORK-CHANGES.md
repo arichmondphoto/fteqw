@@ -87,6 +87,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 **Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
 
+**Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)*
+
 **CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed. The macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
 
 ## macOS
