@@ -534,6 +534,10 @@ cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "2", CVAR_ARCHIVE, "
 cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
 cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95). Smooths banding and flicker in the light from map lights, at the cost of a little lag. 0 disables. Moving lights are never smoothed.");
 cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty.");
+cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "128", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How quickly the fog thickens below eye level and thins out above it, in quake units. Smaller keeps it hugging the floor.");
+cvar_t r_fog_volumetric_noise				= CVARFD ("r_fog_volumetric_noise", "0.5", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How patchy the fog is, 0-1. 0 is smooth.");
+cvar_t r_fog_volumetric_size				= CVARFD ("r_fog_volumetric_size", "256", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). Size of the fog's patches, in quake units.");
+cvar_t r_fog_volumetric_wind				= CVARFD ("r_fog_volumetric_wind", "12", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How fast the patches drift, in quake units per second.");
 cvar_t r_fog_grid_range						= CVARFD ("r_fog_grid_range", "4096", CVAR_ARCHIVE, "Experimental, Vulkan only. How far (in quake units) the lit/volumetric fog grid reaches. Fog beyond it continues as standard fog.");
 cvar_t r_fog_permutation					= CVARFD ("r_fog_permutation", "1", CVAR_SHADERSYSTEM, "Renders fog using a material permutation. 0 plays nicer with q3 shaders, but 1 is otherwise a better choice.");
 
@@ -930,6 +934,10 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit_renders, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_smoothing, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_height, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_noise, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_size, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_wind, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);

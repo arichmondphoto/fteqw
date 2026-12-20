@@ -7047,6 +7047,8 @@ static struct
 	VkDescriptorSet sets[2];	//one per ping-pong parity
 	unsigned int parity;
 	qboolean historyvalid;
+	float zref;					//volumetric: the height the fog matches standard fog's thickness at (eye level, eased)
+	qboolean zrefvalid;
 	vec3_t preveye, prevfwd, prevright, prevup;
 	float prevnear, prevfar;
 
@@ -7715,6 +7717,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 //fills the grid for the current view. leaves shaderstate.volfog_active saying whether the fogged shaders should use it.
 static void VKBE_VolFog_Generate(void)
 {
+	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
 	struct volfog_push pc;
 	uint32_t lightoffset;
@@ -7796,6 +7799,29 @@ static void VKBE_VolFog_Generate(void)
 	pc.fogparms[2] = r_fog_linear.ival?2:(r_fog_exp2.ival?1:0);
 	pc.fogparms[3] = 0;
 	Vector4Set(pc.slice, near, far, VOLFOG_SLICES, 0);
+
+	if (r_fog_volumetric.ival)
+	{	//volumetric: as thick as standard fog at eye level, thicker below, thinner above. the reference height is eased, so stairs and jumps don't yank the fog around.
+		float feet = r_refdef.vieworg[2];
+		static double lasttime;
+		double dt = bound(0, realtime - lasttime, 0.25);
+		lasttime = realtime;
+		if (!volfog.zrefvalid || fabs(feet - volfog.zref) > 512)
+			volfog.zref = feet;	//first frame, or teleported
+		else
+			volfog.zref += (feet - volfog.zref) * min(1, dt*0.5);	//about two seconds to settle
+		volfog.zrefvalid = true;
+
+		pc.eye[3] = volfog.zref;
+		pc.rays[0][3] = max(16, r_fog_volumetric_height.value);
+		pc.rays[1][3] = bound(0, r_fog_volumetric_noise.value, 1);
+		pc.rays[2][3] = 1.0 / max(32, r_fog_volumetric_size.value);
+		pc.rays[3][3] = r_fog_volumetric_wind.value;
+		pc.fogparms[3] = 1;
+		pc.slice[3] = fmod(realtime, 100000.0);
+	}
+	else
+		volfog.zrefvalid = false;
 
 	cbuf = VK_AllocFrameCBuf();
 	begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

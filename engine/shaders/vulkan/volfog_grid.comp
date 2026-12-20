@@ -36,12 +36,42 @@ layout(set = 0, binding = 4) uniform sampler3D lightinghistory;
 
 layout(push_constant, std430) uniform params
 {
-	vec4 eye;			//xyz = view origin
+	vec4 eye;			//xyz = view origin, w = volumetric: the height the fog matches standard thickness at (eye level, eased)
 	vec4 rays[4];		//world-space directions through the view's corners (top-left, top-right, bottom-left, bottom-right), scaled to 1 unit of view depth
+						//their w: volumetric height scale, noise amount, noise frequency, wind speed
 	vec4 fogcolour;		//rgb, alpha
-	vec4 fogparms;		//density, depth bias, curve (0 exp, 1 exp2, 2 linear), unused
-	vec4 slice;			//near, far, slices, unused
+	vec4 fogparms;		//density, depth bias, curve (0 exp, 1 exp2, 2 linear), volumetric (0/1)
+	vec4 slice;			//near, far, slices, time
 } p;
+
+//volumetric mode: smooth value noise, so the fog's thickness drifts.
+float hash(vec3 q)
+{
+	q = fract(q * 0.3183099 + 0.1);
+	q *= 17.0;
+	return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
+}
+float vnoise(vec3 q)
+{
+	vec3 i = floor(q);
+	vec3 f = fract(q);
+	f = f*f*(3.0-2.0*f);
+	return mix(mix(mix(hash(i+vec3(0,0,0)), hash(i+vec3(1,0,0)), f.x),
+	               mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+	           mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
+	               mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+}
+//how much thicker (or thinner) than standard fog the fog is at pos.
+float density(vec3 pos)
+{
+	//standard thickness at the reference height, thicker below it, thinning out above.
+	float h = (pos.z - p.eye.w) / p.rays[0].w;
+	float m = clamp(exp(-h), 0.3, 2.5);
+	//slowly drifting patches
+	vec3 q = pos * p.rays[2].w + vec3(1.0, 0.6, 0.15) * (p.slice.w * p.rays[3].w * p.rays[2].w);
+	float n = vnoise(q)*0.65 + vnoise(q*2.03 + 17.0)*0.35;
+	return m * mix(1.0, n*2.0, p.rays[1].w);
+}
 
 float fogfactor(float z)
 {	//keep in sync with fogfactor in sys/fog.h
@@ -137,6 +167,8 @@ void main()
 	float near = p.slice.x;
 	float far = p.slice.y;
 	int slices = size.z;
+	bool volumetric = p.fogparms.w > 0.5;
+	float prevoptical = 0.0;	//standard fog's optical depth to the previous slice
 
 	//the fog takes on the colour of the light passing through it, tinted by its own colour (normalised, so dark fog still shows the light).
 	vec3 albedo = p.fogcolour.rgb / max(max(p.fogcolour.r, max(p.fogcolour.g, p.fogcolour.b)), 0.001);
@@ -152,8 +184,19 @@ void main()
 	for (int k = 0; k < slices; k++)
 	{
 		float z = near * pow(far / near, float(k) / float(slices - 1));	//view depth of this slice
-		float trans = fogfactor(z);				//transmittance from the eye, as the standard fog sees it
-		trans = min(trans, prevtrans);			//(guards against curves that thin out with distance)
+		float trans;
+		if (volumetric)
+		{	//the standard fog's extinction between the slices, scaled by how thick the fog is here.
+			float optical = -log(max(fogfactor(z), 1e-6));
+			float d = max(optical - prevoptical, 0.0);
+			prevoptical = optical;
+			trans = prevtrans * exp(-d * density(p.eye.xyz + ray * (0.5 * (prevz + z))));
+		}
+		else
+		{
+			trans = fogfactor(z);				//transmittance from the eye, as the standard fog sees it
+			trans = min(trans, prevtrans);		//(guards against curves that thin out with distance)
+		}
 
 		//the fog that sits between the previous slice and this one scatters its share of light towards the eye.
 		//standard fog: that light is the fog colour. lit fog adds whatever light reaches it.
