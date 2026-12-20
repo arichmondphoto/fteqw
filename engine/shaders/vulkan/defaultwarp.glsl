@@ -4,6 +4,7 @@
 !!cvarb r_fog_linear=false
 !!argf alpha=0
 !!argb lit=false
+!!samps volfog
 !!samps diffuse lightmap
 
 #include "sys/defs.h"

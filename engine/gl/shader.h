@@ -895,6 +895,7 @@ enum
 	S_DELUXEMAP3	= 22,
 #endif
 	S_SSAO			= 23,	//screen-space ambient occlusion factor for the current view (white when inactive).
+	S_VOLFOG		= 24,	//vulkan froxel fog grid for the current view (rgb=fog light gathered, a=transmittance). only valid when w_volfogactive.
 };
 extern const struct sh_defaultsamplers_s
 {

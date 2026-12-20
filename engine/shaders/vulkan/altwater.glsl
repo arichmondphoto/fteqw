@@ -5,6 +5,7 @@
 !!cvarf r_glsl_turbscale_refract=1
 !!cvarf gl_maxdist=8192
 !!cvarf gl_mindist=4
+!!samps volfog
 !!samps normalmap diffuse 4
 !!argb reflect=0		//s_t1 is a reflection instead of diffusemap
 !!argf strength_refl=0.1	//0.1 = fairly gentle, 0.2 = big waves

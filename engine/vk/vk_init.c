@@ -2799,6 +2799,7 @@ static void VK_Shutdown_PostProc(void)
 		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);
 		VK_R_BloomShutdown();
 		VKBE_SSAO_Shutdown();
+		VKBE_VolFog_Shutdown();
 	}
 
 	vk.scenepp_waterwarp = NULL;

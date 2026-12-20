@@ -2,49 +2,65 @@
 	#define w_fogcolour		w_fogcolours.rgb
 	#define w_fogalpha		w_fogcolours.a
 
-	vec3 fog3(in vec3 regularcolour)
+	//the standard fog factor (1 = no fog, 0 = fully fogged) at view depth z.
+	float fogfactor(in float z)
 	{
-		if (!FOG)
-			return regularcolour;
-
-		float z;
 		float fac;
-
 		if (cvar_r_fog_linear) {
-			z = gl_FragCoord.z / gl_FragCoord.w;
 			fac = (w_fogdensity - z) / (w_fogdensity - w_fogdepthbias);
 		} else {
-			z = w_fogdensity * gl_FragCoord.z / gl_FragCoord.w;
+			z = w_fogdensity * z;
 			z = max(0.0,z-w_fogdepthbias);
 			if (cvar_r_fog_exp2)
 				z *= z;
 			fac = exp2(-(z * 1.442695));
 		}
+		return (1.0-w_fogalpha) + (clamp(fac, 0.0, 1.0)*w_fogalpha);
+	}
 
-		fac = (1.0-w_fogalpha) + (clamp(fac, 0.0, 1.0)*w_fogalpha);
-		return mix(w_fogcolour, regularcolour, fac);
+#ifdef HAVE_VOLFOG
+	//froxel fog (vulkan lit/volumetric fog). rgb = fog light gathered between the eye and this fragment, a = how much of the fragment still shows.
+	//beyond the grid's range the fog carries on as standard fog.
+	vec4 volfog(void)
+	{
+		float z = gl_FragCoord.z / gl_FragCoord.w;
+		vec2 uv = gl_FragCoord.xy * w_volfogrect.xy + w_volfogrect.zw;
+		float slices = w_volfogslice.w;
+		float s = log2(max(z, w_volfogslice.x) / w_volfogslice.x) * w_volfogslice.y;	//0 at the first slice, 1 at the last
+		vec4 g = texture(s_volfog, vec3(uv, (clamp(s, 0.0, 1.0)*(slices-1.0)+0.5)/slices));
+		if (z > w_volfogslice.z)
+		{	//past the grid: the rest of the standard fog, seen through what the grid already gathered.
+			float far = fogfactor(w_volfogslice.z);
+			float rest = (far > 0.0) ? clamp(fogfactor(z) / far, 0.0, 1.0) : 1.0;
+			g.rgb += w_fogcolour * g.a * (1.0 - rest);
+			g.a *= rest;
+		}
+		return g;
+	}
+	#define VOLFOG (FOG && w_volfogactive)
+#else
+	vec4 volfog(void) { return vec4(0.0, 0.0, 0.0, 1.0); }
+	#define VOLFOG false
+#endif
+
+	vec3 fog3(in vec3 regularcolour)
+	{
+		if (!FOG)
+			return regularcolour;
+		if (VOLFOG)
+		{
+			vec4 g = volfog();
+			return regularcolour * g.a + g.rgb;
+		}
+		return mix(w_fogcolour, regularcolour, fogfactor(gl_FragCoord.z / gl_FragCoord.w));
 	}
 	vec3 fog3additive(in vec3 regularcolour)
 	{
 		if (!FOG)
 			return regularcolour;
-
-		float z;
-		float fac;
-
-		if (cvar_r_fog_linear) {
-			z = gl_FragCoord.z / gl_FragCoord.w;
-			fac = (w_fogdensity - z) / (w_fogdensity - w_fogdepthbias);
-		} else {
-			z = w_fogdensity * gl_FragCoord.z / gl_FragCoord.w;
-			z = max(0.0,z-w_fogdepthbias);
-			if (cvar_r_fog_exp2)
-				z *= z;
-			fac = exp2(-(z * 1.442695));
-		}
-
-		fac = (1.0-w_fogalpha) + (clamp(fac, 0.0, 1.0)*w_fogalpha);
-		return regularcolour * fac;
+		if (VOLFOG)
+			return regularcolour * volfog().a;
+		return regularcolour * fogfactor(gl_FragCoord.z / gl_FragCoord.w);
 	}
 	vec4 fog4(in vec4 regularcolour)
 	{
@@ -56,44 +72,14 @@
 	{
 		if (!FOG)
 			return regularcolour;
-
-		float z;
-		float fac;
-
-		if (cvar_r_fog_linear) {
-			z = gl_FragCoord.z / gl_FragCoord.w;
-			fac = (w_fogdensity - z) / (w_fogdensity - w_fogdepthbias);
-		} else {
-			z = w_fogdensity * gl_FragCoord.z / gl_FragCoord.w;
-			z = max(0.0,z-w_fogdepthbias);
-			if (cvar_r_fog_exp2)
-				z *= z;
-			fac = exp2(-(z * 1.442695));
-		}
-
-		fac = (1.0-w_fogalpha) + (clamp(fac, 0.0, 1.0)*w_fogalpha);
+		float fac = VOLFOG ? volfog().a : fogfactor(gl_FragCoord.z / gl_FragCoord.w);
 		return regularcolour * vec4(fac, fac, fac, 1.0);
 	}
 	vec4 fog4blend(in vec4 regularcolour)
 	{
 		if (!FOG)
 			return regularcolour;
-
-		float z;
-		float fac;
-
-		if (cvar_r_fog_linear) {
-			z = gl_FragCoord.z / gl_FragCoord.w;
-			fac = (w_fogdensity - z) / (w_fogdensity - w_fogdepthbias);
-		} else {
-			z = w_fogdensity * gl_FragCoord.z / gl_FragCoord.w;
-			z = max(0.0,z-w_fogdepthbias);
-			if (cvar_r_fog_exp2)
-				z *= z;
-			fac = exp2(-(z * 1.442695));
-		}
-
-		fac = (1.0-w_fogalpha) + (clamp(fac, 0.0, 1.0)*w_fogalpha);
+		float fac = VOLFOG ? volfog().a : fogfactor(gl_FragCoord.z / gl_FragCoord.w);
 		return regularcolour * vec4(1.0, 1.0, 1.0, fac);
 	}
 #endif

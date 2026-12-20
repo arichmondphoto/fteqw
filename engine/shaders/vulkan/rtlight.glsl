@@ -1,3 +1,4 @@
+!!samps volfog
 !!samps diffuse normalmap specular shadowmap upper lower reflectmask reflectcube projectionmap
 !!cvarf r_glsl_offsetmapping=0
 !!cvarf gl_specular=0

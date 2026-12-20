@@ -1435,6 +1435,7 @@ const struct sh_defaultsamplers_s sh_defaultsamplers[] =
 	{"s_deluxemap3",	0},
 #endif
 	{"s_ssao",			1u<<S_SSAO},
+	{"s_volfog",		1u<<S_VOLFOG},
 	{NULL}
 };
 

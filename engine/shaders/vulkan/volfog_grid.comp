@@ -1,0 +1,70 @@
+#version 450
+//vulkan froxel fog: fills a view-aligned 3D grid, one column of slices per invocation, marching away from the eye.
+//each texel holds (fog light gathered from the eye to that depth, transmittance to that depth).
+//the extinction per slice is taken from the standard fog curve, so with no extra lighting or density the
+//result matches the normal fog exactly (exp, exp2, linear, alpha and depth bias included).
+//compiled to vk/vk_volfog_spv.h with:	glslangValidator -V --vn volfog_grid_spv -o ../../vk/vk_volfog_spv.h volfog_grid.comp
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
+
+layout(push_constant, std430) uniform params
+{
+	vec4 eye;			//xyz = view origin
+	vec4 rays[4];		//world-space directions through the view's corners (top-left, top-right, bottom-left, bottom-right), scaled to 1 unit of view depth
+	vec4 fogcolour;		//rgb, alpha
+	vec4 fogparms;		//density, depth bias, curve (0 exp, 1 exp2, 2 linear), unused
+	vec4 slice;			//near, far, slices, unused
+} p;
+
+float fogfactor(float z)
+{	//keep in sync with fogfactor in sys/fog.h
+	float fac;
+	if (p.fogparms.z > 1.5)
+		fac = (p.fogparms.x - z) / (p.fogparms.x - p.fogparms.y);
+	else
+	{
+		z = p.fogparms.x * z;
+		z = max(0.0, z - p.fogparms.y);
+		if (p.fogparms.z > 0.5)
+			z *= z;
+		fac = exp2(-(z * 1.442695));
+	}
+	return (1.0 - p.fogcolour.a) + (clamp(fac, 0.0, 1.0) * p.fogcolour.a);
+}
+
+void main()
+{
+	ivec3 size = imageSize(grid);
+	ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+	if (xy.x >= size.x || xy.y >= size.y)
+		return;
+
+	vec2 uv = (vec2(xy) + 0.5) / vec2(size.xy);
+	vec3 ray = mix(mix(p.rays[0].xyz, p.rays[1].xyz, uv.x), mix(p.rays[2].xyz, p.rays[3].xyz, uv.x), uv.y);
+
+	float near = p.slice.x;
+	float far = p.slice.y;
+	int slices = size.z;
+
+	vec3 gathered = vec3(0.0);
+	float prevtrans = 1.0;
+	float prevz = 0.0;
+	for (int k = 0; k < slices; k++)
+	{
+		float z = near * pow(far / near, float(k) / float(slices - 1));	//view depth of this slice
+		float trans = fogfactor(z);				//transmittance from the eye, as the standard fog sees it
+		trans = min(trans, prevtrans);			//(guards against curves that thin out with distance)
+
+		//the fog that sits between the previous slice and this one scatters its share of light towards the eye.
+		//standard fog: that light is the fog colour. lighting and density will build on this (later phases).
+		vec3 pos = p.eye.xyz + ray * (0.5 * (prevz + z));
+		vec3 inscatter = p.fogcolour.rgb;
+		gathered += inscatter * (prevtrans - trans);
+
+		imageStore(grid, ivec3(xy, k), vec4(gathered, trans));
+		prevtrans = trans;
+		prevz = z;
+	}
+}

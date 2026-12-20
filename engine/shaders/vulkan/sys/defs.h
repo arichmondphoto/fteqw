@@ -28,7 +28,10 @@ layout(std140, binding=0) uniform entityblock
 	vec4 e_colourident;
 	vec4 w_fogcolours;
 	float w_fogdensity;	float w_fogdepthbias;	 vec2 epad7;
+	vec4 w_volfogrect;		//gl_FragCoord.xy*xy+zw = 0-1 position in the fog grid's view
+	vec4 w_volfogslice;		//near, 1/log2(far/near), far, slices
 };
+#define w_volfogactive (epad7.x > 0.5)	//the fog grid (s_volfog) is valid for this view
 #define e_lmscale (e_lmscales[0])
 
 layout(std140, binding=1) uniform lightblock

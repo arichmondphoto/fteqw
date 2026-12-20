@@ -278,6 +278,8 @@ int generatevulkanblobs(struct blobheader *blob, size_t maxblobsize, const char 
 					//view
 					else if (!strcasecmp(arg, "ssao"))
 						blob->defaulttextures |= 1u<<S_SSAO;
+					else if (!strcasecmp(arg, "volfog"))
+						blob->defaulttextures |= 1u<<S_VOLFOG;
 
 					//shader pass
 					else if ((i=atoi(arg)))
@@ -348,7 +350,8 @@ int generatevulkanblobs(struct blobheader *blob, size_t maxblobsize, const char 
 				"uniform sampler2D s_deluxmap3;\n",
 
 				//view
-				"uniform sampler2D s_ssao;\n"
+				"uniform sampler2D s_ssao;\n",
+				"uniform sampler3D s_volfog;\n#define HAVE_VOLFOG\n"
 			};
 			int binding = 2;	//defined in sys/defs.h
 			inheader = 0;
