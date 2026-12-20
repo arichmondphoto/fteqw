@@ -39,7 +39,7 @@ cp "$HERE/FTEQW.icns" "$APP/Contents/Resources/FTEQW.icns"
 mkdir -p "$APP/Contents/Resources/id1"
 cp "$HERE/fte.cfg" "$APP/Contents/Resources/id1/fte.cfg"
 chmod 644 "$APP/Contents/Resources/id1/fte.cfg"
-# QuakeWorld gamecode (built from the GPL Quake source release), which fte.cfg's sv_progs selects.
+# QuakeWorld gamecode (built from the GPL Quake source release), for hosting QuakeWorld-rules games (fte.cfg itself uses progs.dat).
 cp "$HERE/qwprogs.dat" "$APP/Contents/Resources/id1/qwprogs.dat"
 chmod 644 "$APP/Contents/Resources/id1/qwprogs.dat"
 printf 'APPL????' > "$APP/Contents/PkgInfo"

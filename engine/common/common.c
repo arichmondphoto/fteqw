@@ -8895,7 +8895,10 @@ char *version_string(void)
 
 	if (!done)
 	{
-#ifdef OFFICIAL_RELEASE
+#if defined(FTE_RELEASE_VERSION)
+		//this fork's release builds (the release workflow passes the version, MMDDYYYY).
+		Q_snprintfz(s, sizeof(s), "FTE-Forked %s", STRINGIFY(FTE_RELEASE_VERSION));
+#elif defined(OFFICIAL_RELEASE)
 		Q_snprintfz(s, sizeof(s), "%s v%i.%02i", DISTRIBUTION, FTE_VER_MAJOR, FTE_VER_MINOR);
 #elif defined(SVNREVISION) && defined(SVNDATE)
 	#ifdef FTE_BRANCH
