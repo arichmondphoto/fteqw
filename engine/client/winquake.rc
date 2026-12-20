@@ -96,11 +96,7 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_UK
 	IDI_ICON3               ICON                    "bymorphed.ico"
 	IDI_ICON4               ICON                    "q2.ico"
 #else
-	#if defined( _MSC_VER ) && ( _MSC_VER >= 1500 )
-		IDI_ICON1				ICON					"fte_eukara.ico"
-	#else
-		IDI_ICON1				ICON					"fte_eukaranopng.ico"
-	#endif
+	IDI_ICON1				ICON					"fte_forked.ico"	//this fork's icon (from dist/org.fteqw.fteqw.svg), uncompressed so any resource compiler takes it
 	IDI_ICON2               ICON                    "bymorphed.ico"
 	IDI_ICON3               ICON                    "q2.ico"
 #endif

@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>fte-forked</string>
 	<key>CFBundleIconFile</key>
-	<string>FTEQW</string>
+	<string>FTE-Forked</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.arichmondphoto.fte-forked</string>
 	<key>CFBundleInfoDictionaryVersion</key>
