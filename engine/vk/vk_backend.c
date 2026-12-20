@@ -7725,7 +7725,7 @@ static void VKBE_VolFog_Generate(void)
 	VkCommandBufferBeginInfo begininf = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 	VkCommandBufferInheritanceInfo inh = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
 	VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-	float tx, ty, far, near;
+	float tx, ty, zfar, znear;
 	vec3_t right;
 	int i;
 
@@ -7741,11 +7741,11 @@ static void VKBE_VolFog_Generate(void)
 	if (!VKBE_VolFog_Setup())
 		return;
 
-	near = VOLFOG_NEAR;
-	far = max(near*2, r_fog_grid_range.value);
+	znear = VOLFOG_NEAR;
+	zfar = max(znear*2, r_fog_grid_range.value);
 
 	//lit fog: shadowmaps for the chosen lights (their own command buffers, submitted before ours), and this frame's light list.
-	lightoffset = VKBE_FogLights_Update(far);
+	lightoffset = VKBE_FogLights_Update(zfar);
 	{
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
 		static unsigned int seq;
@@ -7759,7 +7759,7 @@ static void VKBE_VolFog_Generate(void)
 		//smoothing: each frame samples the lighting at a different depth within each cell, and blends it with last frame's (reprojected).
 		//last frame's is no good if there wasn't one, the grid changed shape, or we teleported.
 		VectorSubtract(r_refdef.vieworg, volfog.preveye, moved);
-		if (!lit || !weight || volfog.prevnear != near || volfog.prevfar != far || DotProduct(moved, moved) > 256*256)
+		if (!lit || !weight || volfog.prevnear != znear || volfog.prevfar != zfar || DotProduct(moved, moved) > 256*256)
 			volfog.historyvalid = false;
 		if (weight)
 		{	//golden-ratio sequence: evenly covers 0-1 over time.
@@ -7798,7 +7798,7 @@ static void VKBE_VolFog_Generate(void)
 	pc.fogparms[1] = r_refdef.globalfog.depthbias;
 	pc.fogparms[2] = r_fog_linear.ival?2:(r_fog_exp2.ival?1:0);
 	pc.fogparms[3] = 0;
-	Vector4Set(pc.slice, near, far, VOLFOG_SLICES, 0);
+	Vector4Set(pc.slice, znear, zfar, VOLFOG_SLICES, 0);
 
 	if (r_fog_volumetric.ival)
 	{	//volumetric: as thick as standard fog at eye level, thicker below, thinner above. the reference height is eased, so stairs and jumps don't yank the fog around.
@@ -7850,15 +7850,15 @@ static void VKBE_VolFog_Generate(void)
 	VectorCopy(r_refdef.viewaxis[0], volfog.prevfwd);
 	VectorScale(right, 1/tx, volfog.prevright);
 	VectorScale(r_refdef.viewaxis[2], 1/ty, volfog.prevup);
-	volfog.prevnear = near;
-	volfog.prevfar = far;
+	volfog.prevnear = znear;
+	volfog.prevfar = zfar;
 	volfog.parity ^= 1;
 
 	//how the fogged shaders find their texel: gl_FragCoord is in framebuffer pixels, the grid covers the view's rect.
 	Vector4Set(shaderstate.volfog_rect,
 			1.0/r_refdef.pxrect.width, 1.0/r_refdef.pxrect.height,
 			-(float)r_refdef.pxrect.x/r_refdef.pxrect.width, -(float)r_refdef.pxrect.y/r_refdef.pxrect.height);
-	Vector4Set(shaderstate.volfog_slice, near, 1/log2(far/near), far, VOLFOG_SLICES);
+	Vector4Set(shaderstate.volfog_slice, znear, 1/log2(zfar/znear), zfar, VOLFOG_SLICES);
 	shaderstate.volfog_active = true;
 }
 
