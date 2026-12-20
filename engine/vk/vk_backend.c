@@ -7040,7 +7040,9 @@ static struct
 		vec3_t origin;			//to notice if it moved or changed
 		float radius;
 		qboolean selected;		//chosen this frame
+		float fade;				//0-1: lights fade in when they're chosen and out when they're dropped, rather than popping.
 	} slot[FOGLIGHTS_MAX];
+	double lastfadetime;
 	unsigned int refresh;		//round-robin for re-rendering cached map lights
 	model_t *slotmodel;
 
@@ -7596,7 +7598,7 @@ static int VKBE_FogLight_Consider(dlight_t **best, float *bestscore, int count, 
 	return count;
 }
 
-static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned int layer)
+static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned int layer, float fade)
 {
 	extern cvar_t r_shadow_shadowmapping_nearclip, r_shadow_shadowmapping_bias;
 	float m[16];
@@ -7622,7 +7624,7 @@ static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned in
 			bright[r] = cl_lightstyle[l->style].colours[r] * d_lightstylevalue[l->style]/255.0f;
 	}
 	Vector4Set(g->originradius, l->origin[0], l->origin[1], l->origin[2], l->radius);
-	Vector4Set(g->colourlayer, l->color[0]*bright[0], l->color[1]*bright[1], l->color[2]*bright[2], layer);
+	Vector4Set(g->colourlayer, l->color[0]*bright[0]*fade, l->color[1]*bright[1]*fade, l->color[2]*bright[2]*fade, layer);
 }
 
 //picks the lights for this view, makes sure their shadowmaps are current, and writes the light list. returns its offset in the light buffer.
@@ -7650,14 +7652,23 @@ static uint32_t VKBE_FogLights_Update(float range)
 		volfog.slotmodel = cl.worldmodel;
 	}
 
-	//map lights
+	//map lights. ones already in use get a head start, so lights near the cut-off don't swap in and out as the view moves (that flickered).
 	maplights = Sh_FogLights(&nummaplights);
 	for (i = 0; i < nummaplights; i++)
 	{
+		float score;
 		l = &maplights[i];
 		if (l->radius <= 0)
 			continue;
-		nbest = VKBE_FogLight_Consider(best, bestscore, nbest, FOGLIGHTS_STATIC, l, VKBE_FogLight_Score(l, range));
+		score = VKBE_FogLight_Score(l, range);
+		if (score > 0)
+			for (s = 0; s < FOGLIGHTS_STATIC; s++)
+				if (volfog.slot[s].light == l && volfog.slot[s].fade > 0)
+				{
+					score *= 0.6;
+					break;
+				}
+		nbest = VKBE_FogLight_Consider(best, bestscore, nbest, FOGLIGHTS_STATIC, l, score);
 	}
 	//moving lights
 	maxd = bound(0, r_fog_lit_dlights.ival, FOGLIGHTS_DYNAMIC);
@@ -7687,7 +7698,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 			}
 		}
 	}
-	//new ones take the layers of lights that weren't chosen, a few per frame so arriving somewhere new doesn't stall.
+	//new ones take layers that are free, or whose light has finished fading out. a few per frame, so arriving somewhere new doesn't stall.
 	renders = max(1, r_fog_lit_renders.ival);
 	for (n = 0; n < nbest && renders > 0; n++)
 	{
@@ -7695,13 +7706,36 @@ static uint32_t VKBE_FogLights_Update(float range)
 			continue;
 		for (s = 0; s < FOGLIGHTS_STATIC; s++)
 		{
-			if (!volfog.slot[s].selected)
+			if (!volfog.slot[s].selected && (!volfog.slot[s].light || volfog.slot[s].fade <= 0))
 			{
 				VKBE_FogShadow_Render(best[n], s);
 				volfog.slot[s].selected = true;
+				volfog.slot[s].fade = 0;
 				placed[n] = true;
 				renders--;
 				break;
+			}
+		}
+	}
+	//fade chosen lights in and dropped ones out, over about a quarter of a second.
+	{
+		double now = realtime;
+		float step = bound(0, now - volfog.lastfadetime, 0.1) * 4;
+		volfog.lastfadetime = now;
+		for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		{
+			if (!volfog.slot[s].light)
+				continue;
+			if (volfog.slot[s].selected)
+				volfog.slot[s].fade = min(1, volfog.slot[s].fade + step);
+			else
+			{
+				volfog.slot[s].fade -= step;
+				if (volfog.slot[s].fade <= 0)
+				{
+					volfog.slot[s].fade = 0;
+					volfog.slot[s].light = NULL;	//its layer is free
+				}
 			}
 		}
 	}
@@ -7709,7 +7743,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 	for (n = 0; n < FOGLIGHTS_STATIC; n++)
 	{
 		s = volfog.refresh++ % FOGLIGHTS_STATIC;
-		if (volfog.slot[s].selected && volfog.slot[s].light)
+		if (volfog.slot[s].light)
 		{
 			VKBE_FogShadow_Render(volfog.slot[s].light, s);
 			break;
@@ -7724,11 +7758,14 @@ static uint32_t VKBE_FogLights_Update(float range)
 	//the list for the compute shader
 	i = 0;
 	for (s = 0; s < FOGLIGHTS_STATIC; s++)
-		if (volfog.slot[s].selected && volfog.slot[s].light)
-			VKBE_FogLight_Write(&out->light[i++], volfog.slot[s].light, s);
+		if (volfog.slot[s].light && volfog.slot[s].fade > 0)
+		{
+			float f = volfog.slot[s].fade;
+			VKBE_FogLight_Write(&out->light[i++], volfog.slot[s].light, s, f*f*(3-2*f));	//smoothstep
+		}
 	out->header[3] = i;	//map lights first, smoothed over time. moving lights after.
 	for (n = 0; n < ndbest; n++)
-		VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n);
+		VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n, 1);
 	out->header[0] = i;
 
 	VKBE_SelectMode(BEM_STANDARD);
@@ -7804,13 +7841,14 @@ static void VKBE_VolFog_Generate(void)
 	//corner rays, scaled to one unit of view depth (so position = eye + ray*viewdepth). uv (0,0) is the top-left of the view.
 	tx = 1/fabs(r_refdef.m_projection_std[0]);
 	ty = 1/fabs(r_refdef.m_projection_std[5]);
-	VectorNegate(r_refdef.viewaxis[1], right);
+	//(r_refdef.viewaxis isn't filled in for normal views: vpn/vright/vup are the current view's directions.)
+	VectorCopy(vright, right);
 	for (i = 0; i < 4; i++)
 	{
 		float sx = (i&1)?tx:-tx;
 		float sy = (i&2)?-ty:ty;
-		VectorMA(r_refdef.viewaxis[0], sx, right, pc.rays[i]);
-		VectorMA(pc.rays[i], sy, r_refdef.viewaxis[2], pc.rays[i]);
+		VectorMA(vpn, sx, right, pc.rays[i]);
+		VectorMA(pc.rays[i], sy, vup, pc.rays[i]);
 		pc.rays[i][3] = 0;
 	}
 	VectorCopy(r_refdef.vieworg, pc.eye);	pc.eye[3] = 0;
@@ -7869,9 +7907,9 @@ static void VKBE_VolFog_Generate(void)
 
 	//next frame reprojects into this one, and reads what this one wrote.
 	VectorCopy(r_refdef.vieworg, volfog.preveye);
-	VectorCopy(r_refdef.viewaxis[0], volfog.prevfwd);
+	VectorCopy(vpn, volfog.prevfwd);
 	VectorScale(right, 1/tx, volfog.prevright);
-	VectorScale(r_refdef.viewaxis[2], 1/ty, volfog.prevup);
+	VectorScale(vup, 1/ty, volfog.prevup);
 	volfog.prevnear = znear;
 	volfog.prevfar = zfar;
 	volfog.parity ^= 1;
