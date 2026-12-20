@@ -92,7 +92,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
   - **macOS:** `FTE-Forked.app` (Apple Silicon, OpenGL and Vulkan through MoltenVK).
   - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), `id1/fte.cfg`, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
   - **Windows 64:** `fte-forked64.exe` and the same `id1/fte.cfg` as Linux.
-- Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `FTE_CONFIG_EXTRA`).
+- Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `CFLAGS`).
 - The game is named FTE-Forked: `FTE-Forked.app`, with its own bundle id `io.github.arichmondphoto.fte-forked` (macOS-only; it doesn't affect networking), `fte-forked64` and `fte-forked64.exe`. The engine's name as servers see it is unchanged.
 - One icon for all three, made from `dist/org.fteqw.fteqw.svg`: a 256 px PNG for the Linux menu, `FTE-Forked.icns` for the Mac app, and `fte_forked.ico` built into the Windows program.
 
