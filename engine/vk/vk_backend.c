@@ -1591,6 +1591,9 @@ void VKBE_Shutdown(void)
 	if (!shaderstate.inited)
 		return;
 
+	//runs after the swapchain's gone, so nothing in flight still uses the fog's images, buffers or the shadow meshes of its private lights.
+	VKBE_VolFog_Shutdown();
+
 #ifdef RTLIGHTS
 	Sh_Shutdown();
 #endif
@@ -7105,6 +7108,9 @@ void VKBE_VolFog_Shutdown(void)
 	}
 	memset(&volfog, 0, sizeof(volfog));
 	shaderstate.volfog_active = false;
+#ifdef RTLIGHTS
+	Sh_FogLights_Purge();
+#endif
 }
 
 //a view-aligned 3D image the size of the grid, in general layout (written by compute, sampled by shaders), cleared to the given colour.
@@ -7496,6 +7502,11 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 	pxrect_t oprect = r_refdef.pxrect;
 	const dlight_t *olddlight = shaderstate.curdlight;
 	unsigned int oldflags = shaderstate.flags;
+	texnums_t *oldtexnums = shaderstate.curtexnums;
+	batch_t *oldbatch = shaderstate.curbatch;
+	static texnums_t notextures;	//nothing loaded
+	static batch_t nobatch;			//no lightmaps
+	int i;
 	vec4_t oldlightinfo;
 	Vector4Copy(shaderstate.lightinfo, oldlightinfo);
 
@@ -7514,6 +7525,15 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 	rt.restartinfo.pClearValues = &clear;
 	VKBE_RT_Begin(&rt);
 	shaderstate.flags = 0;		//whatever was drawn last may have left depth testing (and thus depth writes) forced off.
+	//the depth-only draws still look at the 'current' surface's textures and batch, which may be nothing at all this early in the frame
+	//(eg: when the last thing drawn was the menu).
+	for (i = 0; i < MAXRLIGHTMAPS; i++)
+	{
+		nobatch.lightmap[i] = -1;
+		nobatch.lmlightstyle[i] = INVALID_LIGHTSTYLE;
+	}
+	shaderstate.curtexnums = &notextures;
+	shaderstate.curbatch = &nobatch;
 	shaderstate.curdlight = l;	//entities skip casting shadows from lights they own (a muzzle flash inside the player).
 	VectorCopy(l->origin, shaderstate.lightinfo);	//for culling entities that can't reach the light.
 	shaderstate.lightinfo[3] = l->radius;
@@ -7521,6 +7541,8 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 	shaderstate.curdlight = olddlight;
 	Vector4Copy(oldlightinfo, shaderstate.lightinfo);
 	shaderstate.flags = oldflags;
+	shaderstate.curtexnums = oldtexnums;
+	shaderstate.curbatch = oldbatch;
 	VKBE_RT_End(&rt);
 	r_refdef.pxrect = oprect;
 

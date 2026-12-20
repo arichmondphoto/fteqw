@@ -323,6 +323,7 @@ qboolean R_CullSphere (vec3_t origin, float radius);
 void Sh_PreGenerateLights(void);
 #ifdef VKQUAKE
 dlight_t *Sh_FogLights(size_t *count);
+void Sh_FogLights_Purge(void);
 void Sh_RenderFogShadowFaces(dlight_t *l, int txsize);
 #endif
 void Sh_PurgeShadowMeshes(void);

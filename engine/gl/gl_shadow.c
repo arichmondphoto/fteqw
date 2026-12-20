@@ -4175,6 +4175,10 @@ static void Sh_FogLights_Free(void)
 	foglights_count = 0;
 	foglights_model = NULL;
 }
+void Sh_FogLights_Purge(void)
+{	//the renderer's going away: the private lights' shadow meshes hold its buffers.
+	Sh_FogLights_Free();
+}
 static dlight_t *Sh_FogLights_Alloc(void)
 {
 	dlight_t *dl;
