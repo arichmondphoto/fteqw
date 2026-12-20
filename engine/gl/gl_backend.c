@@ -115,6 +115,7 @@ static struct {
 		shader_t *ssao_ao;
 		shader_t *ssao_blur;
 		int ssao_w, ssao_h, ssao_fmt;	//current size/format of the rt/$ssao* textures
+		qboolean ssao_prepass;		//BEM_DEPTHONLY is drawing the ssao depth prepass, which wants everything opaque (unlike shadowmaps)
 		texid_t ssao_tex[4];			//depth, occlusion, blur, blur
 		texid_t tex_reflection[R_MAX_RECURSE];	/*basically a portal rendered to texture*/
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
@@ -5716,7 +5717,7 @@ static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 			if (shaderstate.mode == BEM_LIGHT)
 				continue;
 		if (batch->flags & BEF_NOSHADOWS)
-			if (shaderstate.mode == BEM_STENCIL || shaderstate.mode == BEM_DEPTHONLY)	//fixme: depthonly is not just shadows.
+			if (shaderstate.mode == BEM_STENCIL || (shaderstate.mode == BEM_DEPTHONLY && !shaderstate.ssao_prepass))	//the ssao prepass needs the viewmodel etc too, like vulkan's.
 				continue;
 
 		//buildmeshes updates shaders and generates pose information for sufaces that need it.
@@ -5748,7 +5749,7 @@ static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 			if (shaderstate.mode == BEM_LIGHT)
 				continue;
 		if (bs->flags & SHADER_NOSHADOWS)
-			if (shaderstate.mode == BEM_STENCIL || shaderstate.mode == BEM_DEPTHONLY)	//fixme: depthonly is not just shadows.
+			if (shaderstate.mode == BEM_STENCIL || (shaderstate.mode == BEM_DEPTHONLY && !shaderstate.ssao_prepass))	//the ssao prepass needs the viewmodel etc too, like vulkan's.
 				continue;
 		if (bs->flags & SHADER_SKY)
 		{
@@ -6682,7 +6683,9 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 	GLBE_SelectMode(BEM_DEPTHONLY);
 	shaderstate.polyoffset.factor = 0;	//that's for shadowmaps, we want the depth to match the real thing.
 	shaderstate.polyoffset.unit = 0;
+	shaderstate.ssao_prepass = true;
 	GLBE_SubmitMeshes(worldbatches, SHADER_SORT_OPAQUE, SHADER_SORT_OPAQUE);	//(inclusive) alpha-tested stuff is skipped, depthonly can't mask it.
+	shaderstate.ssao_prepass = false;
 	GLBE_SelectMode(BEM_STANDARD);
 
 	mesh = R_SSAO_Mesh();
