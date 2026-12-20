@@ -6610,19 +6610,19 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		shaderstate.ssao_ao = R_RegisterShader("fte_ssao_ao", SUF_NONE,
 				"{\n"
 					"program ssao_ao\n"
+					"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 					"{\n"
 						"map $whiteimage\n"
 						"nodepthtest\n"
-						"cull disable\n"
 					"}\n"
 				"}\n");
 		shaderstate.ssao_blur = R_RegisterShader("fte_ssao_blur", SUF_NONE,
 				"{\n"
 					"program ssao_blur\n"
+					"cull disable\n"	//shader-level: inside the pass it is ignored, and front culling discards the whole quad in gl
 					"{\n"
 						"map $whiteimage\n"
 						"nodepthtest\n"
-						"cull disable\n"
 					"}\n"
 				"}\n");
 	}
@@ -6712,6 +6712,7 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		e = R_SSAO_Entity(i, w, h);
 		VectorCopy(e->glowmod, r_worldentity.glowmod);
 		Vector4Copy(e->shaderRGBAf, r_worldentity.shaderRGBAf);
+		shaderstate.lastuniform = 0;	//same program+entity as the previous pass, but its parameters changed, so they must be resent.
 		GLBE_DrawMesh_Single(shaderstate.ssao_blur, mesh, NULL, BEF_FORCECOLOURMOD);
 	}
 	VectorCopy(oldglowmod, r_worldentity.glowmod);
