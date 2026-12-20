@@ -37,7 +37,7 @@ jobs:
   build:
     needs: version
     strategy:
-      fail-fast: true
+      fail-fast: false  # a failure in one platform shouldn't cancel the others
       matrix:
         include:
           - name: linux64
@@ -98,9 +98,10 @@ jobs:
 
       - name: Build
         working-directory: engine
-        # FTE_RELEASE_VERSION makes the version text read "FTE-Forked MMDDYYYY".
+        # FTE_RELEASE_VERSION makes the version text read "FTE-Forked MMDDYYYY". it goes in CFLAGS, which the makefile
+        # only reads: FTE_CONFIG_EXTRA can't carry it, since the makefile fills that with the libraries to link.
         run: |
-          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} m-rel ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1 FTE_CONFIG_EXTRA="-DFTE_RELEASE_VERSION=$VERSION"
+          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} m-rel ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1 CFLAGS="-DFTE_RELEASE_VERSION=$VERSION"
 
       - name: Package Linux
         if: matrix.name == 'linux64'
