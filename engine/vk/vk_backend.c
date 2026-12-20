@@ -6991,6 +6991,26 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define VOLFOG_HEIGHT	90
 #define VOLFOG_SLICES	64
 #define VOLFOG_NEAR		8
+//lit fog: each light that shines into the fog gets a layer of a depth atlas holding its cube shadowmap (3*2 faces, as rtlights use).
+//map lights keep their layer while they stay selected, so they're rendered once and only refreshed now and then (doors, lifts, monsters).
+//moving lights are re-rendered every frame.
+#define FOGSHADOW_TILE		128		//size of each cube face
+#define FOGLIGHTS_STATIC	16		//map lights
+#define FOGLIGHTS_DYNAMIC	4		//moving lights (muzzle flashes, rockets, explosions...)
+#define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)
+#define FOGLIGHTS_RING		16		//per-frame light lists in flight
+struct foglight_gpu
+{	//std140, matches volfog_grid.comp
+	vec4_t mat[3];			//world -> light space (rows)
+	vec4_t shadowproj;		//as l_shadowmapproj
+	vec4_t originradius;
+	vec4_t colourlayer;		//rgb, atlas layer
+};
+struct foglights_gpu
+{
+	vec4_t header;			//count, unused...
+	struct foglight_gpu light[FOGLIGHTS_MAX];
+};
 static struct
 {
 	qboolean failed;			//no compute support or setup failed. fog stays standard.
@@ -7001,6 +7021,27 @@ static struct
 	VkDescriptorSet set;
 	VkPipelineLayout layout;
 	VkPipeline pipeline;
+
+	//shadow atlas
+	vk_image_t shadow;
+	VkImageView shadowlayerview[FOGLIGHTS_MAX];
+	VkFramebuffer shadowfb[FOGLIGHTS_MAX];
+	struct
+	{
+		dlight_t *light;		//what's in this layer (NULL = nothing)
+		vec3_t origin;			//to notice if it moved or changed
+		float radius;
+		qboolean selected;		//chosen this frame
+	} slot[FOGLIGHTS_MAX];
+	unsigned int refresh;		//round-robin for re-rendering cached map lights
+	model_t *slotmodel;
+
+	//light lists
+	VkBuffer lightbuf;
+	VkDeviceMemory lightmem;
+	qbyte *lightmap;			//persistently mapped
+	VkDeviceSize lightstride;
+	unsigned int lightseq;
 } volfog;
 struct volfog_push
 {
@@ -7023,6 +7064,25 @@ void VKBE_VolFog_Shutdown(void)
 		vkDestroyDescriptorSetLayout(vk.device, volfog.dsl, vkallocationcb);
 	if (volfog.grid.image)
 		VK_DestroyVkTexture(&volfog.grid);
+	{
+		int i;
+		for (i = 0; i < FOGLIGHTS_MAX; i++)
+		{
+			if (volfog.shadowfb[i])
+				vkDestroyFramebuffer(vk.device, volfog.shadowfb[i], vkallocationcb);
+			if (volfog.shadowlayerview[i])
+				vkDestroyImageView(vk.device, volfog.shadowlayerview[i], vkallocationcb);
+		}
+	}
+	if (volfog.shadow.image)
+		VK_DestroyVkTexture(&volfog.shadow);
+	if (volfog.lightbuf)
+		vkDestroyBuffer(vk.device, volfog.lightbuf, vkallocationcb);
+	if (volfog.lightmem)
+	{
+		vkUnmapMemory(vk.device, volfog.lightmem);
+		vkFreeMemory(vk.device, volfog.lightmem, vkallocationcb);
+	}
 	memset(&volfog, 0, sizeof(volfog));
 	shaderstate.volfog_active = false;
 }
@@ -7111,11 +7171,167 @@ static texid_t VKBE_VolFog_Texture(void)
 	return &volfog.q_grid;
 }
 
+//the shadow atlas: a depth array with one 3*2-face layer per fog light, plus per-layer framebuffers to render them.
+static qboolean VKBE_FogShadow_Create(void)
+{
+	VkImageCreateInfo imginfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+	VkImageViewCreateInfo ivci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+	VkSamplerCreateInfo sampinfo = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+	VkFramebufferCreateInfo fbinfo = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+	VkImageMemoryBarrier imb = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+	VkClearDepthStencilValue cleardepth = {1, 0};
+	VkImageSubresourceRange range;
+	VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+	struct vk_fencework *work;
+	unsigned int i;
+
+	if (VKBE_RT_DepthFormatHasStencil(vk.depthformat))
+		aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;	//layout transitions and clears must cover both aspects.
+
+	imginfo.imageType = VK_IMAGE_TYPE_2D;
+	imginfo.format = vk.depthformat;
+	imginfo.extent.width = FOGSHADOW_TILE*3;
+	imginfo.extent.height = FOGSHADOW_TILE*2;
+	imginfo.extent.depth = 1;
+	imginfo.mipLevels = 1;
+	imginfo.arrayLayers = FOGLIGHTS_MAX;
+	imginfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imginfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imginfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	imginfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	imginfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	if (vkCreateImage(vk.device, &imginfo, vkallocationcb, &volfog.shadow.image) != VK_SUCCESS)
+	{
+		volfog.shadow.image = VK_NULL_HANDLE;
+		return false;
+	}
+	DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)volfog.shadow.image, "Fog Shadow Atlas");
+	VK_AllocateBindImageMemory(&volfog.shadow, true);
+
+	//the whole array, for the compute shader
+	ivci.image = volfog.shadow.image;
+	ivci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	ivci.format = imginfo.format;
+	ivci.components.r = VK_COMPONENT_SWIZZLE_R;
+	ivci.components.g = VK_COMPONENT_SWIZZLE_G;
+	ivci.components.b = VK_COMPONENT_SWIZZLE_B;
+	ivci.components.a = VK_COMPONENT_SWIZZLE_A;
+	ivci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	ivci.subresourceRange.baseMipLevel = 0;
+	ivci.subresourceRange.levelCount = 1;
+	ivci.subresourceRange.baseArrayLayer = 0;
+	ivci.subresourceRange.layerCount = FOGLIGHTS_MAX;
+	VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &volfog.shadow.view));
+
+	//each layer, to render into
+	fbinfo.renderPass = VK_GetRenderPass(RP_DEPTHONLY);
+	fbinfo.attachmentCount = 1;
+	fbinfo.width = imginfo.extent.width;
+	fbinfo.height = imginfo.extent.height;
+	fbinfo.layers = 1;
+	for (i = 0; i < FOGLIGHTS_MAX; i++)
+	{
+		ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		ivci.subresourceRange.baseArrayLayer = i;
+		ivci.subresourceRange.layerCount = 1;
+		VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &volfog.shadowlayerview[i]));
+		fbinfo.pAttachments = &volfog.shadowlayerview[i];
+		VkAssert(vkCreateFramebuffer(vk.device, &fbinfo, vkallocationcb, &volfog.shadowfb[i]));
+	}
+
+	//depth comparison, filtered (as rtlights' shadowmaps)
+	sampinfo.minFilter = sampinfo.magFilter = VK_FILTER_LINEAR;
+	sampinfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	sampinfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	sampinfo.mipLodBias = 0.0;
+	sampinfo.anisotropyEnable = VK_FALSE;
+	sampinfo.maxAnisotropy = 1.0;
+	sampinfo.compareEnable = VK_TRUE;
+	sampinfo.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+	sampinfo.minLod = 0;
+	sampinfo.maxLod = 0;
+	sampinfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+	sampinfo.unnormalizedCoordinates = VK_FALSE;
+	VK_CreateSamplerInfo(&sampinfo, &volfog.shadow);
+
+	volfog.shadow.width = imginfo.extent.width;
+	volfog.shadow.height = imginfo.extent.height;
+	volfog.shadow.vkformat = imginfo.format;
+	volfog.shadow.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	//RP_DEPTHONLY's final layout, and where every layer waits.
+
+	//one-off: every layer cleared to 'nothing in the way', and left readable. unused layers still have to be in a valid layout to bind the array.
+	range.aspectMask = aspect;
+	range.baseMipLevel = 0;
+	range.levelCount = 1;
+	range.baseArrayLayer = 0;
+	range.layerCount = FOGLIGHTS_MAX;
+	work = VK_FencedBegin(NULL, 0);
+	imb.srcAccessMask = 0;
+	imb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	imb.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	imb.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	imb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	imb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	imb.image = volfog.shadow.image;
+	imb.subresourceRange = range;
+	vkCmdPipelineBarrier(work->cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &imb);
+	vkCmdClearDepthStencilImage(work->cbuf, volfog.shadow.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cleardepth, 1, &range);
+	imb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	imb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	imb.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	imb.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	vkCmdPipelineBarrier(work->cbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &imb);
+	VK_FencedSubmit(work);
+	return true;
+}
+
+//a small persistently-mapped ring of light lists, one per dispatch, bound with a dynamic offset so nothing in flight gets rewritten.
+static qboolean VKBE_FogLightBuffer_Create(void)
+{
+	VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	VkMemoryRequirements req;
+	VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+	VkDeviceSize align = max(16, vk.limits.minUniformBufferOffsetAlignment);
+	void *map;
+
+	volfog.lightstride = (sizeof(struct foglights_gpu) + align-1) & ~(align-1);
+	bci.size = volfog.lightstride * FOGLIGHTS_RING;
+	bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vkCreateBuffer(vk.device, &bci, vkallocationcb, &volfog.lightbuf) != VK_SUCCESS)
+	{
+		volfog.lightbuf = VK_NULL_HANDLE;
+		return false;
+	}
+	vkGetBufferMemoryRequirements(vk.device, volfog.lightbuf, &req);
+	mai.allocationSize = req.size;
+	mai.memoryTypeIndex = vk_find_memory_try(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	if (mai.memoryTypeIndex == ~0u)
+		return false;
+	if (vkAllocateMemory(vk.device, &mai, vkallocationcb, &volfog.lightmem) != VK_SUCCESS)
+	{
+		volfog.lightmem = VK_NULL_HANDLE;
+		return false;
+	}
+	VkAssert(vkBindBufferMemory(vk.device, volfog.lightbuf, volfog.lightmem, 0));
+	if (vkMapMemory(vk.device, volfog.lightmem, 0, bci.size, 0, &map) != VK_SUCCESS)
+		return false;
+	volfog.lightmap = map;
+	memset(volfog.lightmap, 0, bci.size);
+	return true;
+}
+
 static qboolean VKBE_VolFog_Setup(void)
 {
-	VkDescriptorSetLayoutBinding binding = {0};
+	VkDescriptorSetLayoutBinding binding[3];
 	VkDescriptorSetLayoutCreateInfo dslci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	VkDescriptorPoolSize poolsize = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1};
+	VkDescriptorPoolSize poolsize[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1}};
+	VkDescriptorBufferInfo lightinfo;
+	VkDescriptorImageInfo shadowinfo;
+	VkWriteDescriptorSet writes[3];
+	int i;
 	VkDescriptorPoolCreateInfo dpci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	VkDescriptorSetAllocateInfo dsai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 	VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(struct volfog_push)};
@@ -7137,39 +7353,60 @@ static qboolean VKBE_VolFog_Setup(void)
 	//the graphics queue we use has to do compute too (vulkan guarantees one such family exists, but not that it's the one we picked).
 	vkGetPhysicalDeviceQueueFamilyProperties(vk.gpu, &qcount, qprops);
 	compute = vk.queuefam[0] < qcount && (qprops[vk.queuefam[0]].queueFlags & VK_QUEUE_COMPUTE_BIT);
-	if (!compute || !VKBE_VolFog_Texture())
+	if (!compute || !VKBE_VolFog_Texture() || !VKBE_FogShadow_Create() || !VKBE_FogLightBuffer_Create())
 	{
-		Con_Printf(CON_WARNING"Lit/volumetric fog unavailable: %s. Using standard fog.\n", compute?"couldn't create the fog grid":"the graphics queue has no compute support");
+		Con_Printf(CON_WARNING"Lit/volumetric fog unavailable: %s. Using standard fog.\n", compute?"couldn't create the fog's images or buffers":"the graphics queue has no compute support");
 		volfog.failed = true;
 		return false;
 	}
 
-	binding.binding = 0;
-	binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	binding.descriptorCount = 1;
-	binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-	dslci.bindingCount = 1;
-	dslci.pBindings = &binding;
+	memset(binding, 0, sizeof(binding));
+	binding[0].binding = 0;
+	binding[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;	//the grid
+	binding[1].binding = 1;
+	binding[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;	//this frame's lights
+	binding[2].binding = 2;
+	binding[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;	//their shadowmaps
+	for (i = 0; i < 3; i++)
+	{
+		binding[i].descriptorCount = 1;
+		binding[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+	}
+	dslci.bindingCount = 3;
+	dslci.pBindings = binding;
 	VkAssert(vkCreateDescriptorSetLayout(vk.device, &dslci, vkallocationcb, &volfog.dsl));
 
 	dpci.maxSets = 1;
-	dpci.poolSizeCount = 1;
-	dpci.pPoolSizes = &poolsize;
+	dpci.poolSizeCount = 3;
+	dpci.pPoolSizes = poolsize;
 	VkAssert(vkCreateDescriptorPool(vk.device, &dpci, vkallocationcb, &volfog.pool));
 	dsai.descriptorPool = volfog.pool;
 	dsai.descriptorSetCount = 1;
 	dsai.pSetLayouts = &volfog.dsl;
 	VkAssert(vkAllocateDescriptorSets(vk.device, &dsai, &volfog.set));
 
+	//nothing in the set ever changes (the light list moves via the dynamic offset), so it's written once.
 	imginfo.sampler = VK_NULL_HANDLE;
 	imginfo.imageView = volfog.grid.view;
 	imginfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-	write.dstSet = volfog.set;
-	write.dstBinding = 0;
-	write.descriptorCount = 1;
-	write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	write.pImageInfo = &imginfo;
-	vkUpdateDescriptorSets(vk.device, 1, &write, 0, NULL);
+	lightinfo.buffer = volfog.lightbuf;
+	lightinfo.offset = 0;
+	lightinfo.range = sizeof(struct foglights_gpu);
+	shadowinfo.sampler = volfog.shadow.sampler;
+	shadowinfo.imageView = volfog.shadow.view;
+	shadowinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	for (i = 0; i < 3; i++)
+	{
+		writes[i] = write;
+		writes[i].dstSet = volfog.set;
+		writes[i].dstBinding = i;
+		writes[i].descriptorCount = 1;
+		writes[i].descriptorType = binding[i].descriptorType;
+	}
+	writes[0].pImageInfo = &imginfo;
+	writes[1].pBufferInfo = &lightinfo;
+	writes[2].pImageInfo = &shadowinfo;
+	vkUpdateDescriptorSets(vk.device, 3, writes, 0, NULL);
 
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &volfog.dsl;
@@ -7197,11 +7434,237 @@ static qboolean VKBE_VolFog_Setup(void)
 	return true;
 }
 
+//renders one light's cube shadowmap into its atlas layer. each light is its own nested render target (like ssao's prepass), submitted ahead of the fog's compute work.
+static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
+{
+	struct vk_rendertarg rt;
+	VkClearValue clear;
+	pxrect_t oprect = r_refdef.pxrect;
+	const dlight_t *olddlight = shaderstate.curdlight;
+	unsigned int oldflags = shaderstate.flags;
+	vec4_t oldlightinfo;
+	Vector4Copy(shaderstate.lightinfo, oldlightinfo);
+
+	memset(&rt, 0, sizeof(rt));
+	rt.width = FOGSHADOW_TILE*3;
+	rt.height = FOGSHADOW_TILE*2;
+	rt.rpassflags = RP_SAMPLED;	//nothing else, so the pipelines match RP_DEPTHONLY.
+	clear.depthStencil.depth = 1;
+	clear.depthStencil.stencil = 0;
+	rt.restartinfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+	rt.restartinfo.renderPass = VK_GetRenderPass(RP_DEPTHONLY);
+	rt.restartinfo.framebuffer = volfog.shadowfb[layer];
+	rt.restartinfo.renderArea.extent.width = rt.width;
+	rt.restartinfo.renderArea.extent.height = rt.height;
+	rt.restartinfo.clearValueCount = 1;
+	rt.restartinfo.pClearValues = &clear;
+	VKBE_RT_Begin(&rt);
+	shaderstate.flags = 0;		//whatever was drawn last may have left depth testing (and thus depth writes) forced off.
+	shaderstate.curdlight = l;	//entities skip casting shadows from lights they own (a muzzle flash inside the player).
+	VectorCopy(l->origin, shaderstate.lightinfo);	//for culling entities that can't reach the light.
+	shaderstate.lightinfo[3] = l->radius;
+	Sh_RenderFogShadowFaces(l, FOGSHADOW_TILE);
+	shaderstate.curdlight = olddlight;
+	Vector4Copy(oldlightinfo, shaderstate.lightinfo);
+	shaderstate.flags = oldflags;
+	VKBE_RT_End(&rt);
+	r_refdef.pxrect = oprect;
+
+	volfog.slot[layer].light = l;
+	VectorCopy(l->origin, volfog.slot[layer].origin);
+	volfog.slot[layer].radius = l->radius;
+}
+
+//how much a light matters to the fog in this view (lower is better), or -1 to skip it.
+static float VKBE_FogLight_Score(dlight_t *l, float range)
+{
+	vec3_t d;
+	float dist;
+	int clus;
+	if (l->radius < 48 || (l->flags & LFLAG_NOSHADOWS) || l->fov)
+		return -1;	//tiny lights barely light the fog, and lights that cast no shadows would shine through walls. spotlights aren't handled (yet).
+	if (VectorLength(l->color) <= 0)
+		return -1;
+	if (R_CullSphere(l->origin, l->radius))
+		return -1;	//none of it is in view
+	VectorSubtract(l->origin, r_refdef.vieworg, d);
+	dist = VectorLength(d);
+	if (dist - l->radius > range)
+		return -1;
+	if (r_refdef.scenevis && cl.worldmodel->funcs.ClusterForPoint)
+	{	//if the light's spot can't be seen from here, nor can whatever it lights.
+		clus = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, l->origin, NULL);
+		if (clus >= 0 && !(r_refdef.scenevis[clus>>3] & (1u<<(clus&7))))
+			return -1;
+	}
+	return dist / l->radius;
+}
+
+//keeps the best n lights (lowest scores).
+static int VKBE_FogLight_Consider(dlight_t **best, float *bestscore, int count, int max, dlight_t *l, float score)
+{
+	int i;
+	if (score < 0)
+		return count;
+	if (count == max && score >= bestscore[count-1])
+		return count;
+	if (count < max)
+		count++;
+	for (i = count-1; i > 0 && bestscore[i-1] > score; i--)
+	{
+		best[i] = best[i-1];
+		bestscore[i] = bestscore[i-1];
+	}
+	best[i] = l;
+	bestscore[i] = score;
+	return count;
+}
+
+static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned int layer)
+{
+	extern cvar_t r_shadow_shadowmapping_nearclip, r_shadow_shadowmapping_bias;
+	float m[16];
+	float nc = l->nearclip?l->nearclip:r_shadow_shadowmapping_nearclip.value;
+	float scale = (FOGSHADOW_TILE-4) / (float)FOGSHADOW_TILE;
+	float texw = FOGSHADOW_TILE*3, texh = FOGSHADOW_TILE*2;
+	vec3_t bright = {1,1,1};
+	int r;
+
+	Matrix4x4_CM_LightMatrixFromAxis(m, l->axis[0], l->axis[1], l->axis[2], l->origin);
+	for (r = 0; r < 3; r++)
+		Vector4Set(g->mat[r], m[r], m[4+r], m[8+r], m[12+r]);
+
+	//same as VKBE_SetupForShadowMap, for a full-sized tile.
+	g->shadowproj[0] = scale * (1.0-(1.0/texw)) * 0.5/3.0;
+	g->shadowproj[1] = -scale * (1.0-(1.0/texh)) * 0.5/2.0;
+	g->shadowproj[2] = 0.5*(l->radius+nc)/(nc-l->radius);
+	g->shadowproj[3] = (l->radius*nc)/(nc-l->radius) - r_shadow_shadowmapping_bias.value*nc*(1024/texh);
+
+	if (l->style >= 0 && l->style < cl_max_lightstyles)
+	{	//flickering, switchable and coloured lightstyles, as rtlights apply them.
+		for (r = 0; r < 3; r++)
+			bright[r] = cl_lightstyle[l->style].colours[r] * d_lightstylevalue[l->style]/255.0f;
+	}
+	Vector4Set(g->originradius, l->origin[0], l->origin[1], l->origin[2], l->radius);
+	Vector4Set(g->colourlayer, l->color[0]*bright[0], l->color[1]*bright[1], l->color[2]*bright[2], layer);
+}
+
+//picks the lights for this view, makes sure their shadowmaps are current, and writes the light list. returns its offset in the light buffer.
+static uint32_t VKBE_FogLights_Update(float range)
+{
+	extern cvar_t r_fog_lit, r_fog_lit_dlights, r_fog_lit_renders;
+	dlight_t *maplights, *l;
+	size_t nummaplights, i;
+	dlight_t *best[FOGLIGHTS_STATIC], *dbest[FOGLIGHTS_DYNAMIC];
+	float bestscore[FOGLIGHTS_STATIC], dbestscore[FOGLIGHTS_DYNAMIC];
+	int nbest = 0, ndbest = 0, maxd, renders, n, s;
+	struct foglights_gpu *out;
+	uint32_t offset;
+	qboolean placed[FOGLIGHTS_STATIC];
+
+	offset = (volfog.lightseq++ % FOGLIGHTS_RING) * volfog.lightstride;
+	out = (struct foglights_gpu*)(volfog.lightmap + offset);
+	out->header[0] = 0;
+	if (!r_fog_lit.ival)
+		return offset;	//no lights, just fog.
+
+	if (volfog.slotmodel != cl.worldmodel)
+	{	//new map: whatever the layers held is gone.
+		memset(volfog.slot, 0, sizeof(volfog.slot));
+		volfog.slotmodel = cl.worldmodel;
+	}
+
+	//map lights
+	maplights = Sh_FogLights(&nummaplights);
+	for (i = 0; i < nummaplights; i++)
+	{
+		l = &maplights[i];
+		if (l->radius <= 0)
+			continue;
+		nbest = VKBE_FogLight_Consider(best, bestscore, nbest, FOGLIGHTS_STATIC, l, VKBE_FogLight_Score(l, range));
+	}
+	//moving lights
+	maxd = bound(0, r_fog_lit_dlights.ival, FOGLIGHTS_DYNAMIC);
+	if (maxd)
+	{
+		for (i = 0, l = cl_dlights; i < rtlights_first; i++, l++)
+		{
+			if (l->radius <= 0)
+				continue;
+			ndbest = VKBE_FogLight_Consider(dbest, dbestscore, ndbest, maxd, l, VKBE_FogLight_Score(l, range));
+		}
+	}
+
+	//map lights that already have their shadowmap keep it.
+	for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		volfog.slot[s].selected = false;
+	for (n = 0; n < nbest; n++)
+	{
+		placed[n] = false;
+		for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		{
+			if (volfog.slot[s].light == best[n] && volfog.slot[s].radius == best[n]->radius && VectorCompare(volfog.slot[s].origin, best[n]->origin))
+			{
+				volfog.slot[s].selected = true;
+				placed[n] = true;
+				break;
+			}
+		}
+	}
+	//new ones take the layers of lights that weren't chosen, a few per frame so arriving somewhere new doesn't stall.
+	renders = max(1, r_fog_lit_renders.ival);
+	for (n = 0; n < nbest && renders > 0; n++)
+	{
+		if (placed[n])
+			continue;
+		for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		{
+			if (!volfog.slot[s].selected)
+			{
+				VKBE_FogShadow_Render(best[n], s);
+				volfog.slot[s].selected = true;
+				placed[n] = true;
+				renders--;
+				break;
+			}
+		}
+	}
+	//refresh one cached light per frame, round-robin, so doors, lifts and monsters show up in their shadows.
+	for (n = 0; n < FOGLIGHTS_STATIC; n++)
+	{
+		s = volfog.refresh++ % FOGLIGHTS_STATIC;
+		if (volfog.slot[s].selected && volfog.slot[s].light)
+		{
+			VKBE_FogShadow_Render(volfog.slot[s].light, s);
+			break;
+		}
+	}
+	//moving lights are redrawn every frame.
+	for (n = 0; n < ndbest; n++)
+		VKBE_FogShadow_Render(dbest[n], FOGLIGHTS_STATIC+n);
+	for (n = ndbest; n < FOGLIGHTS_DYNAMIC; n++)
+		volfog.slot[FOGLIGHTS_STATIC+n].light = NULL;
+
+	//the list for the compute shader
+	i = 0;
+	for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		if (volfog.slot[s].selected && volfog.slot[s].light)
+			VKBE_FogLight_Write(&out->light[i++], volfog.slot[s].light, s);
+	for (n = 0; n < ndbest; n++)
+		VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n);
+	out->header[0] = i;
+
+	VKBE_SelectMode(BEM_STANDARD);
+	VKBE_SelectEntity(&r_worldentity);
+	return offset;
+}
+
 //fills the grid for the current view. leaves shaderstate.volfog_active saying whether the fogged shaders should use it.
 static void VKBE_VolFog_Generate(void)
 {
-	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_grid_range, r_fog_exp2, r_fog_linear;
+	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_grid_range, r_fog_exp2, r_fog_linear;
 	struct volfog_push pc;
+	uint32_t lightoffset;
 	VkCommandBuffer cbuf;
 	VkCommandBufferBeginInfo begininf = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 	VkCommandBufferInheritanceInfo inh = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
@@ -7224,6 +7687,11 @@ static void VKBE_VolFog_Generate(void)
 
 	near = VOLFOG_NEAR;
 	far = max(near*2, r_fog_grid_range.value);
+
+	//lit fog: shadowmaps for the chosen lights (their own command buffers, submitted before ours), and this frame's light list.
+	lightoffset = VKBE_FogLights_Update(far);
+	((struct foglights_gpu*)(volfog.lightmap + lightoffset))->header[1] = max(0, r_fog_lit_strength.value);
+	((struct foglights_gpu*)(volfog.lightmap + lightoffset))->header[2] = r_fog_lit_debug.ival;
 
 	//corner rays, scaled to one unit of view depth (so position = eye + ray*viewdepth). uv (0,0) is the top-left of the view.
 	tx = 1/fabs(r_refdef.m_projection_std[0]);
@@ -7251,11 +7719,13 @@ static void VKBE_VolFog_Generate(void)
 	begininf.pInheritanceInfo = &inh;
 	vkBeginCommandBuffer(cbuf, &begininf);
 
-	//anything still reading last frame's grid must finish before we overwrite it.
-	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 0, NULL);
+	//anything still reading last frame's grid must finish before we overwrite it, and the shadowmaps rendered just before us must be finished and visible.
+	mb.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
 
 	vkCmdBindPipeline(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.pipeline);
-	vkCmdBindDescriptorSets(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.layout, 0, 1, &volfog.set, 0, NULL);
+	vkCmdBindDescriptorSets(cbuf, VK_PIPELINE_BIND_POINT_COMPUTE, volfog.layout, 0, 1, &volfog.set, 1, &lightoffset);
 	vkCmdPushConstants(cbuf, volfog.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
 	vkCmdDispatch(cbuf, (VOLFOG_WIDTH+7)/8, (VOLFOG_HEIGHT+7)/8, 1);
 

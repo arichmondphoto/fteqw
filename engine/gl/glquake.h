@@ -321,6 +321,10 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs);
 qboolean R_CullEntityBox(entity_t *e, vec3_t modmins, vec3_t modmaxs);
 qboolean R_CullSphere (vec3_t origin, float radius);
 void Sh_PreGenerateLights(void);
+#ifdef VKQUAKE
+dlight_t *Sh_FogLights(size_t *count);
+void Sh_RenderFogShadowFaces(dlight_t *l, int txsize);
+#endif
 void Sh_PurgeShadowMeshes(void);
 
 #ifdef GLQUAKE

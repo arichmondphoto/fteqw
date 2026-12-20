@@ -529,6 +529,10 @@ cvar_t r_fog_linear							= CVARD ("r_fog_linear", "0", "0: Use Exp/Exp2 fog. 1:
 cvar_t r_fog_exp2							= CVARD ("r_fog_exp2", "1", "Expresses how fog fades with distance. 0 (matching DarkPlaces's default) is typically more realistic, while 1 (matching FitzQuake and others) is more common.");
 cvar_t r_fog_volumetric					= CVARFD ("r_fog_volumetric", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Fog mode.\n0: Standard (the map's normal fog).\n1: Volumetric (fog thickness varies through the space). Ignored by other renderers, which keep standard fog.");
 cvar_t r_fog_lit							= CVARFD ("r_fog_lit", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Lets lights shine into the fog, blocked by walls. Works with either r_fog_volumetric mode. Ignored by other renderers.");
+cvar_t r_fog_lit_strength					= CVARFD ("r_fog_lit_strength", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly lights show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
+cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
+cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty.");
 cvar_t r_fog_grid_range						= CVARFD ("r_fog_grid_range", "4096", CVAR_ARCHIVE, "Experimental, Vulkan only. How far (in quake units) the lit/volumetric fog grid reaches. Fog beyond it continues as standard fog.");
 cvar_t r_fog_permutation					= CVARFD ("r_fog_permutation", "1", CVAR_SHADERSYSTEM, "Renders fog using a material permutation. 0 plays nicer with q3 shaders, but 1 is otherwise a better choice.");
 
@@ -920,6 +924,10 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_volumetric, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_grid_range, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_renders, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);

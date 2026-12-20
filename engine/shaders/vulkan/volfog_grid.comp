@@ -9,6 +9,22 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
 
+//lit fog: the lights shining into the fog, and their cube shadowmaps (one atlas layer each, 3*2 faces, as rtlights use).
+#define MAXLIGHTS 20
+struct foglight
+{
+	vec4 mat[3];		//world -> light space (rows)
+	vec4 shadowproj;	//as l_shadowmapproj
+	vec4 originradius;
+	vec4 colourlayer;	//rgb, atlas layer
+};
+layout(std140, set = 0, binding = 1) uniform lightblock
+{
+	vec4 header;		//x = number of lights, y = brightness of the light in the fog, z = debug mode
+	foglight light[MAXLIGHTS];
+} lights;
+layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
+
 layout(push_constant, std430) uniform params
 {
 	vec4 eye;			//xyz = view origin
@@ -34,6 +50,58 @@ float fogfactor(float z)
 	return (1.0 - p.fogcolour.a) + (clamp(fac, 0.0, 1.0) * p.fogcolour.a);
 }
 
+//how much of light i reaches pos past the walls (0-1). the lookup matches rtlight.glsl's ShadowmapCoord.
+float shadow(int i, vec3 pos)
+{
+	vec4 p4 = vec4(pos, 1.0);
+	vec3 v = vec3(dot(lights.light[i].mat[0], p4), dot(lights.light[i].mat[1], p4), dot(lights.light[i].mat[2], p4));
+	vec3 dir = abs(v);
+	vec3 t = v;
+	float ma = dir.z;
+	vec3 axis = vec3(0.5/3.0, 0.5/2.0, 0.5);
+	if (dir.x > ma)
+	{
+		ma = dir.x;
+		t = v.zyx;
+		axis.x = 0.5;
+	}
+	if (dir.y > ma)
+	{
+		ma = dir.y;
+		t = v.xzy;
+		axis.x = 2.5/3.0;
+	}
+	if (t.z > 0.0)
+	{
+		axis.y = 1.5/2.0;
+		t.z = -t.z;
+	}
+	vec4 proj = lights.light[i].shadowproj;
+	vec3 c = axis + ((proj.xyz*t + vec3(0.0, 0.0, proj.w)) / -t.z);
+	if (lights.header.z == 2.0)
+		c.z = 0.9999;	//debug 2: lit only where the shadowmap is empty
+	return texture(shadowmaps, vec4(c.xy, lights.light[i].colourlayer.w, c.z));
+}
+
+//the light arriving at pos from every fog light, blocked by walls.
+vec3 lighting(vec3 pos)
+{
+	vec3 total = vec3(0.0);
+	int n = int(lights.header.x);
+	for (int i = 0; i < n; i++)
+	{
+		vec3 d = lights.light[i].originradius.xyz - pos;
+		float r = lights.light[i].originradius.w;
+		float atten = 1.0 - length(d)/r;
+		if (atten <= 0.0)
+			continue;
+		atten *= atten;	//concentrated around the light, so lamps get a glow instead of a flat haze.
+		float vis = (lights.header.z == 1.0) ? 1.0 : shadow(i, pos);	//debug 1: ignore walls
+		total += lights.light[i].colourlayer.rgb * (atten * vis);
+	}
+	return total;
+}
+
 void main()
 {
 	ivec3 size = imageSize(grid);
@@ -48,6 +116,11 @@ void main()
 	float far = p.slice.y;
 	int slices = size.z;
 
+	//the fog takes on the colour of the light passing through it, tinted by its own colour (normalised, so dark fog still shows the light).
+	vec3 albedo = p.fogcolour.rgb / max(max(p.fogcolour.r, max(p.fogcolour.g, p.fogcolour.b)), 0.001);
+	float strength = lights.header.y;
+	bool lit = lights.header.x > 0.0;
+
 	vec3 gathered = vec3(0.0);
 	float prevtrans = 1.0;
 	float prevz = 0.0;
@@ -58,9 +131,11 @@ void main()
 		trans = min(trans, prevtrans);			//(guards against curves that thin out with distance)
 
 		//the fog that sits between the previous slice and this one scatters its share of light towards the eye.
-		//standard fog: that light is the fog colour. lighting and density will build on this (later phases).
+		//standard fog: that light is the fog colour. lit fog adds whatever light reaches it.
 		vec3 pos = p.eye.xyz + ray * (0.5 * (prevz + z));
 		vec3 inscatter = p.fogcolour.rgb;
+		if (lit && trans < prevtrans)
+			inscatter += albedo * lighting(pos) * strength;
 		gathered += inscatter * (prevtrans - trans);
 
 		imageStore(grid, ivec3(xy, k), vec4(gathered, trans));
