@@ -83,11 +83,26 @@ float abovefloor(vec3 pos, out float trust)
 	c = clamp(c, vec3(0.0), dims - 1.001);
 	ivec3 i = ivec3(floor(c));
 	vec3 f = c - vec3(i);
-	float fz = mix(mix(mix(floorcell(i+ivec3(0,0,0)), floorcell(i+ivec3(1,0,0)), f.x),
-	                   mix(floorcell(i+ivec3(0,1,0)), floorcell(i+ivec3(1,1,0)), f.x), f.y),
-	               mix(mix(floorcell(i+ivec3(0,0,1)), floorcell(i+ivec3(1,0,1)), f.x),
-	                   mix(floorcell(i+ivec3(0,1,1)), floorcell(i+ivec3(1,1,1)), f.x), f.y), f.z);
-	return pos.z - fz;
+	//blend only cells with a floor: cells inside walls and ceilings have none, and blending them in would make fog pile up against every wall.
+	float fz = 0.0, wsum = 0.0;
+	for (int n = 0; n < 8; n++)
+	{
+		ivec3 o = ivec3(n&1, (n>>1)&1, (n>>2)&1);
+		float v = floorcell(i+o);
+		vec3 wv = mix(1.0-f, f, vec3(o));
+		float w = wv.x*wv.y*wv.z;
+		if (v < 1e29)
+		{
+			fz += v*w;
+			wsum += w;
+		}
+	}
+	if (wsum < 0.001)
+	{	//inside solid: nothing to go on.
+		trust = 0.0;
+		return 0.0;
+	}
+	return pos.z - fz/wsum;
 }
 //how much thicker (or thinner) than standard fog the fog is at pos.
 float density(vec3 pos)

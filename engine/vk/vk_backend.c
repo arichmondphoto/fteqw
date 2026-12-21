@@ -7005,6 +7005,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FLOORMAP_W			128		//floor map cells across (x and y)
 #define FLOORMAP_D			48		//and vertically
 #define FLOORMAP_CELLXY		64		//quake units per cell across: 8192*8192 around the player, so its edge is lost in the distance
+#define FLOORMAP_NONE		1e30f	//a solid cell that isn't just under a floor. keep in sync with volfog_grid.comp
 #define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
 struct foglight_gpu
@@ -7446,7 +7447,7 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 		p[2] = cellz;
 		if (mod->funcs.PointContents(mod, NULL, p) & MASK_WORLDSOLID)
 		{	//inside a wall or floor: belongs to the floor above it, if there was one.
-			col[k] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:cellz;
+			col[k] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:FLOORMAP_NONE;	//just under a floor: that floor. deeper in (walls, ceilings): no floor, so the shader doesn't blend it in.
 			solid[k] = true;
 			k--;
 			continue;
