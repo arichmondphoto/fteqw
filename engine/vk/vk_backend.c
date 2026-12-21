@@ -7023,7 +7023,7 @@ struct foglights_gpu
 	vec4_t prevup;			//scaled by 1/tan(fovy/2)
 	vec4_t prevslice;		//near, 1/log2(far/near), unused, unused
 	vec4_t floorregion;		//volumetric: world-space min corner of the floor map, w = it's valid
-	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size
+	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size, z = height above the floor of standard thickness, w = most thickness
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
 static struct
@@ -7925,7 +7925,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 //fills the grid for the current view. leaves shaderstate.volfog_active saying whether the fogged shaders should use it.
 static void VKBE_VolFog_Generate(void)
 {
-	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind;
+	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
 	struct volfog_push pc;
 	uint32_t lightoffset;
@@ -8014,7 +8014,7 @@ static void VKBE_VolFog_Generate(void)
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
 		VKBE_FloorMap_Update();
 		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
-		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, FLOORMAP_CELL, 0, 0);
+		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, FLOORMAP_CELL, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
 		pc.rays[0][3] = max(8, r_fog_volumetric_height.value);
 		pc.rays[1][3] = bound(0, r_fog_volumetric_noise.value, 1);
 		pc.rays[2][3] = 1.0 / max(32, r_fog_volumetric_size.value);

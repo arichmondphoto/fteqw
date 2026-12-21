@@ -28,7 +28,7 @@ layout(std140, set = 0, binding = 1) uniform lightblock
 	vec4 prevup;		//scaled by 1/tan(fovy/2)
 	vec4 prevslice;		//near, 1/log2(far/near)
 	vec4 floorregion;	//volumetric: world-space min corner of the floor map, w = it's valid
-	vec4 floorinfo;		//x = first cell of the live half, y = cell size
+	vec4 floorinfo;		//x = first cell of the live half, y = cell size, z = height above the floor of standard thickness, w = most thickness
 	foglight light[MAXLIGHTS];
 } lights;
 layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
@@ -90,13 +90,13 @@ float abovefloor(vec3 pos, out float trust)
 //how much thicker (or thinner) than standard fog the fog is at pos.
 float density(vec3 pos)
 {
-	//pooled on the floor: standard thickness at about eye height above the floor below, thicker lower down, thinning out higher up.
+	//pooled on the floor: standard thickness at the midpoint height above the floor below, thicker lower down (up to the cap), thinning out higher up.
 	float m = 1.0;
 	if (lights.floorregion.w > 0.5)
 	{
 		float trust;
-		float h = (abovefloor(pos, trust) - 48.0) / p.rays[0].w;
-		m = mix(1.0, clamp(exp(-h), 0.2, 3.0), trust);
+		float h = (abovefloor(pos, trust) - lights.floorinfo.z) / p.rays[0].w;
+		m = mix(1.0, clamp(exp(-h), 0.2, lights.floorinfo.w), trust);
 	}
 	//slowly drifting patches
 	vec3 q = pos * p.rays[2].w + vec3(1.0, 0.6, 0.15) * (p.slice.w * p.rays[3].w * p.rays[2].w);

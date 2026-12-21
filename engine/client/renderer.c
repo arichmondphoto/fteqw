@@ -534,7 +534,9 @@ cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "2", CVAR_ARCHIVE, "
 cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
 cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95). Smooths banding and flicker in the light from map lights, at the cost of a little lag. 0 disables. Moving lights are never smoothed.");
 cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty.");
-cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "128", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How quickly the fog thins out going up from the floor, in quake units. Smaller keeps it hugging the floor. The fog is standard thickness about eye height above the floor below each spot.");
+cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "128", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How quickly the fog's thickness changes with height around r_fog_volumetric_midpoint, in quake units. Smaller gives a sharper-edged layer.");
+cvar_t r_fog_volumetric_midpoint				= CVARFD ("r_fog_volumetric_midpoint", "48", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How far above the floor the fog is standard thickness, in quake units. Lower sinks the fog towards the floor, higher fills more of the room before it thins.");
+cvar_t r_fog_volumetric_floor				= CVARFD ("r_fog_volumetric_floor", "3", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). The most the fog can thicken near the floor, as a multiple of standard thickness (1 or more).");
 cvar_t r_fog_volumetric_noise				= CVARFD ("r_fog_volumetric_noise", "0.5", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How patchy the fog is, 0-1. 0 is smooth.");
 cvar_t r_fog_volumetric_size				= CVARFD ("r_fog_volumetric_size", "256", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). Size of the fog's patches, in quake units.");
 cvar_t r_fog_volumetric_wind				= CVARFD ("r_fog_volumetric_wind", "12", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How fast the patches drift, in quake units per second.");
@@ -935,6 +937,8 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_smoothing, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_volumetric_height, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_midpoint, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_floor, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_volumetric_noise, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_volumetric_size, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_volumetric_wind, GRAPHICALNICETIES);
