@@ -7019,6 +7019,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FLOORMAP_W			128		//floor map cells across (x and y)
 #define FLOORMAP_D			48		//and vertically
 #define FLOORMAP_CELLXY		64		//quake units per cell across: 8192*8192 around the player, so its edge is lost in the distance
+#define FLOORMAP_LIQUID		1e7f	//a cell under water, slime or lava: stored as FLOORMAP_LIQUID + the liquid's surface height. keep in sync with volfog_grid.comp
 #define FLOORMAP_NONE		1e30f	//a solid cell that isn't just under a floor. keep in sync with volfog_grid.comp
 #define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
@@ -7444,6 +7445,8 @@ static qboolean VKBE_FloorMap_Create(void)
 
 //fills one column of the floor map: for each cell, the height of the floor below it (solid cells take the floor they're part of).
 //one column of floor heights, traced down at a single point. solid[k] marks cells that point finds inside a wall or floor.
+//one column of floor heights, traced down at a single point. solid[k] marks cells that point finds inside a wall or floor.
+//liquids count as floor (fog lies on a pond, not at its bottom), and cells inside them are marked as liquid so they get no fog.
 static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min, float px, float py)
 {
 	model_t *mod = cl.worldmodel;
@@ -7451,7 +7454,9 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 	trace_t tr;
 	int k = FLOORMAP_D-1;
 	float floorz = min[2] - 512;	//'a long way down' until we find something
+	float surfz = -FLOORMAP_NONE;	//the liquid surface the last trace landed on, if it did
 	float cellz;
+	unsigned int c;
 
 	p[0] = px;
 	p[1] = py;
@@ -7459,22 +7464,37 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 	{
 		cellz = min[2] + (k+0.5)*FLOORMAP_CELLZ;
 		p[2] = cellz;
-		if (mod->funcs.PointContents(mod, NULL, p) & MASK_WORLDSOLID)
+		c = mod->funcs.PointContents(mod, NULL, p);
+		if (c & MASK_WORLDSOLID)
 		{	//inside a wall or floor: belongs to the floor above it, if there was one.
 			col[k] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:FLOORMAP_NONE;	//just under a floor: that floor. deeper in (walls, ceilings): no floor, so the shader doesn't blend it in.
 			solid[k] = true;
 			k--;
 			continue;
 		}
-		//open space: find the floor below, and every cell down to it shares it.
+		if (c & MASK_WATER)
+		{	//in a liquid: no fog here. note where its surface is, so the fog stops right at it.
+			if (surfz < cellz)
+				surfz = cellz + FLOORMAP_CELLZ*0.5;	//(started under the surface: assume it's just above)
+			col[k] = FLOORMAP_LIQUID + surfz;
+			solid[k] = false;
+			k--;
+			continue;
+		}
+		//open air: find the floor (or liquid surface) below, and every cell down to it shares it.
 		VectorCopy(p, end);
 		end[2] = min[2] - 512;
 		memset(&tr, 0, sizeof(tr));
-		if (mod->funcs.NativeTrace(mod, 0, NULL, NULL, p, end, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr) && tr.fraction < 1)
+		if (mod->funcs.NativeTrace(mod, 0, NULL, NULL, p, end, vec3_origin, vec3_origin, false, MASK_WORLDSOLID|MASK_WATER, &tr) && tr.fraction < 1)
 			floorz = tr.endpos[2];
 		else
 			floorz = end[2];
 		floorz = min(floorz, cellz);	//(a trace that starts touching a surface may not move at all)
+		{
+			vec3_t below;
+			VectorSet(below, p[0], p[1], floorz - 1);
+			surfz = (mod->funcs.PointContents(mod, NULL, below) & MASK_WATER)?floorz:-FLOORMAP_NONE;
+		}
 		col[k] = floorz;	//this cell always gets it, so we always move on.
 		solid[k] = false;
 		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELLZ > floorz; k--)
@@ -7486,7 +7506,7 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 }
 
 //a cell's floor is the highest floor found under any of a few points across it, so narrow walkways and ledges narrower than a cell still count as floor.
-//points that land inside a wall at that height are ignored, so walls don't drag the floor up beside them.
+//points that land inside a wall at that height are ignored, so walls don't drag the floor up beside them. if any point is in a liquid, the cell is liquid.
 static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 {
 	static const float ofs[5][2] = {{0,0}, {-0.375,-0.375}, {0.375,-0.375}, {-0.375,0.375}, {0.375,0.375}};
@@ -7499,17 +7519,22 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 		VKBE_FloorMap_ColumnAt(col[i], solid[i], min, cx + ofs[i][0]*FLOORMAP_CELLXY, cy + ofs[i][1]*FLOORMAP_CELLXY);
 	for (k = 0; k < FLOORMAP_D; k++)
 	{
-		float best = col[0][k];
+		float best = col[0][k], liquid = -1;
 		qboolean found = !solid[0][k];
-		for (i = 1; i < 5; i++)
+		for (i = 0; i < 5; i++)
 		{
 			if (solid[i][k])
 				continue;
+			if (col[i][k] >= FLOORMAP_LIQUID*0.5)
+			{
+				liquid = max(liquid, col[i][k]);
+				continue;
+			}
 			if (!found || col[i][k] > best)
 				best = col[i][k];
 			found = true;
 		}
-		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = best;
+		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (liquid >= 0)?liquid:best;
 	}
 }
 
@@ -8096,12 +8121,14 @@ static void VKBE_VolFog_GenerateGrid(void)
 	slices = bound(64, (int)(1 + 63 * log(zfar/znear) / log(4096.0/VOLFOG_NEAR) + 0.5), VOLFOG_SLICES);
 	Vector4Set(pc.slice, znear, zfar, slices, 0);
 
-	if (r_fog_volumetric.ival)
-	{	//volumetric: thickness follows the floor below each spot (from the floor map), and drifts.
+	{	//the floor map: where the floors and liquids are. liquids get no fog in either mode, and volumetric fog pools on the floors.
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
 		VKBE_FloorMap_Update();
 		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
 		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, 0, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
+	}
+	if (r_fog_volumetric.ival)
+	{	//volumetric: thickness follows the floor below each spot (from the floor map), and drifts.
 		pc.rays[0][3] = max(8, r_fog_volumetric_height.value);
 		pc.rays[1][3] = bound(0, r_fog_volumetric_noise.value, 1);
 		pc.rays[2][3] = 1.0 / max(32, r_fog_volumetric_size.value);

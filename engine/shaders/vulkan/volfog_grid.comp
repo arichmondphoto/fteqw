@@ -73,8 +73,10 @@ float floorcell(ivec3 c)
 {
 	return floorz[int(lights.floorinfo.x) + (c.z*FLOORMAP_W + c.y)*FLOORMAP_W + c.x];
 }
-//how high pos is above the floor below it (from the floor map, blended between cells), and how much to trust that (fading out past the map's edges).
-float abovefloor(vec3 pos, out float trust)
+//how high pos is above the floor below it (from the floor map, blended between cells), how much to trust that (fading out past the map's edges),
+//and how much of pos is in a liquid (water, slime, lava: no fog there).
+#define FLOORMAP_LIQUID 1e7	//keep in sync with vk_backend.c
+float abovefloor(vec3 pos, out float trust, out float liquid)
 {
 	vec3 c = (pos - lights.floorregion.xyz) / FLOORMAP_CELL - 0.5;
 	vec3 dims = vec3(FLOORMAP_W, FLOORMAP_W, FLOORMAP_D);
@@ -84,41 +86,50 @@ float abovefloor(vec3 pos, out float trust)
 	ivec3 i = ivec3(floor(c));
 	vec3 f = c - vec3(i);
 	//blend only cells with a floor: cells inside walls and ceilings have none, and blending them in would make fog pile up against every wall.
-	float fz = 0.0, wsum = 0.0;
+	float fz = 0.0, wsum = 0.0, lsum = 0.0, osum = 0.0;
 	for (int n = 0; n < 8; n++)
 	{
 		ivec3 o = ivec3(n&1, (n>>1)&1, (n>>2)&1);
 		float v = floorcell(i+o);
 		vec3 wv = mix(1.0-f, f, vec3(o));
 		float w = wv.x*wv.y*wv.z;
-		if (v < 1e29)
-		{
-			fz += v*w;
-			wsum += w;
+		if (v >= 1e29)
+			continue;	//solid
+		osum += w;
+		if (v >= FLOORMAP_LIQUID*0.5)
+		{	//a liquid cell: pos is in it if it's below the surface. (above it, the cell above has the surface as its floor.)
+			if (pos.z < v - FLOORMAP_LIQUID)
+				lsum += w;
+			continue;
 		}
+		fz += v*w;
+		wsum += w;
 	}
+	liquid = (osum > 0.001) ? lsum / osum : 0.0;
+	liquid *= trust;
 	if (wsum < 0.001)
-	{	//inside solid: nothing to go on.
+	{	//inside solid or liquid: nothing to go on.
 		trust = 0.0;
 		return 0.0;
 	}
 	return pos.z - fz/wsum;
 }
-//how much thicker (or thinner) than standard fog the fog is at pos.
-float density(vec3 pos)
+//how much thicker (or thinner) than standard fog the fog is at pos. no fog at all in liquids.
+float density(vec3 pos, bool volumetric)
 {
+	if (lights.floorregion.w < 0.5)
+		return 1.0;	//no floor map yet
+	float trust, liquid;
+	float above = abovefloor(pos, trust, liquid);
+	if (!volumetric)
+		return 1.0 - liquid;
 	//pooled on the floor: standard thickness at the midpoint height above the floor below, thicker lower down (up to the cap), thinning out higher up.
-	float m = 1.0;
-	if (lights.floorregion.w > 0.5)
-	{
-		float trust;
-		float h = (abovefloor(pos, trust) - lights.floorinfo.z) / p.rays[0].w;
-		m = mix(1.0, clamp(exp(-h), 0.2, lights.floorinfo.w), trust);
-	}
+	float h = (above - lights.floorinfo.z) / p.rays[0].w;
+	float m = mix(1.0, clamp(exp(-h), 0.2, lights.floorinfo.w), trust);
 	//slowly drifting patches
 	vec3 q = pos * p.rays[2].w + vec3(1.0, 0.6, 0.15) * (p.slice.w * p.rays[3].w * p.rays[2].w);
 	float n = vnoise(q)*0.65 + vnoise(q*2.03 + 17.0)*0.35;
-	return m * mix(1.0, n*2.0, p.rays[1].w);
+	return m * mix(1.0, n*2.0, p.rays[1].w) * (1.0 - liquid);
 }
 
 float fogfactor(float z)
@@ -249,23 +260,15 @@ void main()
 			}
 		}
 
+		//the standard fog's extinction between the slices, scaled by how thick the fog is here (thicker or thinner in volumetric mode, none in liquids).
 		float trans;
-		float thick = 1.0;
-		if (volumetric)
-		{	//the standard fog's extinction between the slices, scaled by how thick the fog is here.
-			float optical = -log(max(fogfactor(z), 1e-6));
-			float d = max(optical - prevoptical, 0.0);
-			prevoptical = optical;
-			thick = density(pos);
-			if (usehist)
-				thick = mix(hist.w, thick, lights.temporal.y);
-			trans = prevtrans * exp(-d * thick);
-		}
-		else
-		{
-			trans = fogfactor(z);				//transmittance from the eye, as the standard fog sees it
-			trans = min(trans, prevtrans);		//(guards against curves that thin out with distance)
-		}
+		float optical = -log(max(fogfactor(z), 1e-6));
+		float d = max(optical - prevoptical, 0.0);
+		prevoptical = optical;
+		float thick = density(pos, volumetric);
+		if (usehist)
+			thick = mix(hist.w, thick, lights.temporal.y);
+		trans = prevtrans * exp(-d * thick);
 
 		//the fog that sits between the previous slice and this one scatters its share of light towards the eye.
 		//standard fog: that light is the fog colour. lit fog adds whatever light reaches it.
