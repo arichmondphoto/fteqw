@@ -7739,6 +7739,10 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 }
 
 //how much a light matters to the fog in this view (lower is better), or -1 to skip it.
+//what can be seen from where the viewer stands, whichever way they face. (the scene's own vis follows the view direction, which made lights drop out and fade back in as the view turned.)
+static qbyte *foglight_pvs;
+static pvsbuffer_t foglight_pvsbuf;
+
 static float VKBE_FogLight_Score(dlight_t *l, float range)
 {
 	vec3_t d;
@@ -7748,16 +7752,15 @@ static float VKBE_FogLight_Score(dlight_t *l, float range)
 		return -1;	//tiny lights barely light the fog, and lights that cast no shadows would shine through walls. spotlights aren't handled (yet).
 	if (VectorLength(l->color) <= 0)
 		return -1;
-	if (R_CullSphere(l->origin, l->radius))
-		return -1;	//none of it is in view
+	//(lights off to the side are kept: dropping them made them fade back in whenever the view turned towards them.)
 	VectorSubtract(l->origin, r_refdef.vieworg, d);
 	dist = VectorLength(d);
 	if (dist - l->radius > range)
 		return -1;
-	if (r_refdef.scenevis && cl.worldmodel->funcs.ClusterForPoint)
+	if (foglight_pvs && cl.worldmodel->funcs.ClusterForPoint)
 	{	//if the light's spot can't be seen from here, nor can whatever it lights.
 		clus = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, l->origin, NULL);
-		if (clus >= 0 && !(r_refdef.scenevis[clus>>3] & (1u<<(clus&7))))
+		if (clus >= 0 && !(foglight_pvs[clus>>3] & (1u<<(clus&7))))
 			return -1;
 	}
 	return dist / l->radius;
@@ -7835,6 +7838,14 @@ static uint32_t VKBE_FogLights_Update(float range)
 	{	//new map: whatever the layers held is gone.
 		memset(volfog.slot, 0, sizeof(volfog.slot));
 		volfog.slotmodel = cl.worldmodel;
+	}
+
+	foglight_pvs = NULL;
+	if (cl.worldmodel->funcs.ClusterForPoint && cl.worldmodel->funcs.ClusterPVS)
+	{
+		int viewclus = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, r_refdef.vieworg, NULL);
+		if (viewclus >= 0)
+			foglight_pvs = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, viewclus, &foglight_pvsbuf, PVM_FAST);
 	}
 
 	//map lights. ones already in use get a head start, so lights near the cut-off don't swap in and out as the view moves (that flickered).
