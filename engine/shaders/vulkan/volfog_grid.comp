@@ -27,16 +27,22 @@ layout(std140, set = 0, binding = 1) uniform lightblock
 	vec4 prevright;		//scaled by 1/tan(fovx/2)
 	vec4 prevup;		//scaled by 1/tan(fovy/2)
 	vec4 prevslice;		//near, 1/log2(far/near)
+	vec4 floorregion;	//volumetric: world-space min corner of the floor map, w = it's valid
+	vec4 floorinfo;		//x = first cell of the live half, y = cell size
 	foglight light[MAXLIGHTS];
 } lights;
 layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
 //the light from map lights reaching each cell: this frame's (smoothed) and last frame's, swapped each frame.
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D lightingout;
 layout(set = 0, binding = 4) uniform sampler3D lightinghistory;
+//volumetric: the height of the floor below each cell of a coarse map around the player (64*64*32 cells).
+layout(std430, set = 0, binding = 5) readonly buffer floorblock { float floorz[]; };
+#define FLOORMAP_W 64
+#define FLOORMAP_D 32
 
 layout(push_constant, std430) uniform params
 {
-	vec4 eye;			//xyz = view origin, w = volumetric: the height the fog matches standard thickness at (eye level, eased)
+	vec4 eye;			//xyz = view origin
 	vec4 rays[4];		//world-space directions through the view's corners (top-left, top-right, bottom-left, bottom-right), scaled to 1 unit of view depth
 						//their w: volumetric height scale, noise amount, noise frequency, wind speed
 	vec4 fogcolour;		//rgb, alpha
@@ -61,12 +67,37 @@ float vnoise(vec3 q)
 	           mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
 	               mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
 }
+float floorcell(ivec3 c)
+{
+	return floorz[int(lights.floorinfo.x) + (c.z*FLOORMAP_W + c.y)*FLOORMAP_W + c.x];
+}
+//how high pos is above the floor below it (from the floor map, blended between cells), and how much to trust that (fading out past the map's edges).
+float abovefloor(vec3 pos, out float trust)
+{
+	vec3 c = (pos - lights.floorregion.xyz) / lights.floorinfo.y - 0.5;
+	vec3 dims = vec3(FLOORMAP_W, FLOORMAP_W, FLOORMAP_D);
+	vec3 outside = max(-c, c - (dims - 1.0));
+	trust = 1.0 - clamp(max(outside.x, max(outside.y, outside.z)) / 4.0, 0.0, 1.0);
+	c = clamp(c, vec3(0.0), dims - 1.001);
+	ivec3 i = ivec3(floor(c));
+	vec3 f = c - vec3(i);
+	float fz = mix(mix(mix(floorcell(i+ivec3(0,0,0)), floorcell(i+ivec3(1,0,0)), f.x),
+	                   mix(floorcell(i+ivec3(0,1,0)), floorcell(i+ivec3(1,1,0)), f.x), f.y),
+	               mix(mix(floorcell(i+ivec3(0,0,1)), floorcell(i+ivec3(1,0,1)), f.x),
+	                   mix(floorcell(i+ivec3(0,1,1)), floorcell(i+ivec3(1,1,1)), f.x), f.y), f.z);
+	return pos.z - fz;
+}
 //how much thicker (or thinner) than standard fog the fog is at pos.
 float density(vec3 pos)
 {
-	//standard thickness at the reference height, thicker below it, thinning out above.
-	float h = (pos.z - p.eye.w) / p.rays[0].w;
-	float m = clamp(exp(-h), 0.3, 2.5);
+	//pooled on the floor: standard thickness at about eye height above the floor below, thicker lower down, thinning out higher up.
+	float m = 1.0;
+	if (lights.floorregion.w > 0.5)
+	{
+		float trust;
+		float h = (abovefloor(pos, trust) - 48.0) / p.rays[0].w;
+		m = mix(1.0, clamp(exp(-h), 0.2, 3.0), trust);
+	}
 	//slowly drifting patches
 	vec3 q = pos * p.rays[2].w + vec3(1.0, 0.6, 0.15) * (p.slice.w * p.rays[3].w * p.rays[2].w);
 	float n = vnoise(q)*0.65 + vnoise(q*2.03 + 17.0)*0.35;

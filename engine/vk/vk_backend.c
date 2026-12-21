@@ -7002,6 +7002,10 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FOGLIGHTS_DYNAMIC	4		//moving lights (muzzle flashes, rockets, explosions...)
 #define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)
 #define FOGLIGHTS_RING		16		//per-frame light lists in flight
+#define FLOORMAP_W			64		//floor map cells across (x and y)
+#define FLOORMAP_D			32		//and vertically
+#define FLOORMAP_CELL		32		//quake units per cell: 2048*2048*1024 around the player
+#define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
 struct foglight_gpu
 {	//std140, matches volfog_grid.comp
 	vec4_t mat[3];			//world -> light space (rows)
@@ -7018,6 +7022,8 @@ struct foglights_gpu
 	vec4_t prevright;		//scaled by 1/tan(fovx/2)
 	vec4_t prevup;			//scaled by 1/tan(fovy/2)
 	vec4_t prevslice;		//near, 1/log2(far/near), unused, unused
+	vec4_t floorregion;		//volumetric: world-space min corner of the floor map, w = it's valid
+	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
 static struct
@@ -7052,10 +7058,25 @@ static struct
 	VkDescriptorSet sets[2];	//one per ping-pong parity
 	unsigned int parity;
 	qboolean historyvalid;
-	float zref;					//volumetric: the height the fog matches standard fog's thickness at (eye level, eased)
-	qboolean zrefvalid;
 	vec3_t preveye, prevfwd, prevright, prevup;
 	float prevnear, prevfar;
+
+	//volumetric: a coarse 3D map around the player of the floor height below each cell, so fog can pool on every floor.
+	//built on the cpu a few hundred columns per frame into the spare half of a double-buffered gpu buffer, then swapped in.
+	struct
+	{
+		VkBuffer buf;
+		VkDeviceMemory mem;
+		float *map;				//persistently mapped, 2*FLOORMAP_CELLS floats
+		int live;				//which half the shader reads
+		qboolean valid;			//the live half holds a finished map
+		vec3_t livemin;
+		qboolean building;
+		vec3_t buildmin;
+		int nextcol;
+		int framessinceswap;
+		model_t *model;
+	} floor;
 
 	//light lists
 	VkBuffer lightbuf;
@@ -7101,6 +7122,13 @@ void VKBE_VolFog_Shutdown(void)
 	}
 	if (volfog.shadow.image)
 		VK_DestroyVkTexture(&volfog.shadow);
+	if (volfog.floor.buf)
+		vkDestroyBuffer(vk.device, volfog.floor.buf, vkallocationcb);
+	if (volfog.floor.mem)
+	{
+		vkUnmapMemory(vk.device, volfog.floor.mem);
+		vkFreeMemory(vk.device, volfog.floor.mem, vkallocationcb);
+	}
 	if (volfog.lightbuf)
 		vkDestroyBuffer(vk.device, volfog.lightbuf, vkallocationcb);
 	if (volfog.lightmem)
@@ -7365,15 +7393,129 @@ static qboolean VKBE_FogLightBuffer_Create(void)
 	return true;
 }
 
+//the floor map's storage: two halves, the shader reads one while the cpu fills the other.
+static qboolean VKBE_FloorMap_Create(void)
+{
+	VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	VkMemoryRequirements req;
+	VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+	void *map;
+	bci.size = sizeof(float) * FLOORMAP_CELLS * 2;
+	bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vkCreateBuffer(vk.device, &bci, vkallocationcb, &volfog.floor.buf) != VK_SUCCESS)
+	{
+		volfog.floor.buf = VK_NULL_HANDLE;
+		return false;
+	}
+	vkGetBufferMemoryRequirements(vk.device, volfog.floor.buf, &req);
+	mai.allocationSize = req.size;
+	mai.memoryTypeIndex = vk_find_memory_try(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	if (mai.memoryTypeIndex == ~0u)
+		return false;
+	if (vkAllocateMemory(vk.device, &mai, vkallocationcb, &volfog.floor.mem) != VK_SUCCESS)
+	{
+		volfog.floor.mem = VK_NULL_HANDLE;
+		return false;
+	}
+	VkAssert(vkBindBufferMemory(vk.device, volfog.floor.buf, volfog.floor.mem, 0));
+	if (vkMapMemory(vk.device, volfog.floor.mem, 0, bci.size, 0, &map) != VK_SUCCESS)
+		return false;
+	volfog.floor.map = map;
+	memset(volfog.floor.map, 0, bci.size);
+	return true;
+}
+
+//fills one column of the floor map: for each cell, the height of the floor below it (solid cells take the floor they're part of).
+static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
+{
+	model_t *mod = cl.worldmodel;
+	vec3_t p, end;
+	trace_t tr;
+	int k = FLOORMAP_D-1;
+	float floorz = min[2] - 512;	//'a long way down' until we find something
+	float cellz;
+
+	p[0] = min[0] + (x+0.5)*FLOORMAP_CELL;
+	p[1] = min[1] + (y+0.5)*FLOORMAP_CELL;
+	while (k >= 0)
+	{
+		cellz = min[2] + (k+0.5)*FLOORMAP_CELL;
+		p[2] = cellz;
+		if (mod->funcs.PointContents(mod, NULL, p) & MASK_WORLDSOLID)
+		{	//inside a wall or floor: belongs to the floor above it, if there was one.
+			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (floorz < cellz+FLOORMAP_CELL && floorz > min[2]-512)?floorz:cellz;
+			k--;
+			continue;
+		}
+		//open space: find the floor below, and every cell down to it shares it.
+		VectorCopy(p, end);
+		end[2] = min[2] - 512;
+		memset(&tr, 0, sizeof(tr));
+		if (mod->funcs.NativeTrace(mod, 0, NULL, NULL, p, end, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr) && tr.fraction < 1)
+			floorz = tr.endpos[2];
+		else
+			floorz = end[2];
+		floorz = min(floorz, cellz);	//(a trace that starts touching a surface may not move at all)
+		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;	//this cell always gets it, so we always move on.
+		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELL > floorz; k--)
+			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;
+	}
+}
+
+//keeps the floor map centred on the player: rebuilds it (spread over a few frames) when the player's moved far enough from its centre.
+static void VKBE_FloorMap_Update(void)
+{
+	vec3_t want;
+	int i, cols;
+	if (!volfog.floor.map || !cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED || !cl.worldmodel->funcs.NativeTrace || !cl.worldmodel->funcs.PointContents)
+		return;
+	if (volfog.floor.model != cl.worldmodel)
+	{	//new map: the old one means nothing.
+		volfog.floor.model = cl.worldmodel;
+		volfog.floor.valid = false;
+		volfog.floor.building = false;
+	}
+	volfog.floor.framessinceswap++;
+
+	//centre on the player's view, snapped so it only moves now and then.
+	for (i = 0; i < 3; i++)
+		want[i] = floor(r_refdef.vieworg[i] / 256 + 0.5) * 256 - ((i==2)?FLOORMAP_D:FLOORMAP_W)*FLOORMAP_CELL/2;
+
+	if (!volfog.floor.building)
+	{
+		qboolean stale = !volfog.floor.valid ||
+			fabs(want[0]-volfog.floor.livemin[0]) > 384 || fabs(want[1]-volfog.floor.livemin[1]) > 384 || fabs(want[2]-volfog.floor.livemin[2]) > 256;
+		if (!stale || volfog.floor.framessinceswap < 4)	//(the spare half may still be in use by frames in flight for a few frames after a swap)
+			return;
+		VectorCopy(want, volfog.floor.buildmin);
+		volfog.floor.nextcol = 0;
+		volfog.floor.building = true;
+	}
+
+	//a few hundred columns per frame: the whole map takes about 8 frames. the first one is done in one go, so fog has floors straight away.
+	cols = volfog.floor.valid?512:FLOORMAP_W*FLOORMAP_W;
+	for (; cols > 0 && volfog.floor.nextcol < FLOORMAP_W*FLOORMAP_W; cols--, volfog.floor.nextcol++)
+		VKBE_FloorMap_Column(volfog.floor.map + (!volfog.floor.live)*FLOORMAP_CELLS, volfog.floor.buildmin, volfog.floor.nextcol%FLOORMAP_W, volfog.floor.nextcol/FLOORMAP_W);
+	if (volfog.floor.nextcol == FLOORMAP_W*FLOORMAP_W)
+	{	//finished: swap it in.
+		volfog.floor.live = !volfog.floor.live;
+		VectorCopy(volfog.floor.buildmin, volfog.floor.livemin);
+		volfog.floor.valid = true;
+		volfog.floor.building = false;
+		volfog.floor.framessinceswap = 0;
+	}
+}
+
 static qboolean VKBE_VolFog_Setup(void)
 {
-	VkDescriptorSetLayoutBinding binding[5];
+	VkDescriptorSetLayoutBinding binding[6];
 	VkDescriptorSetLayoutCreateInfo dslci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-	VkDescriptorPoolSize poolsize[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}};
+	VkDescriptorPoolSize poolsize[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2}, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}};
 	VkDescriptorSetLayout layouts[2];
-	VkDescriptorBufferInfo lightinfo;
+	VkDescriptorBufferInfo lightinfo, floorinfo;
 	VkDescriptorImageInfo shadowinfo, lightoutinfo[2], historyinfo[2];
-	VkWriteDescriptorSet writes[10];
+	VkWriteDescriptorSet writes[12];
 	int i, p;
 	VkDescriptorPoolCreateInfo dpci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 	VkDescriptorSetAllocateInfo dsai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -7398,7 +7540,8 @@ static qboolean VKBE_VolFog_Setup(void)
 	compute = vk.queuefam[0] < qcount && (qprops[vk.queuefam[0]].queueFlags & VK_QUEUE_COMPUTE_BIT);
 	if (!compute || !VKBE_VolFog_Texture() || !VKBE_FogShadow_Create() || !VKBE_FogLightBuffer_Create() ||
 		!VKBE_VolFog_Create3D(&volfog.lighting[0], &volfog.q_lighting[0], "Fog Lighting 0", 0, 0, 0, 0) ||
-		!VKBE_VolFog_Create3D(&volfog.lighting[1], &volfog.q_lighting[1], "Fog Lighting 1", 0, 0, 0, 0))
+		!VKBE_VolFog_Create3D(&volfog.lighting[1], &volfog.q_lighting[1], "Fog Lighting 1", 0, 0, 0, 0) ||
+		!VKBE_FloorMap_Create())
 	{
 		Con_Printf(CON_WARNING"Lit/volumetric fog unavailable: %s. Using standard fog.\n", compute?"couldn't create the fog's images or buffers":"the graphics queue has no compute support");
 		volfog.failed = true;
@@ -7416,17 +7559,19 @@ static qboolean VKBE_VolFog_Setup(void)
 	binding[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;	//this frame's map-light lighting
 	binding[4].binding = 4;
 	binding[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;	//last frame's, to smooth with
-	for (i = 0; i < 5; i++)
+	binding[5].binding = 5;
+	binding[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;	//volumetric: the floor map
+	for (i = 0; i < 6; i++)
 	{
 		binding[i].descriptorCount = 1;
 		binding[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 	}
-	dslci.bindingCount = 5;
+	dslci.bindingCount = 6;
 	dslci.pBindings = binding;
 	VkAssert(vkCreateDescriptorSetLayout(vk.device, &dslci, vkallocationcb, &volfog.dsl));
 
 	dpci.maxSets = 2;
-	dpci.poolSizeCount = 3;
+	dpci.poolSizeCount = 4;
 	dpci.pPoolSizes = poolsize;
 	VkAssert(vkCreateDescriptorPool(vk.device, &dpci, vkallocationcb, &volfog.pool));
 	layouts[0] = layouts[1] = volfog.dsl;
@@ -7445,6 +7590,9 @@ static qboolean VKBE_VolFog_Setup(void)
 	shadowinfo.sampler = volfog.shadow.sampler;
 	shadowinfo.imageView = volfog.shadow.view;
 	shadowinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	floorinfo.buffer = volfog.floor.buf;
+	floorinfo.offset = 0;
+	floorinfo.range = VK_WHOLE_SIZE;
 	for (p = 0; p < 2; p++)
 	{
 		lightoutinfo[p].sampler = VK_NULL_HANDLE;
@@ -7453,22 +7601,23 @@ static qboolean VKBE_VolFog_Setup(void)
 		historyinfo[p].sampler = volfog.lighting[!p].sampler;
 		historyinfo[p].imageView = volfog.lighting[!p].view;
 		historyinfo[p].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-		for (i = 0; i < 5; i++)
+		for (i = 0; i < 6; i++)
 		{
-			VkWriteDescriptorSet *w = &writes[p*5+i];
+			VkWriteDescriptorSet *w = &writes[p*6+i];
 			*w = write;
 			w->dstSet = volfog.sets[p];
 			w->dstBinding = i;
 			w->descriptorCount = 1;
 			w->descriptorType = binding[i].descriptorType;
 		}
-		writes[p*5+0].pImageInfo = &imginfo;
-		writes[p*5+1].pBufferInfo = &lightinfo;
-		writes[p*5+2].pImageInfo = &shadowinfo;
-		writes[p*5+3].pImageInfo = &lightoutinfo[p];
-		writes[p*5+4].pImageInfo = &historyinfo[p];
+		writes[p*6+0].pImageInfo = &imginfo;
+		writes[p*6+1].pBufferInfo = &lightinfo;
+		writes[p*6+2].pImageInfo = &shadowinfo;
+		writes[p*6+3].pImageInfo = &lightoutinfo[p];
+		writes[p*6+4].pImageInfo = &historyinfo[p];
+		writes[p*6+5].pBufferInfo = &floorinfo;
 	}
-	vkUpdateDescriptorSets(vk.device, 10, writes, 0, NULL);
+	vkUpdateDescriptorSets(vk.device, 12, writes, 0, NULL);
 
 	plci.setLayoutCount = 1;
 	plci.pSetLayouts = &volfog.dsl;
@@ -7861,27 +8010,18 @@ static void VKBE_VolFog_Generate(void)
 	Vector4Set(pc.slice, znear, zfar, VOLFOG_SLICES, 0);
 
 	if (r_fog_volumetric.ival)
-	{	//volumetric: as thick as standard fog at eye level, thicker below, thinner above. the reference height is eased, so stairs and jumps don't yank the fog around.
-		float feet = r_refdef.vieworg[2];
-		static double lasttime;
-		double dt = bound(0, realtime - lasttime, 0.25);
-		lasttime = realtime;
-		if (!volfog.zrefvalid || fabs(feet - volfog.zref) > 512)
-			volfog.zref = feet;	//first frame, or teleported
-		else
-			volfog.zref += (feet - volfog.zref) * min(1, dt*0.5);	//about two seconds to settle
-		volfog.zrefvalid = true;
-
-		pc.eye[3] = volfog.zref;
-		pc.rays[0][3] = max(16, r_fog_volumetric_height.value);
+	{	//volumetric: thickness follows the floor below each spot (from the floor map), and drifts.
+		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
+		VKBE_FloorMap_Update();
+		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
+		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, FLOORMAP_CELL, 0, 0);
+		pc.rays[0][3] = max(8, r_fog_volumetric_height.value);
 		pc.rays[1][3] = bound(0, r_fog_volumetric_noise.value, 1);
 		pc.rays[2][3] = 1.0 / max(32, r_fog_volumetric_size.value);
 		pc.rays[3][3] = r_fog_volumetric_wind.value;
 		pc.fogparms[3] = 1;
 		pc.slice[3] = fmod(realtime, 100000.0);
 	}
-	else
-		volfog.zrefvalid = false;
 
 	cbuf = VK_AllocFrameCBuf();
 	begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
