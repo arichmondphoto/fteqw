@@ -49,6 +49,18 @@
 			return regularcolour;
 		if (VOLFOG)
 		{
+	#ifdef HAVE_VOLFOG
+			if (w_volfogdebug)
+			{	//red = across the grid, green = down it, blue = depth slice. should be smooth gradients filling the whole view.
+				vec2 uv = gl_FragCoord.xy * w_volfogrect.xy + w_volfogrect.zw;
+				float z = gl_FragCoord.z / gl_FragCoord.w;
+				float s = log2(max(z, w_volfogslice.x) / w_volfogslice.x) * w_volfogslice.y;
+				vec3 c = vec3(uv, clamp(s, 0.0, 1.0));
+				if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+					c = vec3(1.0, 1.0, 1.0);	//outside the grid
+				return c;
+			}
+	#endif
 			vec4 g = volfog();
 			return regularcolour * g.a + g.rgb;
 		}

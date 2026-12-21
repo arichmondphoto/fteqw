@@ -4824,7 +4824,10 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 
 	cbe->w_fogdensity = r_refdef.globalfog.density;
 	cbe->w_fogdepthbias = r_refdef.globalfog.depthbias;
-	Vector2Set(cbe->pad7, (shaderstate.volfog_active && !r_refdef.recurse)?1:0, 0);
+	{
+		extern cvar_t r_fog_lit_debug;
+		Vector2Set(cbe->pad7, (shaderstate.volfog_active && !r_refdef.recurse)?1:0, (r_fog_lit_debug.ival==3)?1:0);	//[1]: r_fog_lit_debug 3, show where each pixel reads the grid
+	}
 	Vector4Copy(shaderstate.volfog_rect, cbe->w_volfogrect);
 	Vector4Copy(shaderstate.volfog_slice, cbe->w_volfogslice);
 
@@ -8110,6 +8113,22 @@ static void VKBE_VolFog_Generate(void)
 			-(float)r_refdef.pxrect.x/r_refdef.pxrect.width, -(float)r_refdef.pxrect.y/r_refdef.pxrect.height);
 	Vector4Set(shaderstate.volfog_slice, znear, 1/log2(zfar/znear), zfar, slices);
 	shaderstate.volfog_active = true;
+
+	if (r_fog_lit_debug.ival == 3)
+	{	//r_fog_lit_debug 3: report the sizes that line the grid up with the screen.
+		static double nextreport;
+		if (realtime > nextreport)
+		{
+			nextreport = realtime + 2;
+			Con_Printf("fog grid: view rect %i %i %ix%i (maxheight %i), render target %ux%u, vid %ix%i, fb %ix%i, pixel %ix%i\n",
+				r_refdef.pxrect.x, r_refdef.pxrect.y, r_refdef.pxrect.width, r_refdef.pxrect.height, r_refdef.pxrect.maxheight,
+				vk.rendertarg?vk.rendertarg->width:0, vk.rendertarg?vk.rendertarg->height:0,
+				(int)vid.width, (int)vid.height, (int)vid.fbpwidth, (int)vid.fbpheight, (int)vid.pixelwidth, (int)vid.pixelheight);
+			Con_Printf("fog grid: setpos %g %g %g %g %g %g (map %s)\n",
+				r_refdef.vieworg[0], r_refdef.vieworg[1], r_refdef.vieworg[2], r_refdef.viewangles[0], r_refdef.viewangles[1], r_refdef.viewangles[2],
+				cl.worldmodel?cl.worldmodel->name:"");
+		}
+	}
 }
 
 void VKBE_DrawWorld (batch_t **worldbatches)
