@@ -4583,6 +4583,14 @@ static void VKBE_SetupLightCBuffer(dlight_t *dl, vec3_t colour, vec3_t axis[3])
 
 
 //also updates the entity constant buffer
+//r_fog_lit_debug 3 bookkeeping: why the grid wasn't used, counted between reports.
+static struct
+{
+	int frames, subviews, offdraws;
+	qboolean inscene;	//between the main view's fog setup and the end of its world drawing
+	int noworld, nodensity, underwater, projection, setupfail;
+} volfogdbg;
+
 static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *fte_restrict mod)
 {
 	int i;
@@ -4827,6 +4835,9 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 	{
 		extern cvar_t r_fog_lit_debug;
 		Vector2Set(cbe->pad7, (shaderstate.volfog_active && !r_refdef.recurse)?1:0, (r_fog_lit_debug.ival==3)?1:0);	//[1]: r_fog_lit_debug 3, show where each pixel reads the grid
+		extern cvar_t r_fog_lit, r_fog_volumetric;
+		if (r_fog_lit_debug.ival == 3 && volfogdbg.inscene && shaderstate.mode == BEM_STANDARD && !shaderstate.volfog_active && !r_refdef.recurse && r_refdef.globalfog.density && (r_fog_lit.ival || r_fog_volumetric.ival))
+			volfogdbg.offdraws++;	//fogged, but the main view's grid is off
 	}
 	Vector4Copy(shaderstate.volfog_rect, cbe->w_volfogrect);
 	Vector4Copy(shaderstate.volfog_slice, cbe->w_volfogslice);
@@ -7974,7 +7985,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 }
 
 //fills the grid for the current view. leaves shaderstate.volfog_active saying whether the fogged shaders should use it.
-static void VKBE_VolFog_Generate(void)
+static void VKBE_VolFog_GenerateGrid(void)
 {
 	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
@@ -7988,17 +7999,40 @@ static void VKBE_VolFog_Generate(void)
 	vec3_t right;
 	int i, slices;
 
+	if (r_refdef.recurse)
+	{
+		volfogdbg.subviews++;
+		return;
+	}	//reflections, refractions and portals are drawn partway through the main view: leave its grid switched on (they use standard fog themselves, see the entity uniforms). switching it off here dropped the rest of the main view to standard fog whenever water or a portal was on screen.
 	shaderstate.volfog_active = false;
 	if (!r_fog_volumetric.ival && !r_fog_lit.ival)
 		return;	//standard fog: the normal formula, untouched.
-	if (r_refdef.recurse || (r_refdef.flags & RDF_NOWORLDMODEL) || !r_refdef.globalfog.density)
+	volfogdbg.frames++;
+	if (r_refdef.flags & RDF_NOWORLDMODEL)
+	{
+		volfogdbg.noworld++;
 		return;
+	}
+	if (!r_refdef.globalfog.density)
+	{
+		volfogdbg.nodensity++;
+		return;
+	}
 	if ((r_refdef.flags & RDF_UNDERWATER) && cl.fog[FOGTYPE_WATER].density)
+	{
+		volfogdbg.underwater++;
 		return;	//water fog stays standard.
+	}
 	if (!r_refdef.m_projection_std[11] || !r_refdef.m_projection_std[0] || !r_refdef.m_projection_std[5])
+	{
+		volfogdbg.projection++;
 		return;	//not a normal perspective view.
+	}
 	if (!VKBE_VolFog_Setup())
+	{
+		volfogdbg.setupfail++;
 		return;
+	}
 
 	znear = VOLFOG_NEAR;
 	zfar = max(znear*2, r_fog_grid_range.value);
@@ -8124,11 +8158,24 @@ static void VKBE_VolFog_Generate(void)
 				r_refdef.pxrect.x, r_refdef.pxrect.y, r_refdef.pxrect.width, r_refdef.pxrect.height, r_refdef.pxrect.maxheight,
 				vk.rendertarg?vk.rendertarg->width:0, vk.rendertarg?vk.rendertarg->height:0,
 				(int)vid.width, (int)vid.height, (int)vid.fbpwidth, (int)vid.fbpheight, (int)vid.pixelwidth, (int)vid.pixelheight);
+			Con_Printf("fog grid: %i views, %i reflection/portal views; grid off for %i fogged draws in main views; skipped: %i no world, %i no fog density, %i underwater, %i odd projection, %i setup failed\n",
+				volfogdbg.frames, volfogdbg.subviews, volfogdbg.offdraws, volfogdbg.noworld, volfogdbg.nodensity, volfogdbg.underwater, volfogdbg.projection, volfogdbg.setupfail);
+			memset(&volfogdbg, 0, sizeof(volfogdbg));
 			Con_Printf("fog grid: setpos %g %g %g %g %g %g (map %s)\n",
 				r_refdef.vieworg[0], r_refdef.vieworg[1], r_refdef.vieworg[2], r_refdef.viewangles[0], r_refdef.viewangles[1], r_refdef.viewangles[2],
 				cl.worldmodel?cl.worldmodel->name:"");
 		}
 	}
+}
+
+//the grid switch lives in the per-entity uniforms, which are only rewritten when the entity changes. make sure the next draw writes them afresh,
+//else whatever entity was current before this (often the world itself) keeps the old switch, and the view drops to standard fog depending on what happens to be drawn first.
+static void VKBE_VolFog_Generate(void)
+{
+	VKBE_VolFog_GenerateGrid();
+	shaderstate.curentity = NULL;
+	if (!r_refdef.recurse)
+		volfogdbg.inscene = true;
 }
 
 void VKBE_DrawWorld (batch_t **worldbatches)
@@ -8250,6 +8297,8 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 		RQ_RenderBatchClear();
 
 	shaderstate.tex_ssao = oldssao;
+	if (!r_refdef.recurse)
+		volfogdbg.inscene = false;
 }
 
 void VKBE_VBO_Begin(vbobctx_t *ctx, size_t maxsize)
