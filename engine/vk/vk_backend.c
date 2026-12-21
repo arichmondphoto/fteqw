@@ -6992,7 +6992,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 //the compute work goes in its own command buffer, submitted ahead of the scene (like ssao's passes).
 #define VOLFOG_WIDTH	160
 #define VOLFOG_HEIGHT	90
-#define VOLFOG_SLICES	64
+#define VOLFOG_SLICES	128		//room for long ranges: the number used scales with the range (64 at 4096)
 #define VOLFOG_NEAR		8
 //lit fog: each light that shines into the fog gets a layer of a depth atlas holding its cube shadowmap (3*2 faces, as rtlights use).
 //map lights keep their layer while they stay selected, so they're rendered once and only refreshed now and then (doors, lifts, monsters).
@@ -7002,9 +7002,10 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FOGLIGHTS_DYNAMIC	4		//moving lights (muzzle flashes, rockets, explosions...)
 #define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)
 #define FOGLIGHTS_RING		16		//per-frame light lists in flight
-#define FLOORMAP_W			64		//floor map cells across (x and y)
-#define FLOORMAP_D			32		//and vertically
-#define FLOORMAP_CELL		32		//quake units per cell: 2048*2048*1024 around the player
+#define FLOORMAP_W			128		//floor map cells across (x and y)
+#define FLOORMAP_D			48		//and vertically
+#define FLOORMAP_CELLXY		64		//quake units per cell across: 8192*8192 around the player, so its edge is lost in the distance
+#define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
 struct foglight_gpu
 {	//std140, matches volfog_grid.comp
@@ -7436,15 +7437,15 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 	float floorz = min[2] - 512;	//'a long way down' until we find something
 	float cellz;
 
-	p[0] = min[0] + (x+0.5)*FLOORMAP_CELL;
-	p[1] = min[1] + (y+0.5)*FLOORMAP_CELL;
+	p[0] = min[0] + (x+0.5)*FLOORMAP_CELLXY;
+	p[1] = min[1] + (y+0.5)*FLOORMAP_CELLXY;
 	while (k >= 0)
 	{
-		cellz = min[2] + (k+0.5)*FLOORMAP_CELL;
+		cellz = min[2] + (k+0.5)*FLOORMAP_CELLZ;
 		p[2] = cellz;
 		if (mod->funcs.PointContents(mod, NULL, p) & MASK_WORLDSOLID)
 		{	//inside a wall or floor: belongs to the floor above it, if there was one.
-			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (floorz < cellz+FLOORMAP_CELL && floorz > min[2]-512)?floorz:cellz;
+			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:cellz;
 			k--;
 			continue;
 		}
@@ -7458,7 +7459,7 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 			floorz = end[2];
 		floorz = min(floorz, cellz);	//(a trace that starts touching a surface may not move at all)
 		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;	//this cell always gets it, so we always move on.
-		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELL > floorz; k--)
+		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELLZ > floorz; k--)
 			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;
 	}
 }
@@ -7480,12 +7481,12 @@ static void VKBE_FloorMap_Update(void)
 
 	//centre on the player's view, snapped so it only moves now and then.
 	for (i = 0; i < 3; i++)
-		want[i] = floor(r_refdef.vieworg[i] / 256 + 0.5) * 256 - ((i==2)?FLOORMAP_D:FLOORMAP_W)*FLOORMAP_CELL/2;
+		want[i] = floor(r_refdef.vieworg[i] / 256 + 0.5) * 256 - ((i==2)?FLOORMAP_D*FLOORMAP_CELLZ:FLOORMAP_W*FLOORMAP_CELLXY)/2;
 
 	if (!volfog.floor.building)
 	{
 		qboolean stale = !volfog.floor.valid ||
-			fabs(want[0]-volfog.floor.livemin[0]) > 384 || fabs(want[1]-volfog.floor.livemin[1]) > 384 || fabs(want[2]-volfog.floor.livemin[2]) > 256;
+			fabs(want[0]-volfog.floor.livemin[0]) > 1024 || fabs(want[1]-volfog.floor.livemin[1]) > 1024 || fabs(want[2]-volfog.floor.livemin[2]) > 256;
 		if (!stale || volfog.floor.framessinceswap < 4)	//(the spare half may still be in use by frames in flight for a few frames after a swap)
 			return;
 		VectorCopy(want, volfog.floor.buildmin);
@@ -7493,8 +7494,8 @@ static void VKBE_FloorMap_Update(void)
 		volfog.floor.building = true;
 	}
 
-	//a few hundred columns per frame: the whole map takes about 8 frames. the first one is done in one go, so fog has floors straight away.
-	cols = volfog.floor.valid?512:FLOORMAP_W*FLOORMAP_W;
+	//a thousand columns per frame: the whole map takes about 16 frames. the first one is done in one go, so fog has floors straight away.
+	cols = volfog.floor.valid?1024:FLOORMAP_W*FLOORMAP_W;
 	for (; cols > 0 && volfog.floor.nextcol < FLOORMAP_W*FLOORMAP_W; cols--, volfog.floor.nextcol++)
 		VKBE_FloorMap_Column(volfog.floor.map + (!volfog.floor.live)*FLOORMAP_CELLS, volfog.floor.buildmin, volfog.floor.nextcol%FLOORMAP_W, volfog.floor.nextcol/FLOORMAP_W);
 	if (volfog.floor.nextcol == FLOORMAP_W*FLOORMAP_W)
@@ -7935,7 +7936,7 @@ static void VKBE_VolFog_Generate(void)
 	VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 	float tx, ty, zfar, znear;
 	vec3_t right;
-	int i;
+	int i, slices;
 
 	shaderstate.volfog_active = false;
 	if (!r_fog_volumetric.ival && !r_fog_lit.ival)
@@ -7959,7 +7960,7 @@ static void VKBE_VolFog_Generate(void)
 		static unsigned int seq;
 		vec3_t moved;
 		float weight = bound(0, r_fog_lit_smoothing.value, 0.95);
-		qboolean lit = lights->header[0] > 0;
+		qboolean lit = lights->header[0] > 0 || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
 
 		lights->header[1] = max(0, r_fog_lit_strength.value);
 		lights->header[2] = r_fog_lit_debug.ival;
@@ -8007,14 +8008,16 @@ static void VKBE_VolFog_Generate(void)
 	pc.fogparms[1] = r_refdef.globalfog.depthbias;
 	pc.fogparms[2] = r_fog_linear.ival?2:(r_fog_exp2.ival?1:0);
 	pc.fogparms[3] = 0;
-	Vector4Set(pc.slice, znear, zfar, VOLFOG_SLICES, 0);
+	//keep each slice the same fraction of the distance as 64 slices at the default range, so long ranges don't get coarse slices.
+	slices = bound(64, (int)(1 + 63 * log(zfar/znear) / log(4096.0/VOLFOG_NEAR) + 0.5), VOLFOG_SLICES);
+	Vector4Set(pc.slice, znear, zfar, slices, 0);
 
 	if (r_fog_volumetric.ival)
 	{	//volumetric: thickness follows the floor below each spot (from the floor map), and drifts.
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
 		VKBE_FloorMap_Update();
 		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
-		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, FLOORMAP_CELL, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
+		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, 0, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
 		pc.rays[0][3] = max(8, r_fog_volumetric_height.value);
 		pc.rays[1][3] = bound(0, r_fog_volumetric_noise.value, 1);
 		pc.rays[2][3] = 1.0 / max(32, r_fog_volumetric_size.value);
@@ -8058,7 +8061,7 @@ static void VKBE_VolFog_Generate(void)
 	Vector4Set(shaderstate.volfog_rect,
 			1.0/r_refdef.pxrect.width, 1.0/r_refdef.pxrect.height,
 			-(float)r_refdef.pxrect.x/r_refdef.pxrect.width, -(float)r_refdef.pxrect.y/r_refdef.pxrect.height);
-	Vector4Set(shaderstate.volfog_slice, znear, 1/log2(zfar/znear), zfar, VOLFOG_SLICES);
+	Vector4Set(shaderstate.volfog_slice, znear, 1/log2(zfar/znear), zfar, slices);
 	shaderstate.volfog_active = true;
 }
 

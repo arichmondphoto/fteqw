@@ -27,7 +27,7 @@
 		vec2 uv = gl_FragCoord.xy * w_volfogrect.xy + w_volfogrect.zw;
 		float slices = w_volfogslice.w;
 		float s = log2(max(z, w_volfogslice.x) / w_volfogslice.x) * w_volfogslice.y;	//0 at the first slice, 1 at the last
-		vec4 g = texture(s_volfog, vec3(uv, (clamp(s, 0.0, 1.0)*(slices-1.0)+0.5)/slices));
+		vec4 g = texture(s_volfog, vec3(uv, (clamp(s, 0.0, 1.0)*(slices-1.0)+0.5)/float(textureSize(s_volfog, 0).z)));	//(the range may only use some of the image's slices)
 		if (z > w_volfogslice.z)
 		{	//past the grid: the rest of the standard fog, seen through what the grid already gathered.
 			float far = fogfactor(w_volfogslice.z);
