@@ -219,7 +219,7 @@ void main()
 	float prevoptical = 0.0;	//standard fog's optical depth to the previous slice
 
 	//the fog takes on the colour of the light passing through it, tinted by its own colour (normalised, so dark fog still shows the light).
-	vec3 albedo = p.fogcolour.rgb / max(max(p.fogcolour.r, max(p.fogcolour.g, p.fogcolour.b)), 0.001);
+	vec3 albedo = p.fogcolour.rgb;	//lit fog is tinted by the fog colour as it is, so it's as bright as the map's fog colour (scaled by r_fog_lit_strength)
 	float strength = lights.header.y;
 	bool lit = lights.header.x > 0.0;
 	int numlights = int(lights.header.x);
