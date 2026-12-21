@@ -7428,7 +7428,8 @@ static qboolean VKBE_FloorMap_Create(void)
 }
 
 //fills one column of the floor map: for each cell, the height of the floor below it (solid cells take the floor they're part of).
-static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
+//one column of floor heights, traced down at a single point. solid[k] marks cells that point finds inside a wall or floor.
+static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min, float px, float py)
 {
 	model_t *mod = cl.worldmodel;
 	vec3_t p, end;
@@ -7437,15 +7438,16 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 	float floorz = min[2] - 512;	//'a long way down' until we find something
 	float cellz;
 
-	p[0] = min[0] + (x+0.5)*FLOORMAP_CELLXY;
-	p[1] = min[1] + (y+0.5)*FLOORMAP_CELLXY;
+	p[0] = px;
+	p[1] = py;
 	while (k >= 0)
 	{
 		cellz = min[2] + (k+0.5)*FLOORMAP_CELLZ;
 		p[2] = cellz;
 		if (mod->funcs.PointContents(mod, NULL, p) & MASK_WORLDSOLID)
 		{	//inside a wall or floor: belongs to the floor above it, if there was one.
-			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:cellz;
+			col[k] = (floorz < cellz+FLOORMAP_CELLZ && floorz > min[2]-512)?floorz:cellz;
+			solid[k] = true;
 			k--;
 			continue;
 		}
@@ -7458,9 +7460,41 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 		else
 			floorz = end[2];
 		floorz = min(floorz, cellz);	//(a trace that starts touching a surface may not move at all)
-		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;	//this cell always gets it, so we always move on.
+		col[k] = floorz;	//this cell always gets it, so we always move on.
+		solid[k] = false;
 		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELLZ > floorz; k--)
-			out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = floorz;
+		{
+			col[k] = floorz;
+			solid[k] = false;
+		}
+	}
+}
+
+//a cell's floor is the highest floor found under any of a few points across it, so narrow walkways and ledges narrower than a cell still count as floor.
+//points that land inside a wall at that height are ignored, so walls don't drag the floor up beside them.
+static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
+{
+	static const float ofs[5][2] = {{0,0}, {-0.375,-0.375}, {0.375,-0.375}, {-0.375,0.375}, {0.375,0.375}};
+	float col[5][FLOORMAP_D];
+	qboolean solid[5][FLOORMAP_D];
+	int i, k;
+	float cx = min[0] + (x+0.5)*FLOORMAP_CELLXY;
+	float cy = min[1] + (y+0.5)*FLOORMAP_CELLXY;
+	for (i = 0; i < 5; i++)
+		VKBE_FloorMap_ColumnAt(col[i], solid[i], min, cx + ofs[i][0]*FLOORMAP_CELLXY, cy + ofs[i][1]*FLOORMAP_CELLXY);
+	for (k = 0; k < FLOORMAP_D; k++)
+	{
+		float best = col[0][k];
+		qboolean found = !solid[0][k];
+		for (i = 1; i < 5; i++)
+		{
+			if (solid[i][k])
+				continue;
+			if (!found || col[i][k] > best)
+				best = col[i][k];
+			found = true;
+		}
+		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = best;
 	}
 }
 
@@ -7495,7 +7529,7 @@ static void VKBE_FloorMap_Update(void)
 	}
 
 	//a thousand columns per frame: the whole map takes about 16 frames. the first one is done in one go, so fog has floors straight away.
-	cols = volfog.floor.valid?1024:FLOORMAP_W*FLOORMAP_W;
+	cols = volfog.floor.valid?256:FLOORMAP_W*FLOORMAP_W;	//(each column is five traces)
 	for (; cols > 0 && volfog.floor.nextcol < FLOORMAP_W*FLOORMAP_W; cols--, volfog.floor.nextcol++)
 		VKBE_FloorMap_Column(volfog.floor.map + (!volfog.floor.live)*FLOORMAP_CELLS, volfog.floor.buildmin, volfog.floor.nextcol%FLOORMAP_W, volfog.floor.nextcol/FLOORMAP_W);
 	if (volfog.floor.nextcol == FLOORMAP_W*FLOORMAP_W)
@@ -7824,7 +7858,8 @@ static uint32_t VKBE_FogLights_Update(float range)
 	maxd = bound(0, r_fog_lit_dlights.ival, FOGLIGHTS_DYNAMIC);
 	if (maxd)
 	{
-		for (i = 0, l = cl_dlights; i < rtlights_first; i++, l++)
+		//moving lights live below RTL_FIRST, from rtlights_first up. the map's own lights are above it.
+		for (i = rtlights_first, l = cl_dlights+rtlights_first; i < RTL_FIRST && i < rtlights_max; i++, l++)
 		{
 			if (l->radius <= 0)
 				continue;

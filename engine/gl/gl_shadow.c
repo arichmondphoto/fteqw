@@ -4194,10 +4194,10 @@ dlight_t *Sh_FogLights(size_t *count)
 	*count = 0;
 	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
 		return NULL;
-	if (rtlights_max > rtlights_first)
-	{	//use the realtime lights the map already has.
-		*count = rtlights_max - rtlights_first;
-		return cl_dlights + rtlights_first;
+	if (rtlights_max > RTL_FIRST)
+	{	//use the realtime lights the map already has. (only the map's: moving lights like muzzle flashes sit below RTL_FIRST, and are handled separately.)
+		*count = rtlights_max - RTL_FIRST;
+		return cl_dlights + RTL_FIRST;
 	}
 	if (foglights_model != cl.worldmodel)
 	{
