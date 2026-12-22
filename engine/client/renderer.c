@@ -525,6 +525,168 @@ cvar_t vid_desktopgamma						= CVARFD ("vid_desktopgamma", "0",
 												CVAR_ARCHIVE | CVAR_RENDERERLATCH, "Apply gamma ramps upon the desktop rather than the window.");
 
 cvar_t r_fog_cullentities					= CVARD ("r_fog_cullentities", "1", "0: Never cull entities by fog...\n1: Automatically cull entities according to fog.\n2: Force fog culling regardless ");
+
+//r_profile: where the frame's time goes, per section, on the CPU and the GPU.
+cvar_t r_profile = CVARD("r_profile", "0", "Times each part of the frame on the CPU and GPU.\n0: off.\n1: on, shown on screen.\n2: on, but not shown (use r_profile_report).\nCosts a little time itself while it's on.");
+#define RPROF_MAX 48
+#define RPROF_DEPTH 16
+static struct rprof_s
+{
+	const char *name;
+	double cpustart;			//0 when not running
+	double cpu_cur;				//so far this frame
+	qboolean cpu_ran;
+	double cpu_sum, cpu_max;	//since the last report
+	double gpu_sum, gpu_max;
+	unsigned int cpu_n, gpu_n;	//frames
+	double cpu_avg, gpu_avg;	//the on-screen figures, smoothed
+	double lastseen;
+} rprof[RPROF_MAX];
+static int rprof_count;
+static int rprof_stack[RPROF_DEPTH], rprof_depth;
+static double rprof_reportstart;
+
+int R_Prof_Index(const char *name)
+{
+	int i;
+	for (i = 0; i < rprof_count; i++)
+		if (!strcmp(rprof[i].name, name))
+			return i;
+	if (rprof_count == RPROF_MAX)
+		return RPROF_MAX-1;	//shouldn't happen
+	rprof[rprof_count].name = name;
+	return rprof_count++;
+}
+int R_Prof_Current(void)
+{
+	return rprof_depth?rprof_stack[rprof_depth-1]:-1;
+}
+void R_Prof_CPUResult(int idx, double ms)
+{
+	rprof[idx].cpu_cur += ms;
+	rprof[idx].cpu_ran = true;
+}
+void R_Prof_Begin(int idx)
+{
+	if (rprof_depth == RPROF_DEPTH || rprof[idx].cpustart)
+		return;	//too deep, or recursing (portals). the outer one already covers it.
+	rprof_stack[rprof_depth++] = idx;
+	rprof[idx].cpustart = Sys_DoubleTime();
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Section(idx);
+#endif
+}
+void R_Prof_End(int idx)
+{
+	int d;
+	for (d = rprof_depth; d > 0 && rprof_stack[d-1] != idx; d--)
+		;
+	if (!d)
+		return;	//wasn't begun (turned on halfway through).
+	while (rprof_depth > d)	//something inside it returned early without ending.
+		rprof[rprof_stack[--rprof_depth]].cpustart = 0;
+	rprof_depth--;
+	R_Prof_CPUResult(idx, (Sys_DoubleTime() - rprof[idx].cpustart)*1000);
+	rprof[idx].cpustart = 0;
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Section(R_Prof_Current());
+#endif
+}
+void R_Prof_GPUResult(int idx, double ms)
+{
+	struct rprof_s *p;
+	if (idx < 0 || idx >= rprof_count || !(ms >= 0 && ms < 10000))
+		return;	//junk
+	p = &rprof[idx];
+	p->gpu_sum += ms;
+	p->gpu_n++;
+	p->gpu_max = max(p->gpu_max, ms);
+	p->gpu_avg += (ms - p->gpu_avg) * 0.05;
+	p->lastseen = realtime;
+}
+void R_Prof_Frame(void)
+{
+	static double last;
+	static int whole = -1;
+	double now = Sys_DoubleTime();
+	int i;
+	while (rprof_depth)	//something bailed out halfway.
+		rprof[rprof_stack[--rprof_depth]].cpustart = 0;
+	if (!r_profile.ival)
+	{
+		last = 0;
+		return;
+	}
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Frame();
+#endif
+	if (whole < 0)
+		whole = R_Prof_Index("whole frame");
+	if (last)
+		R_Prof_CPUResult(whole, (now - last)*1000);
+	last = now;
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		if (!p->cpu_ran)
+			continue;
+		p->cpu_sum += p->cpu_cur;
+		p->cpu_n++;
+		p->cpu_max = max(p->cpu_max, p->cpu_cur);
+		p->cpu_avg += (p->cpu_cur - p->cpu_avg) * 0.05;
+		p->lastseen = realtime;
+		p->cpu_cur = 0;
+		p->cpu_ran = false;
+	}
+}
+static void R_Prof_Report_f(void)
+{
+	int i;
+	double secs = realtime - rprof_reportstart;
+	if (!r_profile.ival)
+		Con_Printf("r_profile is off: set r_profile 1 first, play a bit, then report.\n");
+	Con_Printf("r_profile over %.1f seconds (%s):\n", secs, (qrenderer==QR_VULKAN)?"vulkan":(qrenderer==QR_OPENGL)?"opengl":"other renderer");
+	Con_Printf("%-22s %9s %9s %9s %9s %7s\n", "section", "cpu avg", "cpu max", "gpu avg", "gpu max", "frames");
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		char cpua[16]="-", cpum[16]="-", gpua[16]="-", gpum[16]="-";
+		if (!p->cpu_n && !p->gpu_n)
+			continue;
+		if (p->cpu_n) { Q_snprintfz(cpua, sizeof(cpua), "%.3f", p->cpu_sum/p->cpu_n); Q_snprintfz(cpum, sizeof(cpum), "%.3f", p->cpu_max); }
+		if (p->gpu_n) { Q_snprintfz(gpua, sizeof(gpua), "%.3f", p->gpu_sum/p->gpu_n); Q_snprintfz(gpum, sizeof(gpum), "%.3f", p->gpu_max); }
+		Con_Printf("%-22s %9s %9s %9s %9s %7u\n", p->name, cpua, cpum, gpua, gpum, max(p->cpu_n, p->gpu_n));
+		p->cpu_sum = p->cpu_max = p->gpu_sum = p->gpu_max = 0;
+		p->cpu_n = p->gpu_n = 0;
+	}
+	Con_Printf("(milliseconds per frame, over the frames each ran in. cpu times include the sections inside them, gpu times don't.)\n");
+	rprof_reportstart = realtime;
+}
+void R_Prof_Draw(void)
+{
+	void SCR_StringXY(const char *str, float x, float y);
+	int i, y = 32;
+	char line[128];
+	if (r_profile.ival != 1)
+		return;
+	SCR_StringXY("section           cpu ms  gpu ms", 8, y);
+	y += 8;
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		char g[16] = "     -";
+		if (realtime - p->lastseen > 1)
+			continue;	//not used recently
+		if (p->gpu_avg > 0)
+			Q_snprintfz(g, sizeof(g), "%6.2f", p->gpu_avg);
+		Q_snprintfz(line, sizeof(line), "%-16.16s %7.2f %s", p->name, p->cpu_avg, g);
+		SCR_StringXY(line, 8, y);
+		y += 8;
+	}
+}
 cvar_t r_fog_linear							= CVARD ("r_fog_linear", "0", "0: Use Exp/Exp2 fog. 1: Use linear fog.");
 cvar_t r_fog_exp2							= CVARD ("r_fog_exp2", "1", "Expresses how fog fades with distance. 0 (matching DarkPlaces's default) is typically more realistic, while 1 (matching FitzQuake and others) is more common.");
 cvar_t r_fog_volumetric					= CVARFD ("r_fog_volumetric", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Fog mode.\n0: Standard (the map's normal fog).\n1: Volumetric (fog thickness varies through the space). Ignored by other renderers, which keep standard fog.");
@@ -796,6 +958,8 @@ void Renderer_Init(void)
 #endif
 
 	Cmd_AddCommand("r_dumpshaders", Shader_WriteOutGenerics_f);
+	Cmd_AddCommandD("r_profile_report", R_Prof_Report_f, "Prints the average and worst CPU and GPU time of each part of the frame since the last report (needs r_profile 1).");
+	Cvar_Register(&r_profile, "Developer");
 	Cmd_AddCommand("r_remapshader", Shader_RemapShader_f);
 	Cmd_AddCommand("r_showshader", Shader_ShowShader_f);
 	Cmd_AddCommandD("r_shaderlist", Shader_ShaderList_f, "Prints out a list of the currently-loaded shaders.");

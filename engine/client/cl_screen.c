@@ -3598,6 +3598,7 @@ void SCR_DrawTwoDimensional(qboolean nohud)
 	{
 		SCR_DrawDisk();
 		SCR_DrawFPS ();
+		R_Prof_Draw();
 		SCR_CheckDrawCenterString ();
 	}
 	else if (cl.intermissionmode == IM_NQFINALE || cl.intermissionmode == IM_NQCUTSCENE || cl.intermissionmode == IM_H2FINALE)
@@ -3613,6 +3614,7 @@ void SCR_DrawTwoDimensional(qboolean nohud)
 		SCR_DrawNet ();
 		SCR_DrawDisk();
 		SCR_DrawFPS ();
+		R_Prof_Draw();
 		SCR_DrawClock();
 		SCR_DrawGameClock();
 		SCR_DrawTurtle ();

@@ -562,6 +562,8 @@ static void VK_DestroySwapChain(void)
 
 		vkFreeCommandBuffers(vk.device, vk.cmdpool, frame->maxcbufs, frame->cbufs);
 		BZ_Free(frame->cbufs);
+		if (frame->profpool)
+			vkDestroyQueryPool(vk.device, frame->profpool, vkallocationcb);
 		vkDestroyFence(vk.device, frame->finishedfence, vkallocationcb);
 		Z_Free(frame);
 	}
@@ -3463,6 +3465,7 @@ void	VK_R_RenderView				(void)
 	}
 	else
 	{
+		R_PROF_BEGIN(prof_scene, "scene");
 		VK_SetupViewPortProjection(false, NULL, NULL, NULL);
 
 		if (rt != rtscreen)
@@ -3521,10 +3524,12 @@ void	VK_R_RenderView				(void)
 
 		if (rt != rtscreen)
 			VKBE_RT_End(rt);
+		R_PROF_END(prof_scene);
 	}
 
 	if (r_refdef.flags & RDF_ALLPOSTPROC)
 	{
+		R_PROF_BEGIN(prof_post, "post-processing");
 		if (!vk.scenepp_waterwarp)
 			VK_Init_PostProc();
 		//FIXME: chain renderpasses as required.
@@ -3623,9 +3628,12 @@ void	VK_R_RenderView				(void)
 		}
 		if (r_refdef.flags & RDF_BLOOM)
 		{
+			R_PROF_BEGIN(prof_bloom, "bloom");
 			VK_R_BloomBlend(&rt->q_colour, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
+			R_PROF_END(prof_bloom);
 			rt = rtscreen;
 		}
+		R_PROF_END(prof_post);
 	}
 	else if (r_refdef.flags & RDF_RENDERSCALE)
 	{
@@ -4069,6 +4077,93 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 	return frame->cbufs[frame->numcbufs++];
 }
 
+//r_profile: gpu timings, one pair of timestamps around each command buffer.
+//every render target gets its own command buffer, and tile-based gpus (apple) can only be timed between render passes anyway.
+void VK_Prof_BeginCBuf(VkCommandBuffer cbuf, int section)
+{
+	struct vkframe *f = vk.frame;
+	unsigned int q;
+	if (!r_profile.ival || !vk.profbits || section < 0 || f->numprof == VK_PROFMAX)
+		return;
+	if (!f->profpool)
+	{
+		VkQueryPoolCreateInfo qpi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+		qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		qpi.queryCount = VK_PROFMAX*2;
+		if (vkCreateQueryPool(vk.device, &qpi, vkallocationcb, &f->profpool) != VK_SUCCESS)
+		{
+			Con_Printf("r_profile: no gpu timings, couldn't create a query pool\n");
+			f->profpool = VK_NULL_HANDLE;
+			vk.profbits = 0;	//don't keep trying
+			return;
+		}
+	}
+	q = f->numprof++;
+	f->prof[q].cbuf = cbuf;
+	f->prof[q].section = section;
+	vkCmdResetQueryPool(cbuf, f->profpool, q*2, 2);
+	vkCmdWriteTimestamp(cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f->profpool, q*2+0);
+}
+void VK_Prof_EndCBuf(VkCommandBuffer cbuf)
+{
+	struct vkframe *f = vk.frame;
+	unsigned int q;
+	for (q = f->numprof; q-- > 0; )
+	{
+		if (f->prof[q].cbuf == cbuf)
+		{
+			vkCmdWriteTimestamp(cbuf, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f->profpool, q*2+1);
+			return;
+		}
+	}
+}
+//the gpu has finished with this frame: collect its timings before it gets reused.
+static void VK_Prof_Collect(struct vkframe *f)
+{
+	uint64_t res[VK_PROFMAX*2][2], first = ~(uint64_t)0, last = 0;	//value+availability
+	double tick = vk.limits.timestampPeriod / 1000000.0, total;
+	unsigned int i, j, n = f->numprof;
+	uint64_t mask = (vk.profbits >= 64)?~(uint64_t)0:(((uint64_t)1<<vk.profbits)-1);
+	static int whole = -1;
+	VkResult err;
+	f->numprof = 0;
+	if (!n || !r_profile.ival)
+		return;
+	memset(res, 0, sizeof(res));
+	err = vkGetQueryPoolResults(vk.device, f->profpool, 0, n*2, sizeof(res), res, sizeof(res[0]), VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+	if (err != VK_SUCCESS && err != VK_NOT_READY)
+		return;
+	for (i = 0; i < n*2; i++)
+	{
+		if (!res[i][1])
+			return;	//some are missing, so the totals would be wrong. skip this frame.
+		res[i][0] &= mask;
+	}
+	for (i = 0; i < n; i++)
+	{
+		first = min(first, res[i*2+0][0]);
+		last = max(last, res[i*2+1][0]);
+		if (f->prof[i].section < 0)
+			continue;	//already added to an earlier one
+		for (total = 0, j = i; j < n; j++)
+		{
+			if (f->prof[j].section != f->prof[i].section)
+				continue;
+			if (res[j*2+1][0] > res[j*2+0][0])
+				total += (res[j*2+1][0] - res[j*2+0][0]) * tick;
+			if (j != i)
+				f->prof[j].section = -1;
+		}
+		R_Prof_GPUResult(f->prof[i].section, total);
+	}
+	if (last > first)
+	{
+		if (whole < 0)
+			whole = R_Prof_Index("whole frame");
+		R_Prof_GPUResult(whole, (last-first)*tick);
+	}
+}
+
 //vk_presentskip: with vsync off, every frame is rendered into one of VK_SKIPIMAGES offscreen images and never presented
 //by the game itself. a presenter thread, on its own queue, copies the newest finished frame to a swapchain image and
 //presents it whenever the presentation engine gives it one. so the only thing that ever blocks on the screen (on
@@ -4389,6 +4484,7 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	qboolean skip;
 	int skipimage = -1;
 	uint64_t skipseq = 0;
+	int prof_wait;
 	RSpeedLocals();
 
 	if (vk.frame)	//erk, we already have one...
@@ -4397,6 +4493,11 @@ qboolean VK_SCR_GrabBackBuffer(void)
 
 	RSpeedRemark();
 
+	{
+		prof_wait = R_Prof_Index("waiting for gpu");
+		if (r_profile.ival)
+			R_Prof_Begin(prof_wait);
+	}
 	VK_FencedCheck();
 
 	if (!vk.unusedframes)
@@ -4505,6 +4606,8 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	Sys_UnlockConditional(vk.submitcondition);
 
 	VkAssert(vkResetFences(vk.device, 1, &vk.frame->finishedfence));
+	VK_Prof_Collect(vk.frame);
+	R_PROF_END(prof_wait);
 
 	vk.frame->skippresent = skip;
 	vk.frame->skipimage = skipimage;
@@ -4537,6 +4640,8 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		inh.pipelineStatistics = 0;
 		vkBeginCommandBuffer(vk.rendertarg->cbuf, &begininf);
 	}
+	if (r_profile.ival)
+		VK_Prof_BeginCBuf(vk.rendertarg->cbuf, R_Prof_Index("screen+hud"));	//(and the scene, if nothing needs it drawn to a texture first)
 
 //	VK_DebugFramerate();
 
@@ -4815,6 +4920,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 	}
 
 //	vkCmdWriteTimestamp(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, querypool, vk.bufferidx*2+1);
+	VK_Prof_EndCBuf(vk.rendertarg->cbuf);
 	vkEndCommandBuffer(vk.rendertarg->cbuf);
 
 	VKBE_FlushDynamicBuffers();
@@ -6228,6 +6334,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		}
 	}
 
+	vk.profbits = 0;	//set below, once we know the queue
 	//figure out which of the device's queue's we're going to use
 	{
 		uint32_t queue_count, i;
@@ -6488,6 +6595,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 			Con_Printf(CON_WARNING"vk_presentskip: needs Vulkan 1.2 (device offers %u.%u), disabled.\n", VK_VERSION_MAJOR(vk.apiversion), VK_VERSION_MINOR(vk.apiversion));
 #endif
 
+		vk.profbits = queueprops[vk.queuefam[0]].timestampValidBits;
 		free(queueprops);
 
 		devinf.pQueueCreateInfos = queueinf;

@@ -2019,6 +2019,99 @@ texid_t R_RenderPostProcess (texid_t sourcetex, texid_t sourcedepth, int type, s
 	return sourcetex;
 }
 
+//r_profile: gpu timings with GL_TIME_ELAPSED queries. those can't nest, so each section change ends one query and starts another.
+//(not GL_TIMESTAMP: macOS doesn't implement it.)
+#define GL_TIME_ELAPSED_PROF 0x88BF
+#define GLPROF_FRAMES 6
+#define GLPROF_MAX 64
+static struct
+{
+	qboolean supported, checked, running;
+	unsigned int cur;
+	struct glprof_s
+	{
+		GLuint query[GLPROF_MAX];
+		int section[GLPROF_MAX];
+		unsigned int num;
+	} frame[GLPROF_FRAMES];
+} glprof;
+void GLProf_Reset(void)
+{	//the old context, and its queries, are gone.
+	memset(&glprof, 0, sizeof(glprof));
+}
+void GLProf_Section(int idx)
+{
+	struct glprof_s *f = &glprof.frame[glprof.cur];
+	if (!glprof.checked)
+	{
+		glprof.checked = true;
+		glprof.supported = qglGenQueriesARB && qglBeginQueryARB && qglEndQueryARB && qglGetQueryObjectuivARB && !gl_config.gles &&
+			(gl_config.glversion >= 3.3 || GL_CheckExtension("GL_ARB_timer_query") || GL_CheckExtension("GL_EXT_timer_query"));
+		if (!glprof.supported)
+			Con_Printf("r_profile: no gpu timings, this OpenGL driver lacks timer queries\n");
+	}
+	if (!glprof.supported)
+		return;
+	if (R2D_Flush)
+		R2D_Flush();	//batched 2d belongs to the section that asked for it
+	if (glprof.running)
+		qglEndQueryARB(GL_TIME_ELAPSED_PROF);
+	glprof.running = false;
+	if (idx < 0 || f->num == GLPROF_MAX)
+		return;
+	if (!f->query[f->num])
+		qglGenQueriesARB(1, &f->query[f->num]);
+	f->section[f->num] = idx;
+	qglBeginQueryARB(GL_TIME_ELAPSED_PROF, f->query[f->num++]);
+	glprof.running = true;
+}
+//start of a frame: collect the oldest frame's results, then reuse its queries.
+void GLProf_Frame(void)
+{
+	struct glprof_s *f;
+	unsigned int i, j;
+	GLuint ns[GLPROF_MAX], ok;
+	double total, all = 0;
+	if (!glprof.supported)
+		return;
+	if (glprof.running)
+		qglEndQueryARB(GL_TIME_ELAPSED_PROF);
+	glprof.running = false;
+	glprof.cur = (glprof.cur+1)%GLPROF_FRAMES;
+	f = &glprof.frame[glprof.cur];
+	if (f->num && r_profile.ival)
+	{
+		for (i = 0; i < f->num; i++)
+		{
+			ok = 0;
+			qglGetQueryObjectuivARB(f->query[i], GL_QUERY_RESULT_AVAILABLE_ARB, &ok);
+			if (!ok)
+				break;	//the gpu is a long way behind. don't stall for it, skip this frame.
+			qglGetQueryObjectuivARB(f->query[i], GL_QUERY_RESULT_ARB, &ns[i]);
+		}
+		if (i == f->num)
+		{
+			for (i = 0; i < f->num; i++)
+			{
+				if (f->section[i] < 0)
+					continue;
+				for (total = 0, j = i; j < f->num; j++)
+				{
+					if (f->section[j] != f->section[i])
+						continue;
+					total += ns[j] / 1000000.0;
+					if (j != i)
+						f->section[j] = -1;
+				}
+				R_Prof_GPUResult(f->section[i], total);
+				all += total;
+			}
+			R_Prof_GPUResult(R_Prof_Index("whole frame"), all);
+		}
+	}
+	f->num = 0;
+}
+
 /*
 ================
 R_RenderView
@@ -2036,6 +2129,7 @@ void GLR_RenderView (void)
 	float renderscale;	//extreme, but whatever
 	int oldfbo = 0;
 	qboolean forcedfb = false;
+	static int prof_post = -1;
 	qboolean fbdepth = false;
 
 	checkglerror();
@@ -2331,6 +2425,7 @@ void GLR_RenderView (void)
 	}
 	else
 	{
+		R_PROF_BEGIN(prof_scene, "scene");
 		GL_SetShaderState2D(false);
 
 		R_Clear (dofbo);
@@ -2339,6 +2434,7 @@ void GLR_RenderView (void)
 
 		// render normal view
 		R_RenderScene ();
+		R_PROF_END(prof_scene);
 	}
 
 //	qglDisable(GL_FOG);
@@ -2363,6 +2459,7 @@ void GLR_RenderView (void)
 	GL_Set2D (2);
 
 	// SCENE POST PROCESSING
+	R_PROF_MARK(prof_post, "post-processing");
 
 	if (forcedfb && !(r_refdef.flags & RDF_ALLPOSTPROC))
 	{
@@ -2381,11 +2478,16 @@ void GLR_RenderView (void)
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_CUSTOMPOSTPROC, custompostproc, "rt/$postproced");
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_ANTIALIAS, scenepp_antialias, "rt/$antialiased");
 		if (r_refdef.flags & RDF_BLOOM)
+		{
+			R_PROF_BEGIN(prof_bloom, "bloom");
 			R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
+			R_PROF_END(prof_bloom);
+		}
 	}
 
 	if (R2D_Flush)
 		R2D_Flush();
+	R_PROF_END(prof_post);
 
 	GLBE_FBO_Sources(r_nulltex, r_nulltex);
 

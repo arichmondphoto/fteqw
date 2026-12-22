@@ -7424,8 +7424,13 @@ double Host_Frame (double time)
 				RSpeedMark();
 				vid.ime_allow = false;
 				vrui.enabled |= cl_vrui_force.ival || (vrflags&VRF_UIACTIVE);
-				if (SCR_UpdateScreen())
-					fps_count += 1+max(0, cl_fakeframes.ival);
+				R_Prof_Frame();
+				{
+					R_PROF_BEGIN(prof_draw, "drawing (all)");
+					if (SCR_UpdateScreen())
+						fps_count += 1+max(0, cl_fakeframes.ival);
+					R_PROF_END(prof_draw);
+				}
 				if (R2D_Flush)
 					Sys_Error("update didn't flush 2d cache\n");
 				RSpeedEnd(RSPEED_TOTALREFRESH);

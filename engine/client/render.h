@@ -813,4 +813,23 @@ extern void (_stdcall *qglFinish) (void);
 #else
 #define RSpeedEnd(spt) rspeeds[spt] += (r_speeds.ival>1)?Sys_DoubleTime()*1000000 - rsp:0
 #endif
+
+//r_profile: per-section CPU and GPU timings. a section can run several times a frame, its times are added up.
+//CPU times include any sections inside. GPU times don't: gpu work belongs to the innermost section it was recorded in.
+extern cvar_t r_profile;
+int R_Prof_Index(const char *name);			//name must be a literal
+void R_Prof_Begin(int idx);
+void R_Prof_End(int idx);
+int R_Prof_Current(void);					//innermost section, or -1
+void R_Prof_CPUResult(int idx, double ms);	//cpu time measured some other way
+void R_Prof_GPUResult(int idx, double ms);	//renderers report a section's total for one whole frame, once it's known (a few frames later)
+void R_Prof_Frame(void);					//once per drawn frame, outside all sections
+void R_Prof_Draw(void);
+void GLProf_Section(int idx);				//opengl: gpu work from here on belongs to this section (-1 for none)
+void GLProf_Frame(void);					//opengl: start of a frame, collect an earlier one's results
+void GLProf_Reset(void);					//opengl: new context, forget all queries
+#define R_PROF_MARK(var,name) do { if (r_profile.ival) { if (var < 0) var = R_Prof_Index(name); R_Prof_Begin(var); } } while(0)
+#define R_PROF_BEGIN(var,name) static int var = -1; R_PROF_MARK(var,name)	//contains a declaration: only at the start of a block
+#define R_PROF_END(var) do { if (var >= 0) R_Prof_End(var); } while(0)
+
 #endif

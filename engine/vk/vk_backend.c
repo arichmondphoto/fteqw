@@ -5610,6 +5610,8 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 		inh.queryFlags = 0;
 		inh.pipelineStatistics = 0;
 		vkBeginCommandBuffer(targ->cbuf, &begininf);
+		if (r_profile.ival)
+			VK_Prof_BeginCBuf(targ->cbuf, (R_Prof_Current()>=0)?R_Prof_Current():R_Prof_Index("other"));
 	}
 #endif
 
@@ -5714,6 +5716,7 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 		if (targ->depthcopytexture)
 			VKBE_RT_CopyDepth(targ->cbuf, targ, targ->depthcopytexture->vkimage);
 	}
+	VK_Prof_EndCBuf(targ->cbuf);
 	vkEndCommandBuffer(targ->cbuf);
 
 	VK_Submit_Work(targ->cbuf, VK_NULL_HANDLE, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, NULL);
@@ -8063,7 +8066,11 @@ static void VKBE_VolFog_GenerateGrid(void)
 	zfar = max(znear*2, r_fog_grid_range.value);
 
 	//lit fog: shadowmaps for the chosen lights (their own command buffers, submitted before ours), and this frame's light list.
-	lightoffset = VKBE_FogLights_Update(zfar);
+	{
+		R_PROF_BEGIN(prof_fogsh, "fog shadowmaps");
+		lightoffset = VKBE_FogLights_Update(zfar);
+		R_PROF_END(prof_fogsh);
+	}
 	{
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
 		static unsigned int seq;
@@ -8123,7 +8130,11 @@ static void VKBE_VolFog_GenerateGrid(void)
 
 	{	//the floor map: where the floors and liquids are. liquids get no fog in either mode, and volumetric fog pools on the floors.
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
-		VKBE_FloorMap_Update();
+		{
+			R_PROF_BEGIN(prof_floor, "fog floor map");
+			VKBE_FloorMap_Update();
+			R_PROF_END(prof_floor);
+		}
 		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
 		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, 0, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
 	}
@@ -8141,6 +8152,8 @@ static void VKBE_VolFog_GenerateGrid(void)
 	begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	begininf.pInheritanceInfo = &inh;
 	vkBeginCommandBuffer(cbuf, &begininf);
+	if (r_profile.ival)
+		VK_Prof_BeginCBuf(cbuf, R_Prof_Current());
 
 	//anything still reading last frame's grid must finish before we overwrite it, and the shadowmaps rendered just before us must be finished and visible.
 	//and last frame's lighting, written by the last dispatch, is read back as history.
@@ -8156,6 +8169,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
 	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 	vkCmdPipelineBarrier(cbuf, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	VK_Prof_EndCBuf(cbuf);
 	vkEndCommandBuffer(cbuf);
 	VK_Submit_Work(cbuf, VK_NULL_HANDLE, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_NULL_HANDLE, VK_NULL_HANDLE, NULL, NULL);
 
@@ -8244,9 +8258,17 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 
 	shaderstate.curdlight = NULL;
 	//fixme: figure out some way to safely orphan this data so that we can throw the rest to a worker.
-	BE_GenModelBatches(batches, shaderstate.curdlight, BEM_STANDARD, r_refdef.scenevis, r_refdef.sceneareas);
+	{
+		R_PROF_BEGIN(prof_models, "model batches");
+		BE_GenModelBatches(batches, shaderstate.curdlight, BEM_STANDARD, r_refdef.scenevis, r_refdef.sceneareas);
+		R_PROF_END(prof_models);
+	}
 
-	BE_UploadLightmaps(false);
+	{
+		R_PROF_BEGIN(prof_lm, "lightmap uploads");
+		BE_UploadLightmaps(false);
+		R_PROF_END(prof_lm);
+	}
 	if (r_refdef.scenevis)
 	{
 		//make sure the world draws correctly
@@ -8278,8 +8300,16 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 		}
 		else
 		{
-			VKBE_VolFog_Generate();
-			VKBE_SSAO_Generate(worldbatches, batches);
+			{
+				R_PROF_BEGIN(prof_fog, "fog grid");
+				VKBE_VolFog_Generate();
+				R_PROF_END(prof_fog);
+			}
+			{
+				R_PROF_BEGIN(prof_ssao, "ssao");
+				VKBE_SSAO_Generate(worldbatches, batches);
+				R_PROF_END(prof_ssao);
+			}
 			VKBE_SelectMode(BEM_STANDARD);
 
 			
@@ -8289,7 +8319,11 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 #ifdef RTLIGHTS
 			RSpeedRemark();
 			VKBE_SelectEntity(&r_worldentity);
-			Sh_DrawLights(r_refdef.scenevis);
+			{
+				R_PROF_BEGIN(prof_rt, "realtime lights");
+				Sh_DrawLights(r_refdef.scenevis);
+				R_PROF_END(prof_rt);
+			}
 			RSpeedEnd(RSPEED_RTLIGHTS);
 #endif
 		}

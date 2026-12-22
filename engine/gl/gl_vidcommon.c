@@ -1391,6 +1391,7 @@ static qboolean GL_CheckExtensions (void *(*getglfunction) (char *name))
 		}
 	}
 
+	GLProf_Reset();
 	if ((!gl_config.gles && gl_config.glversion >= 1.5) || (gl_config.gles && gl_config.glversion >= 3.0))
 	{
 		qglGenQueriesARB		= (void *)getglext("glGenQueries");

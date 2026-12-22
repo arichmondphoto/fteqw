@@ -97,6 +97,11 @@
 	VKFunc(CmdDrawIndexedIndirect)		\
 	VKFunc(CmdDraw)						\
 	VKFunc(CmdDispatch)						\
+	VKFunc(CreateQueryPool)				\
+	VKFunc(DestroyQueryPool)			\
+	VKFunc(CmdResetQueryPool)			\
+	VKFunc(CmdWriteTimestamp)			\
+	VKFunc(GetQueryPoolResults)			\
 	VKFunc(CmdDrawIndexed)				\
 	VKFunc(CmdSetViewport)				\
 	VKFunc(CmdSetScissor)				\
@@ -343,6 +348,7 @@ extern struct vulkaninfo_s
 	VkPhysicalDeviceMemoryProperties memory_properties;
 	VkCommandPool cmdpool;
 	VkPhysicalDeviceLimits limits;
+	unsigned int profbits;	//meaningful bits in the graphics queue's timestamps. 0 if it has none.
 
 	//we have a ringbuffer for acquires
 #define ACQUIRELIMIT 8
@@ -433,6 +439,11 @@ extern struct vulkaninfo_s
 		int skipimage;			//which of vk.skip.img
 		uint64_t skipseq;		//vk.skip.timeline value signalled when the gpu has finished this frame.
 		uint64_t presentid;		//VK_KHR_present_id value for this frame's present, 0 if none.
+
+#define VK_PROFMAX 64
+		VkQueryPool profpool;	//r_profile: two timestamps for each command buffer
+		unsigned int numprof;
+		struct {VkCommandBuffer cbuf; int section;} prof[VK_PROFMAX];
 	} *frame, *unusedframes;
 #define VK_SKIPIMAGES 3		//one being drawn, the newest finished one, and the one the presenter is copying.
 	struct
@@ -558,6 +569,8 @@ struct programpermu_s;
 qboolean VK_LoadGLSL(struct programshared_s *prog, struct programpermu_s *permu, int ver, const char **precompilerconstants, const char *vert, const char *tcs, const char *tes, const char *geom, const char *frag, qboolean noerrors, vfsfile_t *blobfile);
 
 VkCommandBuffer VK_AllocFrameCBuf(void);
+void VK_Prof_BeginCBuf(VkCommandBuffer cbuf, int section);	//r_profile: just after vkBeginCommandBuffer, on something from VK_AllocFrameCBuf
+void VK_Prof_EndCBuf(VkCommandBuffer cbuf);					//just before vkEndCommandBuffer
 void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStageFlags semwaitstagemask, VkSemaphore semsignal, VkFence fencesignal, struct vkframe *presentframe, struct vk_fencework *fencedwork);
 
 void VKBE_Init(void);
