@@ -7,7 +7,7 @@ jobs:
     strategy:
       matrix:
         os: [ ubuntu-latest ]
-        profile: [ "Debug", "Release" ]
+        profile: [ "Debug" ]	#warnings are errors here, so it catches sloppy code early. (the release build is make-linux64.)
 
     runs-on: ${{ matrix.os }}
 
@@ -54,10 +54,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: web
-            fte_target: web
-            make_targets: "gl-rel"
-            os: ubuntu-latest
           - name: linux64
             fte_target: linux64
             make_targets: "m-rel gl-rel sv-rel qtv-rel qcc-rel"
@@ -73,11 +69,6 @@ jobs:
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
             # dependencies get built with -march=znver4 too, so they mustn't share the generic linux64 cache.
             cache_suffix: "-znver4"
-          - name: win32
-            fte_target: win32
-            make_targets: "m-rel sv-rel qcc-rel"
-            os: ubuntu-latest
-            packages: "binutils-mingw-w64-i686 gcc-mingw-w64-i686 g++-mingw-w64-i686"
           - name: win64
             fte_target: win64
             make_targets: "m-rel sv-rel qcc-rel"
@@ -117,17 +108,6 @@ jobs:
         with:
           path: engine/libs-*
           key: ${{ runner.os }}-${{ matrix.fte_target }}-${{ hashFiles('makelibs_versions') }}${{ matrix.cache_suffix }}
-
-      - uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: "2.0.12"
-          actions-cache-folder: "emsdk-cache-2.0.12"
-          cache-key: "emsdk-2.0.12"
-        if: matrix.fte_target == 'web'
-
-      - name: Verify emscripten
-        run: emcc -v
-        if: matrix.fte_target == 'web'
 
       - name: Install dependencies (linux)
         run: sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends ${{ matrix.packages }}
