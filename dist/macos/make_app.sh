@@ -5,6 +5,9 @@
 #   eg:  dist/macos/make_app.sh engine/release/fteqw-glsdl2 engine/release 1.06
 #
 # optional: MOLTENVK_LIB=/path/to/libMoltenVK.dylib, see below.
+# optional: APP_NAME, BUNDLE_ID and APP_ICON (an .icns in this folder, without the extension) make a differently named app,
+# eg: the dev build: APP_NAME="FTE-Forked Dev" BUNDLE_ID=io.github.arichmondphoto.fte-forked.dev APP_ICON=FTE-Forked-Dev.
+# optional: EXTRA_BIN=/path/to/tool copies another program into Contents/MacOS (signed with the rest), eg: fte-mcp for the dev build.
 # optional: SDL2_LIB=/path/to/SDL2.framework/Versions/A/SDL2 bundles that SDL2 instead of the one the binary
 # was linked against. homebrew's 'sdl2' is now sdl2-compat, a shim that dlopens homebrew's SDL3 at runtime
 # (which dylibbundler can't see) and is built for the build machine's macOS version, so release builds
@@ -25,7 +28,10 @@ if [ -z "$BIN" ] || [ -z "$OUT" ] || [ ! -f "$BIN" ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="$OUT/FTE-Forked.app"
+APP_NAME="${APP_NAME:-FTE-Forked}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.arichmondphoto.fte-forked}"
+APP_ICON="${APP_ICON:-FTE-Forked}"
+APP="$OUT/$APP_NAME.app"
 EXE="$APP/Contents/MacOS/fte-forked"	#matches CFBundleExecutable
 FW="$APP/Contents/Frameworks"
 
@@ -34,7 +40,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$FW"
 
 cp "$BIN" "$EXE"
 chmod 755 "$EXE"
-cp "$HERE/FTE-Forked.icns" "$APP/Contents/Resources/FTE-Forked.icns"
+cp "$HERE/$APP_ICON.icns" "$APP/Contents/Resources/$APP_ICON.icns"
+if [ -n "$EXTRA_BIN" ]; then
+	cp "$EXTRA_BIN" "$APP/Contents/MacOS/"
+	chmod 755 "$APP/Contents/MacOS/$(basename "$EXTRA_BIN")"
+fi
 # default settings, in id1 where the engine reads and saves its config.
 mkdir -p "$APP/Contents/Resources/id1"
 cp "$HERE/fte.cfg" "$APP/Contents/Resources/id1/fte.cfg"
@@ -120,7 +130,7 @@ for lib in "$FW"/*.dylib; do
 done
 [ -n "$MINOS" ] || MINOS=11.0
 
-sed -e "s/@VERSION@/$VER/g" -e "s/@MINOS@/$MINOS/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
+sed -e "s/@VERSION@/$VER/g" -e "s/@MINOS@/$MINOS/g" -e "s/@APPNAME@/$APP_NAME/g" -e "s/@BUNDLEID@/$BUNDLE_ID/g" -e "s/@ICON@/$APP_ICON/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 
 # make sure nothing still points outside the bundle.
@@ -134,6 +144,9 @@ for lib in "$FW"/*.dylib; do
 	[ -e "$lib" ] || continue
 	codesign --force --sign - "$lib"
 done
+if [ -n "$EXTRA_BIN" ]; then
+	codesign --force --sign - "$APP/Contents/MacOS/$(basename "$EXTRA_BIN")"
+fi
 codesign --force --sign - "$EXE"
 codesign --force --sign - "$APP"
 codesign --verify --strict --verbose=2 "$APP"

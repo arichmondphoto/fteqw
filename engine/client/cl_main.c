@@ -7254,6 +7254,13 @@ double Host_Frame (double time)
 	host_frametime = (realtime-spare - oldrealtime)*cl.gamespeed;
 	oldrealtime = realtime-spare;
 
+#if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
+	{	//dev builds only: the localhost developer console (tools/fte-mcp). once per real frame.
+		void DevCon_Frame(void);
+		DevCon_Frame();
+	}
+#endif
+
 	if (host_speeds.ival)
 		time0 = Sys_DoubleTime ();	//end-of-idle
 
@@ -8106,4 +8113,8 @@ void Host_Shutdown(void)
 void SV_EndRedirect (void)
 {
 }
+#endif
+
+#if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
+#include "cl_devconsole.c"	//dev builds only
 #endif

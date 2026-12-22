@@ -223,6 +223,10 @@ void Log_String (logtype_t lognum, const char *s)
 
 void Con_Log (const char *s)
 {
+#if defined(FTE_DEVCONSOLE) && !defined(_WIN32) && !defined(SERVERONLY)
+	void DevCon_Capture(const char *s);
+	DevCon_Capture(s);	//dev builds only: hand console output to the localhost developer console
+#endif
 	Log_String(LOG_CONSOLE, s);
 }
 

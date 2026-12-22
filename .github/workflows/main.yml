@@ -86,6 +86,18 @@ jobs:
             macos_target: "11.0"
             cache_suffix: "-macos11"
             moltenvk: true
+          - name: macos-arm64-moltenvk-dev
+            # FTE-Forked Dev.app: the same app built with FTE_DEVCONSOLE (a localhost-only developer console) plus fte-mcp,
+            # for driving the game from development tools. never part of a release.
+            fte_target: SDL2
+            make_targets: "m-rel"
+            args: "ARCH=arm STRIPFLAGS="
+            packages: "sdl2 dylibbundler"
+            os: macos-latest
+            macos_target: "11.0"
+            cache_suffix: "-macos11"
+            moltenvk: true
+            dev: true
 
     name: make-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -127,7 +139,7 @@ jobs:
       - name: Build ${{ matrix.name }}
         working-directory: engine
         run: |
-          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1
+          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1 ${{ matrix.dev && 'CFLAGS=-DFTE_DEVCONSOLE' || '' }}
 
       - name: Fetch MoltenVK
         if: matrix.moltenvk
@@ -148,7 +160,16 @@ jobs:
         run: |
           BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
           ZIPNAME=fteqw-macos-arm64-moltenvk.app.zip
-          echo "packaging $BIN"
+          APPDIR=FTE-Forked.app
+          if [ "${{ matrix.dev }}" = "true" ]; then
+            # the dev app: its own name, bundle id and badged icon, so it never mixes with the normal one, plus fte-mcp.
+            ZIPNAME=fteqw-macos-arm64-moltenvk-dev.app.zip
+            APPDIR="FTE-Forked Dev.app"
+            export APP_NAME="FTE-Forked Dev" BUNDLE_ID=io.github.arichmondphoto.fte-forked.dev APP_ICON=FTE-Forked-Dev
+            cc -O2 -Wall -mmacosx-version-min=${{ matrix.macos_target }} -o /tmp/fte-mcp tools/fte-mcp/fte-mcp.c
+            export EXTRA_BIN=/tmp/fte-mcp
+          fi
+          echo "packaging $BIN as $APPDIR"
           # bundle the official SDL2 (real SDL2, built for old macOS versions) rather than homebrew's sdl2-compat shim.
           SDL2_VER=2.32.10
           curl -fsSL -o /tmp/SDL2.dmg "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-$SDL2_VER.dmg"
@@ -157,8 +178,8 @@ jobs:
           hdiutil detach /tmp/sdl2dmg
           cd engine/release
           # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
-          ditto -c -k --sequesterRsrc --keepParent FTE-Forked.app "$ZIPNAME"
-          rm -rf FTE-Forked.app
+          ditto -c -k --sequesterRsrc --keepParent "$APPDIR" "$ZIPNAME"
+          rm -rf "$APPDIR"
         if: startsWith(matrix.os, 'macos')
 
       - name: Attach macOS docs
@@ -190,7 +211,11 @@ jobs:
 
           There's no macOS dedicated server or QuakeC compiler; use the Linux or Windows builds for those.
           EOF
-        if: startsWith(matrix.os, 'macos')
+        if: startsWith(matrix.os, 'macos') && !matrix.dev
+
+      - name: Attach the dev app's docs
+        run: cp tools/fte-mcp/README.md engine/release/fte_macos_dev_README.md
+        if: matrix.dev
 
       - name: Name and describe the Zen 4 build
         if: matrix.name == 'linux64-znver4'
