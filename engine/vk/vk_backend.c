@@ -7105,12 +7105,15 @@ static struct
 		model_t *model;
 	} floor;
 
-	//lifts, doors and trains. they count as floor, and block light. remembered while they're out of sight.
+	//lifts, doors and trains. they block light wherever they are, and count as floor where they're parked. remembered while they're out of sight.
 	struct fogmover_s
 	{
 		model_t *model;			//each has its own submodel
 		vec3_t mins, maxs;		//where it is now
-		vec3_t oldmins, oldmaxs;//where it was when the floor map was last updated around it
+		double movetime;		//when it last moved
+		qboolean parked;		//it counts as floor, at:
+		vec3_t parkmins, parkmaxs;	//the lowest place it's been seen to stop. fog lies on lifts there, and stays put when they rise out of it.
+		vec3_t oldmins, oldmaxs;	//where it was parked before that
 		qboolean stale;			//the floor map needs updating around it
 	} mover[FOGMOVERS_MAX];
 	int nummovers;
@@ -7526,17 +7529,17 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 		}
 	}
 
-	//lifts etc: their tops are floors for the air above them. (they're nearly all boxes, so just use their bounds.)
+	//lifts etc: where they're parked, their tops are floors for the air above them. (they're nearly all boxes, so just use their bounds.)
 	for (m = 0; m < volfog.nummovers; m++)
 	{
 		const struct fogmover_s *mv = &volfog.mover[m];
-		float top = mv->maxs[2];
-		if (px < mv->mins[0] || px > mv->maxs[0] || py < mv->mins[1] || py > mv->maxs[1])
+		float top = mv->parkmaxs[2];
+		if (!mv->parked || px < mv->parkmins[0] || px > mv->parkmaxs[0] || py < mv->parkmins[1] || py > mv->parkmaxs[1])
 			continue;
 		for (k = 0; k < FLOORMAP_D; k++)
 		{
 			cellz = min[2] + (k+0.5)*FLOORMAP_CELLZ;
-			if (solid[k] || cellz < mv->mins[2])
+			if (solid[k] || cellz < mv->parkmins[2])
 				continue;
 			if (cellz <= top)
 			{	//inside it: treated like the inside of world floors and walls.
@@ -7582,7 +7585,7 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 	}
 }
 
-//notices lifts, doors etc that have moved, and gets the floor map and the shadowmaps around them updated.
+//notices lifts, doors etc that have moved, to get the shadowmaps around them updated, and where they park, to update the floor map.
 static void VKBE_FogMovers_Update(void)
 {
 	int i, m, x, y, s, budget = 256;
@@ -7607,19 +7610,29 @@ static void VKBE_FogMovers_Update(void)
 				continue;
 			volfog.nummovers++;
 			mv = &volfog.mover[m];
+			memset(mv, 0, sizeof(*mv));
 			mv->model = e->model;
-			VectorCopy(mins, mv->oldmins);
-			VectorCopy(maxs, mv->oldmaxs);
 		}
 		else
 		{
 			mv = &volfog.mover[m];
 			if (VectorCompare(mins, mv->mins) && VectorCompare(maxs, mv->maxs))
-				continue;	//hasn't moved
+			{	//hasn't moved. once it's been still for a second, it's parked. (trains that keep going never are)
+				if (realtime - mv->movetime > 1 && !mv->stale && (!mv->parked || mins[2] < mv->parkmins[2]))
+				{
+					VectorCopy(mv->parked?mv->parkmins:mins, mv->oldmins);
+					VectorCopy(mv->parked?mv->parkmaxs:maxs, mv->oldmaxs);
+					VectorCopy(mins, mv->parkmins);
+					VectorCopy(maxs, mv->parkmaxs);
+					mv->parked = true;
+					mv->stale = true;
+				}
+				continue;
+			}
 		}
 		VectorCopy(mins, mv->mins);
 		VectorCopy(maxs, mv->maxs);
-		mv->stale = true;
+		mv->movetime = realtime;
 
 		//its shadow has moved too.
 		for (s = 0; s < FOGLIGHTS_STATIC; s++)
@@ -7640,21 +7653,19 @@ static void VKBE_FogMovers_Update(void)
 	if (!volfog.floor.valid)
 		return;	//the first map's still being built. they're all gone over once it's done.
 	for (m = 0, mv = volfog.mover; m < volfog.nummovers && budget > 0; m++, mv++)
-	{	//redo the columns it was in and is in now. (written straight into the live map: a frame seeing half an update does no harm.)
+	{	//redo the columns it was parked in and is parked in now. (written straight into the live map: a frame seeing half an update does no harm.)
 		if (!mv->stale)
 			continue;
 		for (i = 0; i < 2; i++)
 		{
-			lo[i] = floor((min(mv->mins[i], mv->oldmins[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
-			hi[i] = floor((max(mv->maxs[i], mv->oldmaxs[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
+			lo[i] = floor((min(mv->parkmins[i], mv->oldmins[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
+			hi[i] = floor((max(mv->parkmaxs[i], mv->oldmaxs[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
 			lo[i] = bound(0, lo[i], FLOORMAP_W);
 			hi[i] = bound(-1, hi[i], FLOORMAP_W-1);
 		}
 		for (y = lo[1]; y <= hi[1]; y++)
 			for (x = lo[0]; x <= hi[0]; x++, budget--, volfogdbg.movercols++)
 				VKBE_FloorMap_Column(volfog.floor.map + volfog.floor.live*FLOORMAP_CELLS, volfog.floor.livemin, x, y);
-		VectorCopy(mv->mins, mv->oldmins);
-		VectorCopy(mv->maxs, mv->oldmaxs);
 		mv->stale = false;
 	}
 }
@@ -7715,7 +7726,7 @@ static void VKBE_FloorMap_Update(void)
 			volfog.floor.fadestart = realtime;
 		volfog.floor.valid = true;
 		for (i = 0; i < volfog.nummovers; i++)
-			volfog.mover[i].stale = true;	//they may have moved since their part of it was done
+			volfog.mover[i].stale = volfog.mover[i].parked;	//they may have parked since their part of it was done
 		volfog.floor.building = false;
 		volfog.floor.framessinceswap = 0;
 	}
@@ -8364,7 +8375,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 				(int)vid.width, (int)vid.height, (int)vid.fbpwidth, (int)vid.fbpheight, (int)vid.pixelwidth, (int)vid.pixelheight);
 			Con_Printf("fog grid: %i views, %i reflection/portal views; grid off for %i fogged draws in main views; skipped: %i no world, %i no fog density, %i underwater, %i odd projection, %i setup failed\n",
 				volfogdbg.frames, volfogdbg.subviews, volfogdbg.offdraws, volfogdbg.noworld, volfogdbg.nodensity, volfogdbg.underwater, volfogdbg.projection, volfogdbg.setupfail);
-			Con_Printf("fog grid: floor map %s, %i of %i columns done, %i lifts/doors known, %i columns and %i shadowmaps redone for ones that moved\n",
+			Con_Printf("fog grid: floor map %s, %i of %i columns done, %i lifts/doors known, %i floor columns redone for ones that parked, %i shadowmaps redone for ones that moved\n",
 				volfog.floor.valid?"in use":"not ready", volfog.floor.nextcol, FLOORMAP_W*FLOORMAP_W, volfog.nummovers, volfogdbg.movercols, volfogdbg.movershadows);
 			memset(&volfogdbg, 0, sizeof(volfogdbg));
 			Con_Printf("fog grid: setpos %g %g %g %g %g %g (map %s)\n",
