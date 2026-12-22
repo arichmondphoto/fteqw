@@ -46,12 +46,17 @@ vec4 occlusion(vec3 p, vec3 n, float radius, float ang0)
 	vec2 sr = (0.5*radius / p.z) / e_colourident.xy;
 	sr *= min(1.0, 0.12 / max(sr.x, sr.y));
 
+	//step round the spiral by rotating a direction, which is much cheaper than a sin+cos for every sample.
+	const float stp = NUMTURNS * 6.2831853 / float(NUMSAMPLES);
+	vec2 rot = vec2(cos(stp), sin(stp));
+	vec2 dir = vec2(cos(ang0 + 0.5*stp), sin(ang0 + 0.5*stp));
+
 	vec4 r = vec4(0.0);
 	for (int i = 0; i < NUMSAMPLES; i++)
 	{
 		float alpha = (float(i) + 0.5) / float(NUMSAMPLES);
-		float ang = ang0 + alpha * (NUMTURNS * 6.2831853);
-		vec3 v = viewpos(tc + vec2(cos(ang), sin(ang)) * (alpha * sr)) - p;
+		vec3 v = viewpos(tc + dir * (alpha * sr)) - p;
+		dir = vec2(dir.x*rot.x - dir.y*rot.y, dir.x*rot.y + dir.y*rot.x);
 		float vv = dot(v, v);
 		if (vv < r2)	//also rejects sky (infinite distance)
 		{

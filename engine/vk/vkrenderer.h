@@ -293,6 +293,7 @@ struct vk_rendertarg
 	image_t *depthcopytexture;	//if set, the depth buffer is copied into this texture at VKBE_RT_End (VF_RT_DEPTH).
 
 	struct vk_rendertarg *prevtarg;
+	qboolean prevtransient;	//prevtarg's vk.passtransient
 };
 struct vk_rendertarg_cube
 {
@@ -492,7 +493,11 @@ extern struct vulkaninfo_s
 #define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
 #define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
 #define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
-	VkRenderPass renderpass[1u<<10];
+#define RP_TRANSIENT	(1u<<10)	//depth (and the multisampled colour, when it gets resolved) won't be needed once the pass ends, so don't spend memory bandwidth on saving it. only affects store ops, so doesn't affect pipeline compatibility. never applies to RP_RESUME.
+	VkRenderPass renderpass[1u<<11];
+	qboolean passtransient;		//the active pass for vk.rendertarg isn't saving its depth, so can't be interrupted+resumed properly.
+	qboolean keepdepth;			//something interrupted a transient pass, so stop using them for anything that could be interrupted.
+	qboolean worldonscreen;		//the last world view was drawn straight to the screen, with no render scale or postprocessing.
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 
