@@ -4589,6 +4589,7 @@ static struct
 	int frames, subviews, offdraws;
 	qboolean inscene;	//between the main view's fog setup and the end of its world drawing
 	int noworld, nodensity, underwater, projection, setupfail;
+	int movercols, movershadows;
 } volfogdbg;
 
 static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *fte_restrict mod)
@@ -7026,23 +7027,25 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FLOORMAP_NONE		1e30f	//a solid cell that isn't just under a floor. keep in sync with volfog_grid.comp
 #define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
+#define FOGMOVERS_MAX		256		//lifts, doors etc
 struct foglight_gpu
 {	//std140, matches volfog_grid.comp
 	vec4_t mat[3];			//world -> light space (rows)
 	vec4_t shadowproj;		//as l_shadowmapproj
 	vec4_t originradius;
 	vec4_t colourlayer;		//rgb, atlas layer
+	vec4_t prevcolour;		//rgb last frame
 };
 struct foglights_gpu
 {
 	vec4_t header;			//count, strength, debug, number of map lights (the rest are moving lights)
-	vec4_t temporal;		//jitter, history weight, history valid, unused
+	vec4_t temporal;		//jitter, history weight, history valid, forward scattering
 	vec4_t preveye;			//last frame's view, for reprojecting its lighting
 	vec4_t prevfwd;
 	vec4_t prevright;		//scaled by 1/tan(fovx/2)
 	vec4_t prevup;			//scaled by 1/tan(fovy/2)
-	vec4_t prevslice;		//near, 1/log2(far/near), unused, unused
-	vec4_t floorregion;		//volumetric: world-space min corner of the floor map, w = it's valid
+	vec4_t prevslice;		//near, 1/log2(far/near), moving lights' strength, brightness limit
+	vec4_t floorregion;		//volumetric: world-space min corner of the floor map, w = how much to use it
 	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size, z = height above the floor of standard thickness, w = most thickness
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
@@ -7067,6 +7070,9 @@ static struct
 		float radius;
 		qboolean selected;		//chosen this frame
 		float fade;				//0-1: lights fade in when they're chosen and out when they're dropped, rather than popping.
+		qboolean dirty;			//something moved in front of it
+		double rendertime;		//when its shadowmap was last redone
+		vec3_t lastcolour;		//brightness it was last drawn with
 	} slot[FOGLIGHTS_MAX];
 	double lastfadetime;
 	unsigned int refresh;		//round-robin for re-rendering cached map lights
@@ -7095,8 +7101,20 @@ static struct
 		vec3_t buildmin;
 		int nextcol;
 		int framessinceswap;
+		double fadestart;		//when the first map was finished: it's faded in.
 		model_t *model;
 	} floor;
+
+	//lifts, doors and trains. they count as floor, and block light. remembered while they're out of sight.
+	struct fogmover_s
+	{
+		model_t *model;			//each has its own submodel
+		vec3_t mins, maxs;		//where it is now
+		vec3_t oldmins, oldmaxs;//where it was when the floor map was last updated around it
+		qboolean stale;			//the floor map needs updating around it
+	} mover[FOGMOVERS_MAX];
+	int nummovers;
+	double lastgridtime;
 
 	//light lists
 	VkBuffer lightbuf;
@@ -7460,6 +7478,7 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 	float surfz = -FLOORMAP_NONE;	//the liquid surface the last trace landed on, if it did
 	float cellz;
 	unsigned int c;
+	int m;
 
 	p[0] = px;
 	p[1] = py;
@@ -7506,6 +7525,28 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 			solid[k] = false;
 		}
 	}
+
+	//lifts etc: their tops are floors for the air above them. (they're nearly all boxes, so just use their bounds.)
+	for (m = 0; m < volfog.nummovers; m++)
+	{
+		const struct fogmover_s *mv = &volfog.mover[m];
+		float top = mv->maxs[2];
+		if (px < mv->mins[0] || px > mv->maxs[0] || py < mv->mins[1] || py > mv->maxs[1])
+			continue;
+		for (k = 0; k < FLOORMAP_D; k++)
+		{
+			cellz = min[2] + (k+0.5)*FLOORMAP_CELLZ;
+			if (solid[k] || cellz < mv->mins[2])
+				continue;
+			if (cellz <= top)
+			{	//inside it: treated like the inside of world floors and walls.
+				col[k] = (top < cellz+FLOORMAP_CELLZ)?top:FLOORMAP_NONE;
+				solid[k] = true;
+			}
+			else if (col[k] < top)	//(cells above some other floor or liquid higher up already have something higher)
+				col[k] = top;
+		}
+	}
 }
 
 //a cell's floor is the highest floor found under any of a few points across it, so narrow walkways and ledges narrower than a cell still count as floor.
@@ -7541,11 +7582,90 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 	}
 }
 
+//notices lifts, doors etc that have moved, and gets the floor map and the shadowmaps around them updated.
+static void VKBE_FogMovers_Update(void)
+{
+	int i, m, x, y, s, budget = 256;
+	int lo[2], hi[2];
+	struct fogmover_s *mv;
+	for (i = 0; i < cl_numvisedicts; i++)
+	{
+		entity_t *e = &cl_visedicts[i];
+		vec3_t mins, maxs;
+		if (!e->model || e->model->loadstate != MLS_LOADED || e->model->type != mod_brush || e->model->submodelof != cl.worldmodel || e->model == cl.worldmodel)
+			continue;	//only the map's own moving parts. (not ammo boxes)
+		if (e->angles[0] || e->angles[1] || e->angles[2] || e->shaderRGBAf[3] < 1)
+			continue;	//rotating things' bounds aren't much like them, and see-through things aren't floors.
+		VectorAdd(e->origin, e->model->mins, mins);
+		VectorAdd(e->origin, e->model->maxs, maxs);
+		for (m = 0; m < volfog.nummovers; m++)
+			if (volfog.mover[m].model == e->model)
+				break;
+		if (m == volfog.nummovers)
+		{	//first time we've seen it
+			if (m == FOGMOVERS_MAX)
+				continue;
+			volfog.nummovers++;
+			mv = &volfog.mover[m];
+			mv->model = e->model;
+			VectorCopy(mins, mv->oldmins);
+			VectorCopy(maxs, mv->oldmaxs);
+		}
+		else
+		{
+			mv = &volfog.mover[m];
+			if (VectorCompare(mins, mv->mins) && VectorCompare(maxs, mv->maxs))
+				continue;	//hasn't moved
+		}
+		VectorCopy(mins, mv->mins);
+		VectorCopy(maxs, mv->maxs);
+		mv->stale = true;
+
+		//its shadow has moved too.
+		for (s = 0; s < FOGLIGHTS_STATIC; s++)
+		{
+			float d, dist = 0;
+			if (!volfog.slot[s].light)
+				continue;
+			for (x = 0; x < 3; x++)
+			{
+				d = max(max(mins[x]-volfog.slot[s].origin[x], volfog.slot[s].origin[x]-maxs[x]), 0);
+				dist += d*d;
+			}
+			if (dist < volfog.slot[s].radius*volfog.slot[s].radius)
+				volfog.slot[s].dirty = true;
+		}
+	}
+
+	if (!volfog.floor.valid)
+		return;	//the first map's still being built. they're all gone over once it's done.
+	for (m = 0, mv = volfog.mover; m < volfog.nummovers && budget > 0; m++, mv++)
+	{	//redo the columns it was in and is in now. (written straight into the live map: a frame seeing half an update does no harm.)
+		if (!mv->stale)
+			continue;
+		for (i = 0; i < 2; i++)
+		{
+			lo[i] = floor((min(mv->mins[i], mv->oldmins[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
+			hi[i] = floor((max(mv->maxs[i], mv->oldmaxs[i]) - volfog.floor.livemin[i]) / FLOORMAP_CELLXY);
+			lo[i] = bound(0, lo[i], FLOORMAP_W);
+			hi[i] = bound(-1, hi[i], FLOORMAP_W-1);
+		}
+		for (y = lo[1]; y <= hi[1]; y++)
+			for (x = lo[0]; x <= hi[0]; x++, budget--, volfogdbg.movercols++)
+				VKBE_FloorMap_Column(volfog.floor.map + volfog.floor.live*FLOORMAP_CELLS, volfog.floor.livemin, x, y);
+		VectorCopy(mv->mins, mv->oldmins);
+		VectorCopy(mv->maxs, mv->oldmaxs);
+		mv->stale = false;
+	}
+}
+
 //keeps the floor map centred on the player: rebuilds it (spread over a few frames) when the player's moved far enough from its centre.
 static void VKBE_FloorMap_Update(void)
 {
 	vec3_t want;
-	int i, cols;
+	int i;
+	double start;
+	float budget;
 	if (!volfog.floor.map || !cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED || !cl.worldmodel->funcs.NativeTrace || !cl.worldmodel->funcs.PointContents)
 		return;
 	if (volfog.floor.model != cl.worldmodel)
@@ -7553,12 +7673,23 @@ static void VKBE_FloorMap_Update(void)
 		volfog.floor.model = cl.worldmodel;
 		volfog.floor.valid = false;
 		volfog.floor.building = false;
+		volfog.nummovers = 0;
 	}
 	volfog.floor.framessinceswap++;
 
-	//centre on the player's view, snapped so it only moves now and then.
+	//cover the whole world if it fits (most maps do, so it never needs rebuilding, and distant water and floors are always known).
+	//otherwise centre on the player's view, snapped so it only moves now and then, without wasting any of it past the edges of the world.
 	for (i = 0; i < 3; i++)
-		want[i] = floor(r_refdef.vieworg[i] / 256 + 0.5) * 256 - ((i==2)?FLOORMAP_D*FLOORMAP_CELLZ:FLOORMAP_W*FLOORMAP_CELLXY)/2;
+	{
+		float size = (i==2)?FLOORMAP_D*FLOORMAP_CELLZ:FLOORMAP_W*FLOORMAP_CELLXY;
+		float cell = (i==2)?FLOORMAP_CELLZ:FLOORMAP_CELLXY;
+		float lo = floor(cl.worldmodel->mins[i] / cell) * cell;
+		float hi = ceil(cl.worldmodel->maxs[i] / cell) * cell;
+		if (hi - lo <= size)
+			want[i] = lo - floor((size - (hi - lo)) / 2 / cell) * cell;
+		else
+			want[i] = bound(lo, floor(r_refdef.vieworg[i] / 256 + 0.5) * 256 - size/2, hi - size);
+	}
 
 	if (!volfog.floor.building)
 	{
@@ -7571,15 +7702,20 @@ static void VKBE_FloorMap_Update(void)
 		volfog.floor.building = true;
 	}
 
-	//a thousand columns per frame: the whole map takes about 16 frames. the first one is done in one go, so fog has floors straight away.
-	cols = volfog.floor.valid?256:FLOORMAP_W*FLOORMAP_W;	//(each column is five traces)
-	for (; cols > 0 && volfog.floor.nextcol < FLOORMAP_W*FLOORMAP_W; cols--, volfog.floor.nextcol++)
+	//spread over as many frames as it takes, so there's no hitch. the first one gets more time, as fog has no floors until it's done.
+	budget = volfog.floor.valid?0.0005:0.002;
+	start = Sys_DoubleTime();
+	for (; volfog.floor.nextcol < FLOORMAP_W*FLOORMAP_W && ((volfog.floor.nextcol&31) || Sys_DoubleTime()-start < budget); volfog.floor.nextcol++)
 		VKBE_FloorMap_Column(volfog.floor.map + (!volfog.floor.live)*FLOORMAP_CELLS, volfog.floor.buildmin, volfog.floor.nextcol%FLOORMAP_W, volfog.floor.nextcol/FLOORMAP_W);
 	if (volfog.floor.nextcol == FLOORMAP_W*FLOORMAP_W)
 	{	//finished: swap it in.
 		volfog.floor.live = !volfog.floor.live;
 		VectorCopy(volfog.floor.buildmin, volfog.floor.livemin);
+		if (!volfog.floor.valid)
+			volfog.floor.fadestart = realtime;
 		volfog.floor.valid = true;
+		for (i = 0; i < volfog.nummovers; i++)
+			volfog.mover[i].stale = true;	//they may have moved since their part of it was done
 		volfog.floor.building = false;
 		volfog.floor.framessinceswap = 0;
 	}
@@ -7776,6 +7912,8 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 	r_refdef.pxrect = oprect;
 
 	volfog.slot[layer].light = l;
+	volfog.slot[layer].dirty = false;
+	volfog.slot[layer].rendertime = realtime;
 	VectorCopy(l->origin, volfog.slot[layer].origin);
 	volfog.slot[layer].radius = l->radius;
 }
@@ -7950,6 +8088,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 				VKBE_FogShadow_Render(best[n], s);
 				volfog.slot[s].selected = true;
 				volfog.slot[s].fade = 0;
+				VectorClear(volfog.slot[s].lastcolour);
 				placed[n] = true;
 				renders--;
 				break;
@@ -7978,8 +8117,20 @@ static uint32_t VKBE_FogLights_Update(float range)
 			}
 		}
 	}
-	//refresh one cached light per frame, round-robin, so doors, lifts and monsters show up in their shadows.
-	for (n = 0; n < FOGLIGHTS_STATIC; n++)
+	//lights that a door or lift has just moved near get their shadows redone straight away. (no more than 25 times a second each, as some maps have trains that never stop.)
+	renders = max(1, r_fog_lit_renders.ival);
+	for (n = 0, i = 0; n < FOGLIGHTS_STATIC && i < renders; n++)
+	{
+		s = (volfog.refresh + n) % FOGLIGHTS_STATIC;
+		if (volfog.slot[s].light && volfog.slot[s].dirty && fabs(realtime-volfog.slot[s].rendertime) > 0.04)
+		{
+			VKBE_FogShadow_Render(volfog.slot[s].light, s);
+			volfogdbg.movershadows++;
+			i++;
+		}
+	}
+	//otherwise refresh one cached light per frame, round-robin, so monsters and players show up in their shadows.
+	for (n = i?FOGLIGHTS_STATIC:0; n < FOGLIGHTS_STATIC; n++)
 	{
 		s = volfog.refresh++ % FOGLIGHTS_STATIC;
 		if (volfog.slot[s].light)
@@ -8000,7 +8151,10 @@ static uint32_t VKBE_FogLights_Update(float range)
 		if (volfog.slot[s].light && volfog.slot[s].fade > 0)
 		{
 			float f = volfog.slot[s].fade;
-			VKBE_FogLight_Write(&out->light[i++], volfog.slot[s].light, s, f*f*(3-2*f));	//smoothstep
+			VKBE_FogLight_Write(&out->light[i], volfog.slot[s].light, s, f*f*(3-2*f));	//smoothstep
+			VectorCopy(volfog.slot[s].lastcolour, out->light[i].prevcolour);
+			VectorCopy(out->light[i].colourlayer, volfog.slot[s].lastcolour);
+			i++;
 		}
 	out->header[3] = i;	//map lights first, smoothed over time. moving lights after.
 	for (n = 0; n < ndbest; n++)
@@ -8016,7 +8170,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 static void VKBE_VolFog_GenerateGrid(void)
 {
 	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
-	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
+	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_dlight_strength, r_fog_lit_scatter, r_fog_lit_clamp, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
 	struct volfog_push pc;
 	uint32_t lightoffset;
 	VkCommandBuffer cbuf;
@@ -8065,6 +8219,14 @@ static void VKBE_VolFog_GenerateGrid(void)
 	znear = VOLFOG_NEAR;
 	zfar = max(znear*2, r_fog_grid_range.value);
 
+	//the floor map: where the floors and liquids are. liquids get no fog in either mode, and volumetric fog pools on the floors.
+	{
+		R_PROF_BEGIN(prof_floor, "fog floor map");
+		VKBE_FloorMap_Update();
+		VKBE_FogMovers_Update();	//(before the shadowmaps, so they know what's moved)
+		R_PROF_END(prof_floor);
+	}
+
 	//lit fog: shadowmaps for the chosen lights (their own command buffers, submitted before ours), and this frame's light list.
 	{
 		R_PROF_BEGIN(prof_fogsh, "fog shadowmaps");
@@ -8076,7 +8238,12 @@ static void VKBE_VolFog_GenerateGrid(void)
 		static unsigned int seq;
 		vec3_t moved;
 		float weight = bound(0, r_fog_lit_smoothing.value, 0.95);
+		double elapsed = realtime - volfog.lastgridtime;
 		qboolean lit = lights->header[0] > 0 || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
+
+		volfog.lastgridtime = realtime;
+		if (weight)	//the setting is for 60fps. blend more often = blend less each time.
+			weight = min(pow(weight, bound(0.001, elapsed, 0.25) * 60), 0.98);
 
 		lights->header[1] = max(0, r_fog_lit_strength.value);
 		lights->header[2] = r_fog_lit_debug.ival;
@@ -8095,12 +8262,13 @@ static void VKBE_VolFog_GenerateGrid(void)
 			lights->temporal[0] = 0.5;	//middle of each cell, as without smoothing
 		lights->temporal[1] = 1-weight;	//how much of this frame's sample to take
 		lights->temporal[2] = volfog.historyvalid;
-		lights->temporal[3] = 0;
+		lights->temporal[3] = bound(0, r_fog_lit_scatter.value, 0.9);
 		VectorCopy(volfog.preveye, lights->preveye);		lights->preveye[3] = 0;
 		VectorCopy(volfog.prevfwd, lights->prevfwd);		lights->prevfwd[3] = 0;
 		VectorCopy(volfog.prevright, lights->prevright);	lights->prevright[3] = 0;
 		VectorCopy(volfog.prevup, lights->prevup);			lights->prevup[3] = 0;
-		Vector4Set(lights->prevslice, volfog.prevnear, volfog.prevfar>volfog.prevnear?1/log2(volfog.prevfar/volfog.prevnear):0, 0, 0);
+		Vector4Set(lights->prevslice, volfog.prevnear, volfog.prevfar>volfog.prevnear?1/log2(volfog.prevfar/volfog.prevnear):0,
+				max(0, r_fog_lit_dlight_strength.value), max(0, r_fog_lit_clamp.value));
 		volfog.historyvalid = lit && weight;	//next frame can use this one's
 	}
 
@@ -8128,14 +8296,9 @@ static void VKBE_VolFog_GenerateGrid(void)
 	slices = bound(64, (int)(1 + 63 * log(zfar/znear) / log(4096.0/VOLFOG_NEAR) + 0.5), VOLFOG_SLICES);
 	Vector4Set(pc.slice, znear, zfar, slices, 0);
 
-	{	//the floor map: where the floors and liquids are. liquids get no fog in either mode, and volumetric fog pools on the floors.
+	{
 		struct foglights_gpu *lights = (struct foglights_gpu*)(volfog.lightmap + lightoffset);
-		{
-			R_PROF_BEGIN(prof_floor, "fog floor map");
-			VKBE_FloorMap_Update();
-			R_PROF_END(prof_floor);
-		}
-		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid);
+		Vector4Set(lights->floorregion, volfog.floor.livemin[0], volfog.floor.livemin[1], volfog.floor.livemin[2], volfog.floor.valid?bound(0.001, (realtime-volfog.floor.fadestart)*4, 1):0);
 		Vector4Set(lights->floorinfo, volfog.floor.live*FLOORMAP_CELLS, 0, r_fog_volumetric_midpoint.value, max(1, r_fog_volumetric_floor.value));
 	}
 	if (r_fog_volumetric.ival)
@@ -8201,6 +8364,8 @@ static void VKBE_VolFog_GenerateGrid(void)
 				(int)vid.width, (int)vid.height, (int)vid.fbpwidth, (int)vid.fbpheight, (int)vid.pixelwidth, (int)vid.pixelheight);
 			Con_Printf("fog grid: %i views, %i reflection/portal views; grid off for %i fogged draws in main views; skipped: %i no world, %i no fog density, %i underwater, %i odd projection, %i setup failed\n",
 				volfogdbg.frames, volfogdbg.subviews, volfogdbg.offdraws, volfogdbg.noworld, volfogdbg.nodensity, volfogdbg.underwater, volfogdbg.projection, volfogdbg.setupfail);
+			Con_Printf("fog grid: floor map %s, %i of %i columns done, %i lifts/doors known, %i columns and %i shadowmaps redone for ones that moved\n",
+				volfog.floor.valid?"in use":"not ready", volfog.floor.nextcol, FLOORMAP_W*FLOORMAP_W, volfog.nummovers, volfogdbg.movercols, volfogdbg.movershadows);
 			memset(&volfogdbg, 0, sizeof(volfogdbg));
 			Con_Printf("fog grid: setpos %g %g %g %g %g %g (map %s)\n",
 				r_refdef.vieworg[0], r_refdef.vieworg[1], r_refdef.vieworg[2], r_refdef.viewangles[0], r_refdef.viewangles[1], r_refdef.viewangles[2],

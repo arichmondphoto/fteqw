@@ -44,6 +44,10 @@ vec4 occlusion(vec3 p, vec3 n, float radius, float ang0)
 	float r2 = radius*radius;
 	//how big the radius is on screen, capped so close-up surfaces don't thrash the texture cache.
 	vec2 sr = (0.5*radius / p.z) / e_colourident.xy;
+	//far away, the whole radius is only a pixel or so across and all we'd get is shimmer. fade out before then.
+	float fade = clamp((sr.x / e_colourident.w - 1.5) / 2.5, 0.0, 1.0);
+	if (fade <= 0.0)
+		return vec4(0.0);
 	sr *= min(1.0, 0.12 / max(sr.x, sr.y));
 
 	//step round the spiral by rotating a direction, which is much cheaper than a sin+cos for every sample.
@@ -66,7 +70,7 @@ vec4 occlusion(vec3 p, vec3 n, float radius, float ang0)
 			r.yzw += v * (o * il);
 		}
 	}
-	return r;
+	return r * fade;
 }
 
 void main ()

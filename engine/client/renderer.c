@@ -691,10 +691,13 @@ cvar_t r_fog_linear							= CVARD ("r_fog_linear", "0", "0: Use Exp/Exp2 fog. 1:
 cvar_t r_fog_exp2							= CVARD ("r_fog_exp2", "1", "Expresses how fog fades with distance. 0 (matching DarkPlaces's default) is typically more realistic, while 1 (matching FitzQuake and others) is more common.");
 cvar_t r_fog_volumetric					= CVARFD ("r_fog_volumetric", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Fog mode.\n0: Standard (the map's normal fog).\n1: Volumetric (fog thickness varies through the space). Ignored by other renderers, which keep standard fog.");
 cvar_t r_fog_lit							= CVARFD ("r_fog_lit", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Lets lights shine into the fog, blocked by walls. Works with either r_fog_volumetric mode. Ignored by other renderers.");
-cvar_t r_fog_lit_strength					= CVARFD ("r_fog_lit_strength", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly lights show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_strength					= CVARFD ("r_fog_lit_strength", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly the map's lights show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_dlight_strength			= CVARFD ("r_fog_lit_dlight_strength", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly moving lights (muzzle flashes, rockets, explosions) show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_scatter					= CVARFD ("r_fog_lit_scatter", "0.4", CVAR_ARCHIVE, "Experimental, Vulkan only. How much lit fog scatters light forwards, 0-0.9. Higher makes it glow more when you look towards a light, and less when you look away. 0 is the same from every direction.");
+cvar_t r_fog_lit_clamp						= CVARFD ("r_fog_lit_clamp", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. The most light any spot in lit fog can get (before the strength settings), so the fog right next to a light doesn't burn out. 0 is no limit.");
 cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
 cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
-cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95). Smooths banding and flicker in the light from map lights, at the cost of a little lag. 0 disables. Moving lights are never smoothed.");
+cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95), at 60 frames per second. Other framerates are adjusted to look the same. Smooths banding and shimmer in the light from map lights, at the cost of a little lag. 0 disables. Moving and flickering lights stay crisp.");
 cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty. 3: colour the view by where each pixel reads the fog grid, and print the sizes used to line it up.");
 cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "40", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How quickly the fog's thickness changes with height around r_fog_volumetric_midpoint, in quake units. Smaller gives a sharper-edged layer.");
 cvar_t r_fog_volumetric_midpoint				= CVARFD ("r_fog_volumetric_midpoint", "32", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How far above the floor the fog is standard thickness, in quake units. Lower sinks the fog towards the floor, higher fills more of the room before it thins.");
@@ -1096,6 +1099,9 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_grid_range, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_dlight_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_scatter, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_clamp, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_renders, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
