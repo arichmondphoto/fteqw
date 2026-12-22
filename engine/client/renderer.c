@@ -2953,7 +2953,9 @@ void R_SetFrustum (float projmat[16], float viewmat[16])
 
 	//do far plane
 	//fog will logically not actually reach 0, though precision issues will force it. we cut off at an exponant of -500
-	if (r_refdef.globalfog.density && r_refdef.globalfog.alpha>=1 && (r_fog_cullentities.ival==2||(r_fog_cullentities.ival&&r_skyfog.value>=1)) && !r_refdef.globalfog.depthbias)
+	//(not with vulkan's lit/volumetric fog grid: patchy fog can thin out to nothing, and liquids hold no fog, so no distance is safely 'fully fogged'.)
+	if (r_refdef.globalfog.density && r_refdef.globalfog.alpha>=1 && (r_fog_cullentities.ival==2||(r_fog_cullentities.ival&&r_skyfog.value>=1)) && !r_refdef.globalfog.depthbias
+		&& !(qrenderer == QR_VULKAN && (r_fog_volumetric.ival || r_fog_lit.ival)))
 	{
 		float culldist;
 		float fog;
