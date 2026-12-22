@@ -74,7 +74,7 @@ The short version; each item is described in its section below.
 **Builds**
 
 35. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-36. **CI fixes**: Flatpak, macOS runners, dropping the OpenGL-only Mac build.
+36. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
 
 ## Builds and downloads
 
@@ -100,7 +100,9 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 **Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)* Both default configs use `progs.dat` (`sv_progs`), the game code inside the original paks. *(2526668)*
 
-**CI fixes:** the flatpak job's intermittent "Invalid cross-device link" failures are fixed. The macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
+**CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
+
+**CI clean-up:** CI builds only what this fork uses: `linux64`, `linux64-znver4`, `win64` and the Mac app, plus upstream's CMake Debug build, which treats warnings as errors and so catches sloppy code early. Dropped: `win32` and `web` (not in releases), CMake Release (the same Linux build as `linux64`, by another build system), and both Flatpak jobs, which built upstream's `fte-team/fteqw` rather than this fork. Upstream's Flatpak recipe is still in `dist/linux/`. *(7c1854c)*
 
 ## macOS
 
