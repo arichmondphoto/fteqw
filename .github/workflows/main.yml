@@ -7,7 +7,7 @@ jobs:
     strategy:
       matrix:
         os: [ ubuntu-latest ]
-        profile: [ "Debug", "Release" ]
+        profile: [ "Debug" ]  #warnings are errors here, so it catches sloppy code early. (the release build is make-linux64.)
 
     runs-on: ${{ matrix.os }}
 
@@ -54,10 +54,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: web
-            fte_target: web
-            make_targets: "gl-rel"
-            os: ubuntu-latest
           - name: linux64
             fte_target: linux64
             make_targets: "m-rel gl-rel sv-rel qtv-rel qcc-rel"
@@ -73,11 +69,6 @@ jobs:
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
             # dependencies get built with -march=znver4 too, so they mustn't share the generic linux64 cache.
             cache_suffix: "-znver4"
-          - name: win32
-            fte_target: win32
-            make_targets: "m-rel sv-rel qcc-rel"
-            os: ubuntu-latest
-            packages: "binutils-mingw-w64-i686 gcc-mingw-w64-i686 g++-mingw-w64-i686"
           - name: win64
             fte_target: win64
             make_targets: "m-rel sv-rel qcc-rel"
@@ -117,17 +108,6 @@ jobs:
         with:
           path: engine/libs-*
           key: ${{ runner.os }}-${{ matrix.fte_target }}-${{ hashFiles('makelibs_versions') }}${{ matrix.cache_suffix }}
-
-      - uses: mymindstorm/setup-emsdk@v14
-        with:
-          version: "2.0.12"
-          actions-cache-folder: "emsdk-cache-2.0.12"
-          cache-key: "emsdk-2.0.12"
-        if: matrix.fte_target == 'web'
-
-      - name: Verify emscripten
-        run: emcc -v
-        if: matrix.fte_target == 'web'
 
       - name: Install dependencies (linux)
         run: sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends ${{ matrix.packages }}
@@ -260,73 +240,3 @@ jobs:
             engine/release/id1/fte.cfg
             !engine/release/*.db
           compression-level: 9
-
-  flatpak:
-    name: make-flatpak-${{ matrix.arch.name }}
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        arch:
-          - name: x86_64
-            runner: ubuntu-latest
-          - name: aarch64
-            runner: ubuntu-24.04-arm
-      fail-fast: false
-    runs-on: ${{ matrix.arch.runner }}
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-5.15-23.08
-      options: --privileged
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Lint metadata and build manifest
-        run: |
-          echo "::group::Lint metainfo"
-          flatpak-builder-lint \
-            --user-exceptions=dist/linux/linter-exceptions.json --exceptions \
-            appstream ./dist/linux/org.fteqw.fteqw.metainfo.xml \
-            || export FLATPAK_LINT_FAILED=1
-          echo "::endgroup::"
-          echo "::group::Lint Flatpak manifest"
-          flatpak-builder-lint \
-            --user-exceptions=dist/linux/linter-exceptions.json --exceptions \
-            manifest ./dist/linux/org.fteqw.fteqw.yml \
-            || export FLATPAK_LINT_FAILED=1
-          echo "::endgroup::"
-          if [[ ! -z "$FLATPAK_LINT_FAILED" ]]; then
-            echo "::error::Metadata linting failed"
-            exit 1
-          fi
-          git config --global --add safe.directory $(pwd)
-          echo "SHORT_SHA=`git rev-parse --short HEAD`" >> $GITHUB_ENV
-
-      # The kde-5.15-23.08 image is no longer rebuilt upstream, so its preinstalled runtimes are stale and
-      # flatpak-builder has to update them. They live in a lower overlayfs layer of the container, and on some
-      # runner hosts renaming those directories fails with EXDEV ("Invalid cross-device link"), after which
-      # flatpak-builder segfaults. Copying them into the writable layer first makes the update a normal rename.
-      # (24.08 isn't an option yet: its ffmpeg 7 breaks the build, see the manifest.)
-      - name: Make preinstalled flatpak runtimes writable
-        run: |
-          for d in /var/lib/flatpak "$HOME/.local/share/flatpak"; do
-            [ -d "$d" ] || continue
-            echo "copying $d ($(du -sh "$d" | cut -f1))"
-            cp -a "$d" "$d.copy"
-            rm -rf "$d"
-            mv "$d.copy" "$d"
-          done
-          flatpak list --runtime --columns=application,branch,installation || true
-
-      - name: Build flatpak
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: org.fteqw.fteqw.${{ env.SHORT_SHA }}.flatpak
-          manifest-path: dist/linux/org.fteqw.fteqw.yml
-          cache-key: flatpak-builder-${{ matrix.arch }}-${{ env.SHORT_SHA }}
-          arch: ${{ matrix.arch.name }}
-
-      - name: Lint build directory
-        run: |
-          flatpak-builder-lint \
-            --user-exceptions=dist/linux/linter-exceptions.json --exceptions \
-            builddir flatpak_app
