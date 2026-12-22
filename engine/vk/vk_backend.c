@@ -1727,17 +1727,6 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 	return r_nulltex;
 }
 
-//ends the target's renderpass part way through, to do something else before resuming it with restartinfo.
-static void VKBE_InterruptPass(struct vk_rendertarg *rt)
-{
-	if (vk.passtransient)
-	{	//its depth is lost, so this frame may glitch. make sure it doesn't happen again.
-		vk.passtransient = false;
-		vk.keepdepth = true;
-		Con_DPrintf("Vulkan: renderpass was interrupted, saving depth from now on\n");
-	}
-	vkCmdEndRenderPass(rt->cbuf);
-}
 static void T_Gen_CurrentRender(void)
 {
 	//copies what's been drawn so far into $currentrender.
@@ -1769,7 +1758,7 @@ static void T_Gen_CurrentRender(void)
 	if (!src)
 		return;
 
-	VKBE_InterruptPass(rt);
+	vkCmdEndRenderPass(rt->cbuf);
 
 	//the layout rt->colour is left in by the pass we just ended (see VK_GetRenderPass). the resume pass expects the same.
 	if (rt->rpassflags & RP_MULTISAMPLE)
@@ -5657,9 +5646,7 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 	}
 
 	targ->prevtarg = vk.rendertarg;
-	targ->prevtransient = vk.passtransient;
 	vk.rendertarg = targ;
-	vk.passtransient = targ->restartinfo.clearValueCount && (targ->rpassflags&RP_TRANSIENT);
 
 	VKBE_SelectMode(shaderstate.mode);
 
@@ -5695,7 +5682,6 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 	if (R2D_Flush)
 		R2D_Flush();
 
-	vk.passtransient = vk.rendertarg->prevtransient;
 	vk.rendertarg = vk.rendertarg->prevtarg;
 
 	vid.fbpwidth = vk.rendertarg->width;
@@ -6586,7 +6572,7 @@ qboolean VKBE_BeginShadowmap(qboolean isspot, uint32_t width, uint32_t height)
 //	const qboolean altqueue = false;
 
 //	if (!altqueue)
-		VKBE_InterruptPass(vk.rendertarg);
+		vkCmdEndRenderPass(vk.rendertarg->cbuf);
 
 	if (shad->width != width || shad->height != height)
 	{
@@ -6984,7 +6970,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	mesh = R_SSAO_Mesh();
 
 	//occlusion
-	ssao_rt[0].rpassflags = RP_TRANSIENT;
+	ssao_rt[0].rpassflags = 0;
 	VKBE_RT_Gen(&ssao_rt[0], NULL, w, h, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(&ssao_rt[0]);
 	aoshader->defaulttextures->base = &ssao_prepass.q_depth;
@@ -6996,7 +6982,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	//blur it horizontally, then vertically, without blurring across depth discontinuities.
 	for (i = 1; i <= 2; i++)
 	{
-		ssao_rt[i].rpassflags = RP_TRANSIENT;
+		ssao_rt[i].rpassflags = 0;
 		VKBE_RT_Gen(&ssao_rt[i], NULL, w, h, false, RT_IMAGEFLAGS);
 		VKBE_RT_Begin(&ssao_rt[i]);
 		blurshader->defaulttextures->base = &ssao_rt[i-1].q_colour;

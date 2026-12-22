@@ -20,7 +20,6 @@ static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VID
 static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requirements2", "", CVAR_VIDEOLATCH, "Enable extended memory info querires");
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
-static cvar_t vk_discarddepth					= CVARFD("vk_discarddepth",				"1", 0, "Don't write depth buffers out to memory when nothing will read them afterwards. This saves memory bandwidth, mostly on tile-based gpus such as Apple's. There should be no visible difference. 0 always saves them, for testing.");
 static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH|CVAR_ARCHIVE, "With vsync off, render every frame offscreen and let a separate presenter thread copy the newest finished one to the screen whenever the system will take one. The game never waits for the screen (on macOS/MoltenVK that wait caps the framerate at the compositor's pace), so it runs uncapped while the display still gets the newest frame each refresh. Experimental, default off. 1 to enable (needs Vulkan 1.2 and a spare queue). With developer 1 it reports frames rendered/presented each second.");
 extern unsigned int vk_scaledwidth, vk_scaledheight;	//(defined below)
 #if defined(MULTITHREAD) && defined(VK_API_VERSION_1_2)
@@ -64,7 +63,6 @@ void VK_RegisterVulkanCvars(void)
 	Cvar_Register (&vk_khr_dedicated_allocation,	VKRENDEREROPTIONS);
 	Cvar_Register (&vk_khr_push_descriptor,			VKRENDEREROPTIONS);
 	Cvar_Register (&vk_presentskip,					VKRENDEREROPTIONS);
-	Cvar_Register (&vk_discarddepth,				VKRENDEREROPTIONS);
 	Cvar_Register (&vk_amd_rasterization_order,		VKRENDEREROPTIONS);
 #ifdef VK_KHR_fragment_shading_rate
 	Cvar_Register (&vK_khr_fragment_shading_rate,	VKRENDEREROPTIONS);
@@ -150,7 +148,6 @@ static void VK_RT_Script_End(void);
 static qboolean VK_RT_Script_Start(unsigned int w, unsigned int h, image_t *colourtex, image_t **mrttex, unsigned int nummrt, image_t *depthtex);
 
 qboolean VK_SCR_GrabBackBuffer(void);
-static qboolean VK_MightInterruptScene(void);
 
 #if defined(__linux__) && defined(__GLIBC__)
 #include <execinfo.h>
@@ -2925,24 +2922,6 @@ static void VK_Init_PostProc(void)
 
 
 
-//whether drawing the world is likely to stop part way through to draw some realtime light's shadowmap, needing depth to be saved+reloaded.
-//(anything this misses is caught by VKBE_InterruptPass)
-static qboolean VK_MightInterruptScene(void)
-{
-#ifdef RTLIGHTS
-	extern cvar_t r_shadow_realtime_world, r_shadow_realtime_world_shadows, r_shadow_realtime_dlight, r_shadow_realtime_dlight_shadows;
-	size_t i;
-	if (r_shadow_realtime_world.ival && r_shadow_realtime_world_shadows.ival)
-		return true;
-	if (r_shadow_realtime_dlight.ival && r_shadow_realtime_dlight_shadows.ival)
-	{
-		for (i = rtlights_first; i < rtlights_max; i++)
-			if (cl_dlights[i].radius && (cl_dlights[i].flags & LFLAG_NORMALMODE) && !(cl_dlights[i].flags & LFLAG_NOSHADOWS))
-				return true;
-	}
-#endif
-	return false;
-}
 static qboolean VK_R_RenderScene_Cubemap(struct vk_rendertarg *fb)
 {
 	int cmapsize = 512;
@@ -3476,15 +3455,10 @@ void	VK_R_RenderView				(void)
 			rt->rpassflags |= RP_MULTISAMPLE;
 		if (r_refdef.flags&RDF_SCENEGAMMA)	//if we're doing scenegamma here, use an fp16 target for extra precision
 			rt->rpassflags |= RP_FP16;
-		if (vk_discarddepth.ival && !vk.keepdepth && !VK_MightInterruptScene())
-			rt->rpassflags |= RP_TRANSIENT;
 		VKBE_RT_Gen(rt, NULL, r_refdef.pxrect.width, r_refdef.pxrect.height, false, (r_renderscale.value < 0)?RT_IMAGEFLAGS-IF_LINEAR+IF_NEAREST:RT_IMAGEFLAGS);
 	}
 	else
 		rt = rtscreen;
-
-	if (!(r_refdef.flags & RDF_NOWORLDMODEL))
-		vk.worldonscreen = (rt == rtscreen);
 
 	if (!(r_refdef.flags & RDF_NOWORLDMODEL) && VK_R_RenderScene_Cubemap(rt))
 	{
@@ -3578,7 +3552,7 @@ void	VK_R_RenderView				(void)
 			if (r_refdef.flags & RDF_ALLPOSTPROC)
 			{
 				rt = &postproc[postproc_buf++];
-				rt->rpassflags = RP_TRANSIENT;
+				rt->rpassflags = 0;
 				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
 			}
 			else
@@ -3600,7 +3574,7 @@ void	VK_R_RenderView				(void)
 			if (r_refdef.flags & RDF_ALLPOSTPROC)
 			{
 				rt = &postproc[postproc_buf++];
-				rt->rpassflags = RP_TRANSIENT;
+				rt->rpassflags = 0;
 				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
 			}
 			else
@@ -3619,7 +3593,7 @@ void	VK_R_RenderView				(void)
 			if (r_refdef.flags & RDF_ALLPOSTPROC)
 			{
 				rt = &postproc[postproc_buf++];
-				rt->rpassflags = RP_TRANSIENT;
+				rt->rpassflags = 0;
 				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
 			}
 			else
@@ -3639,7 +3613,7 @@ void	VK_R_RenderView				(void)
 			if (r_refdef.flags & RDF_ALLPOSTPROC)
 			{
 				rt = &postproc[postproc_buf++];
-				rt->rpassflags = RP_TRANSIENT;
+				rt->rpassflags = 0;
 				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
 			}
 			else
@@ -4743,12 +4717,10 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		else
 			rpbi.clearValueCount = 2;
 
-		//nothing reads the screen's depth afterwards, but it does need saving if shadowmaps etc will interrupt the pass part way through.
-		vk.passtransient = vk_discarddepth.ival && !vk.keepdepth && !(vk.worldonscreen && VK_MightInterruptScene());
 		if (r_clear.ival || vk.frame->backbuf->firstuse)
-			rpbi.renderPass = VK_GetRenderPass(RP_FULLCLEAR|rp|(vk.passtransient?RP_TRANSIENT:0));
+			rpbi.renderPass = VK_GetRenderPass(RP_FULLCLEAR|rp);
 		else
-			rpbi.renderPass = VK_GetRenderPass(RP_DEPTHCLEAR|rp|(vk.passtransient?RP_TRANSIENT:0));
+			rpbi.renderPass = VK_GetRenderPass(RP_DEPTHCLEAR|rp);
 		rpbi.framebuffer = vk.frame->backbuf->framebuffer;
 		rpbi.renderArea.offset.x = 0;
 		rpbi.renderArea.offset.y = 0;
@@ -5172,9 +5144,6 @@ VkRenderPass VK_GetRenderPass(int pass)
 		nummrt = 0;
 	}
 
-	if ((pass&3)==RP_RESUME || (pass&3)==RP_DEPTHONLY)
-		pass &= ~RP_TRANSIENT;	//resumed passes might get interrupted again, and depth is all that a depth-only pass makes.
-
 	if (vk.renderpass[pass] != VK_NULL_HANDLE)
 		return vk.renderpass[pass];	//already built
 
@@ -5293,13 +5262,6 @@ VkRenderPass VK_GetRenderPass(int pass)
 		}
 		else
 			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//cleared or don't-care (depth is cleared, so already undefined)
-	}
-
-	if (pass & RP_TRANSIENT)
-	{
-		attachments[depth_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		if (resolve_reference.attachment != ~(uint32_t)0)
-			attachments[color_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;	//only the resolved image gets read.
 	}
 
 	if (nummrt)
