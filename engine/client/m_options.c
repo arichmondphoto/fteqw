@@ -1931,6 +1931,9 @@ void M_Menu_Lighting_f (void)
 #endif
 #endif
 	extern cvar_t r_fb_models, r_rocketlight, r_powerupglow;
+#ifdef MD1MODELS
+	extern cvar_t mod_smoothnormals;
+#endif
 	extern cvar_t v_powerupshell, r_explosionlight;
 	//extern cvar_t r_fb_bmodels, r_shadow_realtime_world_lightmaps, r_lightstylespeed;
 
@@ -2165,6 +2168,9 @@ void M_Menu_Lighting_f (void)
 #endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
 			MB_CHECKBOXCVARTIP("No Light Direction", r_nolightdir, 0, "Disables shading calculations for uniform light levels on models from all directions."),
+#ifdef MD1MODELS
+			MB_CHECKBOXCVARTIP("Smooth Model Shading", mod_smoothnormals, 0, "Smoother lighting on original-format models, whose stored surface directions are very rough. Takes effect after a vid_reload or video restart."),
+#endif
 			MB_COMBOCVAR("Model Fullbrights", r_fb_models, fb_models_opts, fb_models_values, "Affects loading of fullbrights on models/polymeshes."),
 			MB_END()
 		};
