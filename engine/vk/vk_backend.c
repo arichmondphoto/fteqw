@@ -7030,6 +7030,9 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FLOORMAP_KIND		131072.0f	//floors that are the surface of lava or slime have this * (fifths of the cell that's over lava + 6 * fifths over slime) added to their height. keep in sync with volfog_grid.comp
 #define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
+#define SUNMAP_SIZE			512			//sky light: columns across, along the direction the light travels. keep in sync with volfog_grid.comp
+#define SUNMAP_SPANS		2			//how many separate lit stretches each can have
+#define SUNMAP_FLOATS		(SUNMAP_SIZE*SUNMAP_SIZE*SUNMAP_SPANS*2)
 #define FOGMOVERS_MAX		256		//lifts, doors etc
 struct foglight_gpu
 {	//std140, matches volfog_grid.comp
@@ -7052,6 +7055,10 @@ struct foglights_gpu
 	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size, z = height above the floor of standard thickness, w = most thickness
 	vec4_t lava;			//the light it gives off, 1/how far up it reaches
 	vec4_t slime;			//the light it gives off
+	vec4_t sunu;			//light from the sky: across its columns (texels per unit), offset
+	vec4_t sunv;
+	vec4_t sundir;			//the way it travels, w = first float of its map
+	vec4_t suncolour;		//w = on
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
 static struct
@@ -7127,6 +7134,17 @@ static struct
 	} mover[FOGMOVERS_MAX];
 	int nummovers;
 	double lastgridtime;
+
+	//light from the sky: for each column of a map looking along the way it travels, the stretches between a sky surface and whatever it lands on.
+	struct
+	{
+		model_t *model;
+		vec3_t dir, u, v;		//u and v are scaled to texels
+		float uofs, vofs;
+		int nextsurf;
+		qboolean valid;
+		int openings;
+	} sun;
 
 	//light lists
 	VkBuffer lightbuf;
@@ -7450,7 +7468,7 @@ static qboolean VKBE_FloorMap_Create(void)
 	VkMemoryRequirements req;
 	VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
 	void *map;
-	bci.size = sizeof(float) * FLOORMAP_CELLS * 2;
+	bci.size = sizeof(float) * (FLOORMAP_CELLS * 2 + SUNMAP_FLOATS);	//(the sky light's map goes on the end)
 	bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vkCreateBuffer(vk.device, &bci, vkallocationcb, &volfog.floor.buf) != VK_SUCCESS)
@@ -7754,6 +7772,132 @@ static void VKBE_FloorMap_Update(void)
 			volfog.mover[i].stale = volfog.mover[i].parked;	//they may have parked since their part of it was done
 		volfog.floor.building = false;
 		volfog.floor.framessinceswap = 0;
+	}
+}
+
+//light from the sky: finds where it gets in, and how far it goes. a couple of milliseconds a frame until it's done.
+static void VKBE_SunMap_Update(void)
+{
+	extern cvar_t r_fog_sun, r_fog_sun_angles;
+	model_t *mod = cl.worldmodel;
+	float *map = volfog.floor.map + FLOORMAP_CELLS*2;
+	double start = Sys_DoubleTime();
+	vec3_t ang, dir;
+	int i, j, k, x, y;
+	if (!r_fog_sun.value || !volfog.floor.map || !mod || mod->loadstate != MLS_LOADED || !mod->funcs.NativeTrace || !mod->funcs.PointContents)
+		return;
+	VectorSet(ang, bound(5, r_fog_sun_angles.vec4[0], 90), r_fog_sun_angles.vec4[1], 0);
+	AngleVectors(ang, dir, NULL, NULL);	//(pitch is downwards)
+	if (volfog.sun.model != mod || !VectorCompare(dir, volfog.sun.dir))
+	{	//start again
+		float lo[2] = {1e30, 1e30}, hi[2] = {-1e30, -1e30}, scale;
+		volfog.sun.model = mod;
+		VectorCopy(dir, volfog.sun.dir);
+		VectorVectors(dir, volfog.sun.u, volfog.sun.v);
+		for (i = 0; i < 8; i++)
+		{
+			vec3_t c;
+			float a, b;
+			VectorSet(c, (i&1)?mod->maxs[0]:mod->mins[0], (i&2)?mod->maxs[1]:mod->mins[1], (i&4)?mod->maxs[2]:mod->mins[2]);
+			a = DotProduct(c, volfog.sun.u);
+			b = DotProduct(c, volfog.sun.v);
+			lo[0] = min(lo[0], a);	hi[0] = max(hi[0], a);
+			lo[1] = min(lo[1], b);	hi[1] = max(hi[1], b);
+		}
+		scale = (SUNMAP_SIZE-2) / max(1024, max(hi[0]-lo[0], hi[1]-lo[1]));
+		VectorScale(volfog.sun.u, scale, volfog.sun.u);
+		VectorScale(volfog.sun.v, scale, volfog.sun.v);
+		volfog.sun.uofs = 1 - lo[0]*scale;
+		volfog.sun.vofs = 1 - lo[1]*scale;
+		for (i = 0; i < SUNMAP_FLOATS; i += 2)
+		{	//nothing lit
+			map[i+0] = 1e30;
+			map[i+1] = -1e30;
+		}
+		volfog.sun.nextsurf = 0;
+		volfog.sun.openings = 0;
+		volfog.sun.valid = false;
+	}
+	for (; volfog.sun.nextsurf < mod->nummodelsurfaces && Sys_DoubleTime()-start < 0.002; volfog.sun.nextsurf++)
+	{
+		msurface_t *surf = &mod->surfaces[mod->firstmodelsurface + volfog.sun.nextsurf];
+		vec3_t norm;
+		float facing, scale2 = DotProduct(volfog.sun.u, volfog.sun.u);
+		if (!(surf->flags & SURF_DRAWSKY) || !surf->mesh || !surf->mesh->xyz_array)
+			continue;
+		VectorCopy(surf->plane->normal, norm);
+		if (surf->flags & SURF_PLANEBACK)
+			VectorNegate(norm, norm);
+		facing = DotProduct(norm, dir);
+		if (facing < 0.02)
+			continue;	//light can't get in through this one
+		volfog.sun.openings++;
+		for (i = 0; i+2 < surf->mesh->numindexes; i += 3)
+		{
+			float p[3][2], lo[2], hi[2], area;
+			for (j = 0; j < 3; j++)
+			{
+				float *xyz = surf->mesh->xyz_array[surf->mesh->indexes[i+j]];
+				p[j][0] = DotProduct(xyz, volfog.sun.u) + volfog.sun.uofs;
+				p[j][1] = DotProduct(xyz, volfog.sun.v) + volfog.sun.vofs;
+			}
+			area = (p[1][0]-p[0][0])*(p[2][1]-p[0][1]) - (p[2][0]-p[0][0])*(p[1][1]-p[0][1]);
+			if (!area)
+				continue;
+			for (k = 0; k < 2; k++)
+			{
+				lo[k] = max(0, floor(min(p[0][k], min(p[1][k], p[2][k]))));
+				hi[k] = min(SUNMAP_SIZE-1, ceil(max(p[0][k], max(p[1][k], p[2][k]))));
+			}
+			for (y = lo[1]; y <= hi[1]; y++)
+			for (x = lo[0]; x <= hi[0]; x++)
+			{
+				float c[2] = {x+0.5, y+0.5}, *span = map + (y*SUNMAP_SIZE + x)*SUNMAP_SPANS*2, s, e;
+				vec3_t from, to;
+				trace_t tr;
+				qboolean inside = true;
+				for (j = 0; j < 3; j++)
+				{
+					float *a = p[j], *b = p[(j+1)%3];
+					if (((b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])) * area < 0)
+						inside = false;
+				}
+				if (!inside)
+					continue;
+				//where this column goes through the sky, and on to whatever's below.
+				VectorScale(volfog.sun.u, (c[0]-volfog.sun.uofs)/scale2, from);
+				VectorMA(from, (c[1]-volfog.sun.vofs)/scale2, volfog.sun.v, from);
+				s = ((surf->flags & SURF_PLANEBACK)?-surf->plane->dist:surf->plane->dist) - DotProduct(from, norm);
+				VectorMA(from, s/facing + 2, dir, from);
+				if (mod->funcs.PointContents(mod, NULL, from) & MASK_WORLDSOLID)
+					continue;
+				VectorMA(from, 16384, dir, to);
+				memset(&tr, 0, sizeof(tr));
+				mod->funcs.NativeTrace(mod, 0, NULL, NULL, from, to, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
+				s = DotProduct(from, dir) - 2;
+				e = s + 2 + tr.fraction*16384;
+				for (k = 0; k < SUNMAP_SPANS; k++, span += 2)
+				{
+					if (span[1] < span[0])
+					{	//free
+						span[0] = s;
+						span[1] = e;
+						break;
+					}
+					if (s < span[1]+8 && e > span[0]-8)
+					{	//the same stretch
+						span[0] = min(span[0], s);
+						span[1] = max(span[1], e);
+						break;
+					}
+				}
+			}
+		}
+	}
+	if (volfog.sun.nextsurf >= mod->nummodelsurfaces && !volfog.sun.valid)
+	{
+		volfog.sun.valid = true;
+		Con_DPrintf("sky light gets in through %i surfaces\n", volfog.sun.openings);
 	}
 }
 
@@ -8310,6 +8454,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 {
 	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_dlight_strength, r_fog_lit_scatter, r_fog_lit_clamp, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
+	extern cvar_t r_fog_sun, r_fog_sun_colour;
 	extern cvar_t r_fog_lava_strength, r_fog_lava_colour, r_fog_lava_height, r_fog_slime_strength, r_fog_slime_colour;
 	struct volfog_push pc;
 	uint32_t lightoffset;
@@ -8363,6 +8508,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 	{
 		R_PROF_BEGIN(prof_floor, "fog floor map");
 		VKBE_FloorMap_Update();
+		VKBE_SunMap_Update();
 		VKBE_FogMovers_Update();	//(before the shadowmaps, so they know what's moved)
 		R_PROF_END(prof_floor);
 	}
@@ -8381,7 +8527,8 @@ static void VKBE_VolFog_GenerateGrid(void)
 		double elapsed = realtime - volfog.lastgridtime;
 		float lavalight = r_fog_lit.ival?max(0, r_fog_lava_strength.value):0;
 		float slimelight = r_fog_lit.ival?max(0, r_fog_slime_strength.value):0;
-		qboolean lit = lights->header[0] > 0 || lavalight || slimelight || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
+		float sunlight = (r_fog_lit.ival && volfog.sun.valid && volfog.sun.model == cl.worldmodel && volfog.sun.openings)?max(0, r_fog_sun.value):0;
+		qboolean lit = lights->header[0] > 0 || lavalight || slimelight || sunlight || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
 
 		volfog.lastgridtime = realtime;
 		if (weight)	//the setting is for 60fps. blend more often = blend less each time.
@@ -8392,7 +8539,12 @@ static void VKBE_VolFog_GenerateGrid(void)
 		VectorScale(r_fog_lava_colour.vec4, lavalight, lights->lava);
 		lights->lava[3] = 1/max(8, r_fog_lava_height.value);
 		VectorScale(r_fog_slime_colour.vec4, slimelight, lights->slime);
-		lights->slime[3] = (lavalight || slimelight)?1:0;
+		lights->slime[3] = (lavalight || slimelight || sunlight)?1:0;
+		VectorScale(r_fog_sun_colour.vec4, sunlight, lights->suncolour);
+		lights->suncolour[3] = sunlight > 0;
+		VectorCopy(volfog.sun.u, lights->sunu);		lights->sunu[3] = volfog.sun.uofs;
+		VectorCopy(volfog.sun.v, lights->sunv);		lights->sunv[3] = volfog.sun.vofs;
+		VectorCopy(volfog.sun.dir, lights->sundir);	lights->sundir[3] = FLOORMAP_CELLS*2;
 
 		//smoothing: each frame samples the lighting at a different depth within each cell, and blends it with last frame's (reprojected).
 		//last frame's is no good if there wasn't one, the grid changed shape, or we teleported.
