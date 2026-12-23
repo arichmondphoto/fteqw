@@ -6646,6 +6646,8 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		cfmt = sh_config.texfmt[PTI_R8]?PTI_R8:PTI_RGBA8;
 
 	scale = bound(0.25, r_ssao_scale.value, 1);
+	if (r_refdef.pxrect.height*scale < 360)	//don't let it get too coarse when the view itself is small or scaled down.
+		scale = min(1, 360.0/r_refdef.pxrect.height);
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 

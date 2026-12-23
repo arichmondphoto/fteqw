@@ -79,6 +79,7 @@ extern	cvar_t	scr_fov;
 
 static shader_t *scenepp_rescaled;
 static shader_t *scenepp_antialias;
+static qboolean scenepp_upscale;	//the image will be scaled up at the end, so post-processing keeps it at the size it is.
 static shader_t *scenepp_waterwarp;
 static shader_t *scenepp_gamma;
 
@@ -1988,11 +1989,11 @@ texid_t R_RenderPostProcess (texid_t sourcetex, texid_t sourcedepth, int type, s
 	{
 		r_refdef.flags &= ~type;
 
-		if (r_refdef.flags & RDF_ALLPOSTPROC)
+		if ((r_refdef.flags & RDF_ALLPOSTPROC) || scenepp_upscale)
 		{	//there's other post-processing passes that still need to be applied.
 			//thus we need to write this output to a texture.
-			int w = (r_refdef.vrect.width * vid.pixelwidth) / vid.width;
-			int h = (r_refdef.vrect.height * vid.pixelheight) / vid.height;
+			int w = scenepp_upscale?sourcetex->width:(r_refdef.vrect.width * vid.pixelwidth) / vid.width;
+			int h = scenepp_upscale?sourcetex->height:(r_refdef.vrect.height * vid.pixelheight) / vid.height;
 			if (R2D_Flush)
 				R2D_Flush();
 			GLBE_FBO_Sources(sourcetex, sourcedepth);
@@ -2017,6 +2018,57 @@ texid_t R_RenderPostProcess (texid_t sourcetex, texid_t sourcedepth, int type, s
 	}
 
 	return sourcetex;
+}
+
+//scales the finished view up to the screen (r_upscale).
+static void R_RenderUpscale (texid_t sourcetex)
+{
+	float linear = (vid.flags & VID_SRGB_FB_LINEAR)?1:0;
+	float sharp = bound(0, r_upscale_sharpness.value, 1);
+	//looked up every time: it's a cheap hash lookup.
+	shader_t *easu = R_RegisterShader("fte_fsr_easu", 0,
+		"{\n"
+			"program fsr_easu\n"
+			"affine\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n"
+		);
+	shader_t *rcas = R_RegisterShader("fte_fsr_rcas", 0,
+		"{\n"
+			"program fsr_rcas\n"
+			"affine\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n"
+		);
+
+	if (R2D_Flush)
+		R2D_Flush();
+	GLBE_FBO_Sources(sourcetex, r_nulltex);
+	R2D_ImageColours(0, linear, 0, 1);
+	if (sharp > 0)
+	{	//scale it into a full-sized texture, then sharpen that onto the screen.
+		int w = (r_refdef.vrect.width * vid.pixelwidth) / vid.width;
+		int h = (r_refdef.vrect.height * vid.pixelheight) / vid.height;
+		texid_t big = R2D_RT_Configure("rt/$upscaled", w, h, TF_RGBA32, RT_IMAGEFLAGS);
+		GLBE_FBO_Update(&fbo_postproc, 0, &big, 1, r_nulltex, w, h, 0);
+		qglViewport(0,0,w,h);
+		R2D_Image(0, 0, vid.fbvwidth, vid.fbvheight, 0, 1, 1, 0, easu);
+		if (R2D_Flush)
+			R2D_Flush();
+		GLBE_RenderToTextureUpdate2d(true);
+		GLBE_FBO_Sources(big, r_nulltex);
+		R2D_ImageColours(sharp, linear, 0, 1);
+	}
+	R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, (sharp > 0)?rcas:easu);
+	if (R2D_Flush)
+		R2D_Flush();
+	R2D_ImageColours(1, 1, 1, 1);
 }
 
 //r_profile: gpu timings with GL_TIME_ELAPSED queries. those can't nest, so each section change ends one query and starts another.
@@ -2158,6 +2210,7 @@ void GLR_RenderView (void)
 	//check if we're underwater (this also limits damage from stereo wallhacks).
 	Surf_SetupFrame();
 	r_refdef.flags &= ~(RDF_ALLPOSTPROC|RDF_RENDERSCALE);
+	scenepp_upscale = false;
 
 	if (dofbo || (r_refdef.flags & RDF_NOWORLDMODEL))
 		renderscale = 1;
@@ -2304,6 +2357,7 @@ void GLR_RenderView (void)
 		unsigned int fboflags = 0;
 
 		r_refdef.flags |= RDF_RENDERSCALE;
+		scenepp_upscale = r_upscale.ival && renderscale > 0 && renderscale < 1 && gl_config.arb_shader_objects && !r_projection.ival;	//(fisheye etc don't cope with r_renderscale anyway)
 
 		//the game needs to be drawn to a texture for post processing
 		if (1)//vid.framebuffer)
@@ -2461,7 +2515,7 @@ void GLR_RenderView (void)
 	// SCENE POST PROCESSING
 	R_PROF_MARK(prof_post, "post-processing");
 
-	if (forcedfb && !(r_refdef.flags & RDF_ALLPOSTPROC))
+	if (forcedfb && !(r_refdef.flags & RDF_ALLPOSTPROC) && !scenepp_upscale)
 	{
 		GLBE_FBO_Sources(sourcetex, sourcedepth);
 		R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, scenepp_rescaled);
@@ -2480,8 +2534,23 @@ void GLR_RenderView (void)
 		if (r_refdef.flags & RDF_BLOOM)
 		{
 			R_PROF_BEGIN(prof_bloom, "bloom");
-			R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
+			if (scenepp_upscale)
+			{
+				texid_t bloomed = R2D_RT_Configure("rt/$bloomed", sourcetex->width, sourcetex->height, TF_RGBA32, RT_IMAGEFLAGS);
+				R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, &fbo_postproc, bloomed);
+				GLBE_RenderToTextureUpdate2d(true);
+				sourcetex = bloomed;
+			}
+			else
+				R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, NULL, r_nulltex);
 			R_PROF_END(prof_bloom);
+		}
+		if (scenepp_upscale)
+		{
+			R_PROF_BEGIN(prof_upscale, "upscale");
+			R_RenderUpscale(sourcetex);
+			R_PROF_END(prof_upscale);
+			scenepp_upscale = false;
 		}
 	}
 

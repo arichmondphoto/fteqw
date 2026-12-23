@@ -199,7 +199,10 @@ qboolean R_CanBloom(void)
 #ifdef VKQUAKE
 #include "../vk/vkrenderer.h"
 struct vk_rendertarg vk_rt_bloom[2][MAXLEVELS], vk_rt_filter;
-void VK_R_BloomBlend (texid_t source, int x, int y, int w, int h)
+static int vk_bloomlevels;
+static texid_t vk_bloomtex;
+//works out the glow. do this before starting whatever target it'll be drawn to.
+void VK_R_BloomMake (texid_t source, int w, int h)
 {
 	int i;
 //	struct vk_rendertarg *oldfbo = vk.rendertarg;
@@ -273,8 +276,17 @@ void VK_R_BloomBlend (texid_t source, int x, int y, int w, int h)
 	r_worldentity.glowmod[0] = 0;
 	r_worldentity.glowmod[1] = 0;
 
+	vk_bloomlevels = i;
+	vk_bloomtex = intex;
+}
+void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h)
+{
+	int i = vk_bloomlevels;
+	if (!w || !h)
+		return;
+
 	/*combine them onto the screen*/
-	bloomfinal->defaulttextures->base			= intex;
+	bloomfinal->defaulttextures->base			= vk_bloomtex;
 	bloomfinal->defaulttextures->loweroverlay	= (i >= 2)?&vk_rt_bloom[0][i-2].q_colour:0;
 	bloomfinal->defaulttextures->upperoverlay	= (i >= 3)?&vk_rt_bloom[0][i-3].q_colour:0;
 	vk.sourcecolour = source;
@@ -295,7 +307,8 @@ void VK_R_BloomShutdown(void)
 }
 #endif
 #ifdef GLQUAKE
-void R_BloomBlend (texid_t source, int x, int y, int w, int h)
+//tofbo+totex: draw the result into that texture instead of the screen. the caller puts the framebuffer back.
+void R_BloomBlend (texid_t source, int x, int y, int w, int h, fbostate_t *tofbo, texid_t totex)
 {
 	int i;
 	int oldfbo = 0;
@@ -400,6 +413,16 @@ void R_BloomBlend (texid_t source, int x, int y, int w, int h)
 
 	/*combine them onto the screen*/
 	GLBE_FBO_Pop(oldfbo);
+	if (tofbo)
+	{
+		GLBE_FBO_Update(tofbo, 0, &totex, 1, r_nulltex, totex->width, totex->height, 0);
+		GLBE_FBO_Sources(source, r_nulltex);
+		qglViewport (0, 0, totex->width, totex->height);
+		R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomfinal);
+		if (R2D_Flush)
+			R2D_Flush();
+		return;
+	}
 	GLBE_FBO_Sources(source, r_nulltex);
 	GL_Set2D(false);
 	R2D_ScalePic(x, y + h, w, -h, bloomfinal);

@@ -416,7 +416,6 @@ entity_t *R_SSAO_Entity(int pass, int width, int height);
 #ifdef GLQUAKE
 void R_BloomRegister(void);
 qboolean R_CanBloom(void);
-void R_BloomBlend (texid_t source, int x, int y, int w, int h);
 void R_BloomShutdown(void);
 #endif
 

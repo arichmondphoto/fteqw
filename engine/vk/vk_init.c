@@ -139,7 +139,7 @@ VkRenderPass VK_GetRenderPass(int pass);
 static void VK_Shutdown_PostProc(void);
 		
 struct vulkaninfo_s vk;
-static struct vk_rendertarg postproc[4];
+static struct vk_rendertarg postproc[8];
 static unsigned int postproc_buf;
 static struct vk_rendertarg_cube vk_rt_cubemap;
 static struct vk_rendertarg vk_rt_script;	//target for VF_RT_DESTCOLOUR (csqc/menuqc render-to-texture). results are blitted into the named texture.
@@ -2805,6 +2805,8 @@ static void VK_Shutdown_PostProc(void)
 
 	vk.scenepp_waterwarp = NULL;
 	vk.scenepp_antialias = NULL;
+	vk.scenepp_easu = NULL;
+	vk.scenepp_rcas = NULL;
 	vk.scenepp_rescale = NULL;	//was missed, so it dangled after the shaders were flushed (eg: gl->vk vid_restart) and crashed in R2D_Image.
 }
 static void VK_Init_PostProc(void)
@@ -3272,12 +3274,43 @@ void VK_R_RenderEye(texid_t image, const pxrect_t *viewport, const vec4_t fovove
 	rt->rpassflags &= ~RP_VR;
 }
 
+//starts the next post-processing step: into another offscreen target if there's more to come after it, or straight to the screen if not.
+//rect gets the area to draw to. returns the target.
+static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, qboolean more, uint32_t width, uint32_t height, vrect_t *rect)
+{
+	struct vk_rendertarg *rt;
+	if (!more)
+	{
+		*rect = r_refdef.vrect;
+		return rtscreen;
+	}
+	rt = &postproc[postproc_buf++%countof(postproc)];
+	rt->rpassflags = 0;
+	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
+	VKBE_RT_Begin(rt);
+	rect->x = 0;
+	rect->y = 0;
+	rect->width = vid.width;
+	rect->height = vid.height;
+	return rt;
+}
+static void VK_PostProc_End(struct vk_rendertarg *rt, struct vk_rendertarg *rtscreen)
+{
+	if (R2D_Flush)
+		R2D_Flush();
+	if (rt != rtscreen)
+		VKBE_RT_End(rt);
+}
+
 void	VK_R_RenderView				(void)
 {
 	extern unsigned int r_viewcontents;
 	struct vk_rendertarg *rt, *rtscreen = vk.rendertarg;
 	extern cvar_t r_fxaa;
-	extern	cvar_t r_renderscale, r_postprocshader;
+	extern	cvar_t r_renderscale, r_postprocshader, r_upscale, r_upscale_sharpness;
+	qboolean upscale = false;
+	uint32_t outwidth, outheight;	//size of the view on screen, before any render scale
+	vrect_t rect;
 	float renderscale = r_renderscale.value;
 	shader_t *custompostproc;
 	//when a script has pointed us at a render target, draw straight into it (like gl does), skipping post-processing.
@@ -3421,9 +3454,12 @@ void	VK_R_RenderView				(void)
 		r_refdef.pxrect.maxheight = pixheight;
 	}
 
+	outwidth = r_refdef.pxrect.width;
+	outheight = r_refdef.pxrect.height;
 	if (!toscripttarget && (renderscale != 1.0 || vk.multisamplebits != VK_SAMPLE_COUNT_1_BIT))
 	{
 		r_refdef.flags |= RDF_RENDERSCALE;
+		upscale = r_upscale.ival && renderscale > 0 && renderscale < 1;
 		if (renderscale < 0)
 			renderscale *= -1;
 		r_refdef.pxrect.width *= renderscale;
@@ -3527,7 +3563,7 @@ void	VK_R_RenderView				(void)
 		R_PROF_END(prof_scene);
 	}
 
-	if (r_refdef.flags & RDF_ALLPOSTPROC)
+	if ((r_refdef.flags & RDF_ALLPOSTPROC) || upscale)
 	{
 		R_PROF_BEGIN(prof_post, "post-processing");
 		if (!vk.scenepp_waterwarp)
@@ -3549,89 +3585,92 @@ void	VK_R_RenderView				(void)
 
 			r_refdef.flags &= ~RDF_SCENEGAMMA;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
 			R2D_ImageColours (v_gammainverted.ival?v_gamma.value:(1/v_gamma.value), v_contrast.value, v_brightness.value, v_contrastboost.value);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, s);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, s);
 			R2D_ImageColours (1, 1, 1, 1);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			VK_PostProc_End(rt, rtscreen);
 		}
 
 		if (r_refdef.flags & RDF_WATERWARP)
 		{
 			r_refdef.flags &= ~RDF_WATERWARP;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, vk.scenepp_waterwarp);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_waterwarp);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_CUSTOMPOSTPROC)
 		{
 			r_refdef.flags &= ~RDF_CUSTOMPOSTPROC;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, custompostproc);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, custompostproc);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_ANTIALIAS)
 		{
 			r_refdef.flags &= ~RDF_ANTIALIAS;
 			R2D_ImageColours(rt->width, rt->height, 1, 1);
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, vk.scenepp_antialias);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, vk.scenepp_antialias);
 			R2D_ImageColours(1, 1, 1, 1);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_BLOOM)
 		{
 			R_PROF_BEGIN(prof_bloom, "bloom");
-			VK_R_BloomBlend(&rt->q_colour, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
+			{
+				struct vk_rendertarg *src = rt;
+				VK_R_BloomMake(&src->q_colour, r_refdef.vrect.width, r_refdef.vrect.height);
+				rt = VK_PostProc_Begin(rtscreen, upscale, src->width, src->height, &rect);
+				VK_R_BloomCombine(&src->q_colour, rect.x, rect.y, rect.width, rect.height);
+				VK_PostProc_End(rt, rtscreen);
+			}
 			R_PROF_END(prof_bloom);
-			rt = rtscreen;
+		}
+		if (upscale)
+		{	//everything above happens at the lower resolution, the hud at the full one.
+			float linear = (vid.flags & VID_SRGB_FB_LINEAR)?1:0;
+			float sharp = bound(0, r_upscale_sharpness.value, 1);
+			//looked up every time: it's a cheap hash lookup, and a cached pointer goes stale whenever the shader system is flushed.
+			vk.scenepp_easu = R_RegisterShader("fte_fsr_easu", 0,
+				"{\n"
+					"program fsr_easu\n"
+					"{\n"
+						"map $sourcecolour\n"
+						"nodepthtest\n"
+					"}\n"
+				"}\n"
+				);
+			vk.scenepp_rcas = R_RegisterShader("fte_fsr_rcas", 0,
+				"{\n"
+					"program fsr_rcas\n"
+					"{\n"
+						"map $sourcecolour\n"
+						"nodepthtest\n"
+					"}\n"
+				"}\n"
+				);
+			{
+				R_PROF_BEGIN(prof_upscale, "upscale");
+				vk.sourcecolour = &rt->q_colour;
+				rt = VK_PostProc_Begin(rtscreen, sharp > 0, outwidth, outheight, &rect);
+				R2D_ImageColours(0, linear, 0, 1);
+				R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_easu);
+				VK_PostProc_End(rt, rtscreen);
+				if (sharp > 0)
+				{
+					vk.sourcecolour = &rt->q_colour;
+					rt = VK_PostProc_Begin(rtscreen, false, 0, 0, &rect);
+					R2D_ImageColours(sharp, linear, 0, 1);
+					R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_rcas);
+					VK_PostProc_End(rt, rtscreen);
+				}
+				R2D_ImageColours(1, 1, 1, 1);
+				R_PROF_END(prof_upscale);
+			}
 		}
 		R_PROF_END(prof_post);
 	}

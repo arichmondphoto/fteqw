@@ -48,6 +48,8 @@ char shaders[][64] =
 	"rq_rtlight",
 	"ssao_ao",
 	"ssao_blur",
+	"fsr_easu",
+	"fsr_rcas",
 	""
 };
 

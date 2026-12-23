@@ -223,6 +223,8 @@ cvar_t r_stains								= CVARFC("r_stains", IFMINIMAL("0","0"),
 												CVAR_ARCHIVE,
 												Cvar_Limiter_ZeroToOne_Callback);
 cvar_t r_renderscale						= CVARFD("r_renderscale", "1", CVAR_ARCHIVE, "Provides a way to enable subsampling or super-sampling");
+cvar_t r_upscale							= CVARFD("r_upscale", "0", CVAR_ARCHIVE, "How the view gets scaled up to the screen when r_renderscale is below 1 (OpenGL and Vulkan).\n0: plain stretch, soft.\n1: AMD FSR 1. Keeps edges sharp. See r_upscale_sharpness.");
+cvar_t r_upscale_sharpness					= CVARFD("r_upscale_sharpness", "0.8", CVAR_ARCHIVE, "How much to sharpen the view after scaling it up with r_upscale 1, 0-1. 0 skips the sharpening pass, which is a bit faster.");
 cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Runs a post-procesing pass to strip the jaggies.");
 cvar_t r_graphics							= CVARFD("r_graphics", "1", CVAR_ARCHIVE, "Turning this off will result in ascii-style rendering.");
 static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
@@ -1120,6 +1122,8 @@ void Renderer_Init(void)
 	Cvar_Register (&r_ssdo_plain_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssdo_plain_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_renderscale, GRAPHICALNICETIES);
+	Cvar_Register (&r_upscale, GRAPHICALNICETIES);
+	Cvar_Register (&r_upscale_sharpness, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_separation, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_convergence, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_method, GRAPHICALNICETIES);

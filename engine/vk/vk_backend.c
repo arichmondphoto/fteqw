@@ -6941,6 +6941,8 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 		return;
 
 	scale = bound(0.25, r_ssao_scale.value, 1);
+	if (r_refdef.pxrect.height*scale < 360)	//don't let it get too coarse when the view itself is small or scaled down.
+		scale = min(1, 360.0/r_refdef.pxrect.height);
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 	oprect = r_refdef.pxrect;

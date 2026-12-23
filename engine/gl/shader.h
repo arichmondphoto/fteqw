@@ -818,6 +818,7 @@ typedef struct
 	texid_t colour;
 	unsigned int enables;
 } fbostate_t;
+void R_BloomBlend (texid_t source, int x, int y, int w, int h, fbostate_t *tofbo, texid_t totex);
 #define FBO_RB_DEPTH		2
 #define FBO_RB_STENCIL		4
 #define FBO_RESET			8	//resize all renderbuffers / free any that are not active. implied if the sizes differ
