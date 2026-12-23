@@ -1,6 +1,9 @@
-# Codemagic (codemagic.io) builds FTE-Forked Dev.app from every push to experimental, as github's mac runners are often unavailable.
-# these are the same steps as the macos-arm64-moltenvk-dev job in .github/workflows/main.yml. keep them in step.
-# the app is the normal mac app built with FTE_DEVCONSOLE (a localhost-only developer console) plus fte-mcp. never part of a release.
+# Codemagic (codemagic.io) builds the mac apps, as github's mac runners are often unavailable:
+#   FTE-Forked Dev.app from every push to experimental, and the normal FTE-Forked.app from every push to master.
+# these are the same steps as the macos job in .github/workflows/main.yml. keep them in step.
+#
+# for a release, if github has no mac to spare: start "FTE-Forked (macOS)" by hand on master, with the release's version (MMDDYYYY).
+# that makes the same zip as the release workflow's mac build.
 workflows:
   mac-dev-app:
     name: FTE-Forked Dev (macOS)
@@ -9,10 +12,13 @@ workflows:
     environment:
       xcode: latest
       vars:
+        # the normal app built with FTE_DEVCONSOLE (a localhost-only developer console) plus fte-mcp. never part of a release.
+        DEV_APP: "1"
+        RELEASE_VERSION: none
         # build for macOS 11+ (the first apple silicon release) rather than whatever the build machine is on.
         MACOSX_DEPLOYMENT_TARGET: "11.0"
         SDL2_VER: "2.32.10"
-    cache:
+    cache: &mac_cache
       cache_paths:
         - ~/fte-libs-cache
     triggering:
@@ -24,7 +30,7 @@ workflows:
           source: true
       # outdated builds just use up the free minutes.
       cancel_previous_builds: true
-    scripts:
+    scripts: &mac_scripts
       - name: Install tools
         script: |
           set -e
@@ -54,7 +60,15 @@ workflows:
         working_directory: engine
         script: |
           set -e
-          make -j "$(sysctl -n hw.ncpu)" FTE_TARGET=SDL2 m-rel ARCH=arm STRIPFLAGS= LINK_EZHUD=1 LINK_OPENSSL=1 CFLAGS=-DFTE_DEVCONSOLE
+          FLAGS=
+          if [ "$DEV_APP" = 1 ]; then
+            FLAGS=-DFTE_DEVCONSOLE
+          elif [ "$RELEASE_VERSION" != none ]; then
+            # makes the version text read "FTE-Forked MMDDYYYY".
+            echo "$RELEASE_VERSION" | grep -Eqx '[0-9]{8}' || { echo "the release version must be MMDDYYYY, not '$RELEASE_VERSION'"; exit 1; }
+            FLAGS="-DFTE_RELEASE_VERSION=$RELEASE_VERSION"
+          fi
+          make -j "$(sysctl -n hw.ncpu)" FTE_TARGET=SDL2 m-rel ARCH=arm STRIPFLAGS= LINK_EZHUD=1 LINK_OPENSSL=1 CFLAGS="$FLAGS"
 
       - name: Package the app
         script: |
@@ -67,20 +81,65 @@ workflows:
           [ -n "$MOLTENVK_LIB" ] || { find /tmp/mvk -name '*.dylib'; echo "libMoltenVK.dylib not found"; exit 1; }
           lipo -archs "$MOLTENVK_LIB"
 
-          # its own name, bundle id and badged icon, so it never mixes with the normal app, plus fte-mcp.
-          cc -O2 -Wall -mmacosx-version-min="$MACOSX_DEPLOYMENT_TARGET" -o /tmp/fte-mcp tools/fte-mcp/fte-mcp.c
-          export MOLTENVK_LIB APP_NAME="FTE-Forked Dev" BUNDLE_ID=io.github.arichmondphoto.fte-forked.dev APP_ICON=FTE-Forked-Dev EXTRA_BIN=/tmp/fte-mcp
+          export MOLTENVK_LIB
+          VER="$(date -u +%Y.%m.%d)"
+          # zips are named after the commit, so it's clear which build they are.
+          SHA="$(git rev-parse --short=7 HEAD)"
+          if [ "$DEV_APP" = 1 ]; then
+            # its own name, bundle id and badged icon, so it never mixes with the normal app, plus fte-mcp.
+            cc -O2 -Wall -mmacosx-version-min="$MACOSX_DEPLOYMENT_TARGET" -o /tmp/fte-mcp tools/fte-mcp/fte-mcp.c
+            export APP_NAME="FTE-Forked Dev" BUNDLE_ID=io.github.arichmondphoto.fte-forked.dev APP_ICON=FTE-Forked-Dev EXTRA_BIN=/tmp/fte-mcp
+            NAME="FTE-Forked-Dev-$SHA"
+          elif [ "$RELEASE_VERSION" != none ]; then
+            VER="$RELEASE_VERSION"
+            NAME="FTE-Forked-$RELEASE_VERSION-macOS"
+          else
+            NAME="FTE-Forked-macOS-arm64-$SHA"
+          fi
 
           # the official SDL2 (real SDL2, built for old macOS versions) rather than homebrew's sdl2-compat shim.
           curl -fsSL -o /tmp/SDL2.dmg "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-$SDL2_VER.dmg"
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl2dmg /tmp/SDL2.dmg
           BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
-          SDL2_LIB=/tmp/sdl2dmg/SDL2.framework/Versions/A/SDL2 sh dist/macos/make_app.sh "$BIN" engine/release "$(date -u +%Y.%m.%d)"
+          mkdir -p "out/$NAME"
+          SDL2_LIB=/tmp/sdl2dmg/SDL2.framework/Versions/A/SDL2 sh dist/macos/make_app.sh "$BIN" "out/$NAME" "$VER"
           hdiutil detach /tmp/sdl2dmg
 
-          # named after the commit, so it's clear which build it is.
-          cd engine/release
-          ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" "FTE-Forked-Dev-$(git rev-parse --short=7 HEAD).zip"
-          rm -rf "$APP_NAME.app"
-    artifacts:
-      - engine/release/FTE-Forked-Dev-*.zip
+          cd out
+          if [ "$DEV_APP" = 1 ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$NAME/$APP_NAME.app" "$NAME.zip"
+          else
+            sed "s/@VERSION@/$VER/g" ../dist/macos/README.txt > "$NAME/README.txt"
+            ditto -c -k --sequesterRsrc --keepParent "$NAME" "$NAME.zip"
+          fi
+          rm -rf "$NAME"
+    artifacts: &mac_artifacts
+      - out/*.zip
+
+  mac-app:
+    name: FTE-Forked (macOS)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    inputs:
+      release_version:
+        description: Release version (MMDDYYYY), or none for an ordinary build
+        type: string
+        default: none
+    environment:
+      xcode: latest
+      vars:
+        DEV_APP: "0"
+        RELEASE_VERSION: ${{ inputs.release_version }}
+        MACOSX_DEPLOYMENT_TARGET: "11.0"
+        SDL2_VER: "2.32.10"
+    cache: *mac_cache
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts: *mac_scripts
+    artifacts: *mac_artifacts
