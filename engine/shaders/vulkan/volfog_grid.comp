@@ -31,11 +31,7 @@ layout(std140, set = 0, binding = 1) uniform lightblock
 	vec4 floorregion;	//volumetric: world-space min corner of the floor map, w = how much to use it (0 = there isn't one yet, fading up to 1)
 	vec4 floorinfo;		//x = first cell of the live half, y = unused, z = height above the floor of standard thickness, w = most thickness
 	vec4 lava;			//the light lava gives off, w = 1/how far up it (and slime) reaches
-	vec4 slime;			//the light slime gives off, w = lava, slime or sky light is on
-	vec4 sunu;			//light from the sky: which column of its map a position is in
-	vec4 sunv;
-	vec4 sundir;		//the way it travels, w = where its map starts
-	vec4 suncolour;		//w = on
+	vec4 slime;			//the light slime gives off, w = lava or slime light is on
 	foglight light[MAXLIGHTS];
 } lights;
 layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
@@ -202,30 +198,6 @@ float shadow(int i, vec3 pos)
 	return texture(shadowmaps, vec4(c.xy, lights.light[i].colourlayer.w, c.z));
 }
 
-//how much of the light from the sky reaches pos (0-1), softened between columns.
-#define SUNMAP_SIZE 512
-#define SUNMAP_SPANS 2
-float sunlit(vec3 pos)
-{
-	vec2 c = vec2(dot(pos, lights.sunu.xyz) + lights.sunu.w, dot(pos, lights.sunv.xyz) + lights.sunv.w) - 0.5;
-	if (any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(SUNMAP_SIZE-1))))
-		return 0.0;
-	float d = dot(pos, lights.sundir.xyz);
-	ivec2 i = ivec2(floor(c));
-	vec2 f = c - vec2(i);
-	float total = 0.0;
-	for (int n = 0; n < 4; n++)
-	{
-		ivec2 o = ivec2(n&1, n>>1);
-		int at = int(lights.sundir.w) + ((i.y+o.y)*SUNMAP_SIZE + i.x+o.x)*SUNMAP_SPANS*2;
-		vec2 w = mix(1.0-f, f, vec2(o));
-		for (int s = 0; s < SUNMAP_SPANS; s++)
-			if (d > floorz[at+s*2] && d < floorz[at+s*2+1])
-				total += w.x*w.y;
-	}
-	return min(total, 1.0);
-}
-
 //real fog throws most of the light onwards rather than evenly in every direction, so it glows more when you look towards a light than away from it.
 //henyey-greenstein, scaled so 0 (even) is 1 and other amounts brighten and darken around that. c = 1 when looking straight at the light.
 float scatter(float c)
@@ -365,12 +337,6 @@ void main()
 			vec3 before;
 			maplight = lighting(pos, toeye, 0, nummaplights, before) + glow;
 			before += glow;	//(steady)
-			if (lights.suncolour.w > 0.5)
-			{
-				vec3 sun = lights.suncolour.rgb * (sunlit(pos) * scatter(dot(lights.sundir.xyz, toeye)));
-				maplight += sun;
-				before += sun;
-			}
 			if (usehist)
 			{	//lights that flicker, switch or fade change last frame's light by the same amount, so they stay crisp instead of being smeared by the smoothing.
 				//(added, not scaled: scaling also multiplied up the light from every other light nearby, which built up into a glare over a few frames, worse the higher the framerate.)

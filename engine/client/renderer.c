@@ -703,9 +703,6 @@ cvar_t r_fog_lava_colour					= CVARFD ("r_fog_lava_colour", "1 0.35 0.08", CVAR_
 cvar_t r_fog_lava_height					= CVARFD ("r_fog_lava_height", "96", CVAR_ARCHIVE, "Experimental, Vulkan only. How far lava's and slime's light reaches up into lit fog, in quake units.");
 cvar_t r_fog_slime_strength					= CVARFD ("r_fog_slime_strength", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly slime lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
 cvar_t r_fog_slime_colour					= CVARFD ("r_fog_slime_colour", "0.25 0.6 0.1", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of slime's light in lit fog (red green blue, 0-1).");
-cvar_t r_fog_sun							= CVARFD ("r_fog_sun", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Shafts of light falling through the map's sky openings into lit fog (r_fog_lit 1), and how bright they are. 0 is off.");
-cvar_t r_fog_sun_angles						= CVARFD ("r_fog_sun_angles", "65 50", CVAR_ARCHIVE, "Experimental, Vulkan only. Which way the light from the sky travels: how steeply down (90 is straight down), then its compass direction.");
-cvar_t r_fog_sun_colour						= CVARFD ("r_fog_sun_colour", "0.75 0.6 0.85", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of the light from the sky (red green blue, 0-1).");
 cvar_t r_fog_lit_scatter					= CVARFD ("r_fog_lit_scatter", "0.4", CVAR_ARCHIVE, "Experimental, Vulkan only. How much lit fog scatters light forwards, 0-0.9. Higher makes it glow more when you look towards a light, and less when you look away. 0 is the same from every direction. Only for lights you can see, such as torches and lamps: plain lights always glow evenly.");
 cvar_t r_fog_lit_clamp						= CVARFD ("r_fog_lit_clamp", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. The most light any spot in lit fog can get (before the strength settings), so the fog right next to a light doesn't burn out. 0 is no limit.");
 cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
@@ -1124,9 +1121,6 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lava_height, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_slime_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_slime_colour, GRAPHICALNICETIES);
-	Cvar_Register (&r_fog_sun, GRAPHICALNICETIES);
-	Cvar_Register (&r_fog_sun_angles, GRAPHICALNICETIES);
-	Cvar_Register (&r_fog_sun_colour, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_scatter, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_clamp, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
