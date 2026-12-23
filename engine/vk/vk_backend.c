@@ -7018,7 +7018,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 //map lights keep their layer while they stay selected, so they're rendered once and only refreshed now and then (doors, lifts, monsters).
 //moving lights are re-rendered every frame.
 #define FOGSHADOW_TILE		128		//size of each cube face
-#define FOGLIGHTS_STATIC	24		//map lights
+#define FOGLIGHTS_STATIC	64		//map lights: enough for every one that matters in most places, so they needn't be swapped as the player moves
 #define FOGLIGHTS_DYNAMIC	4		//moving lights (muzzle flashes, rockets, explosions...)
 #define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)	//keep in sync with volfog_grid.comp
 #define FOGLIGHTS_RING		16		//per-frame light lists in flight
@@ -7077,10 +7077,13 @@ static struct
 		float want;				//0-1: how bright it should be. lights dim as they get close to not being worth including, so nothing changes when they're swapped out.
 		float fade;				//0-1: how bright it is. follows that gently.
 		qboolean dirty;			//something moved in front of it
+		qboolean hidden;		//nothing it lights can be seen from here
+		qboolean isnew;			//placed this frame
 		double rendertime;		//when its shadowmap was last redone
 		vec3_t lastcolour;		//brightness it was last drawn with
 	} slot[FOGLIGHTS_MAX];
 	double lastfadetime;
+	vec3_t lastfadeorg;
 	unsigned int refresh;		//round-robin for re-rendering cached map lights
 	model_t *slotmodel;
 
@@ -8108,7 +8111,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 	dlight_t *best[FOGLIGHTS_STATIC+1], *dbest[FOGLIGHTS_DYNAMIC];
 	float cutoff;
 	float bestscore[FOGLIGHTS_STATIC+1], dbestscore[FOGLIGHTS_DYNAMIC];
-	int nbest = 0, ndbest = 0, maxd, renders, n, s;
+	int nbest = 0, ndbest = 0, maxd, renders, n, s, spare;
 	struct foglights_gpu *out;
 	uint32_t offset;
 	qboolean placed[FOGLIGHTS_STATIC];
@@ -8182,40 +8185,63 @@ static uint32_t VKBE_FogLights_Update(float range)
 			}
 		}
 	}
-	//new ones take layers that are free, or whose light has finished fading out. a few per frame, so arriving somewhere new doesn't stall.
+	//new ones take layers that are free, or whose light can't be seen. a few per frame, so arriving somewhere new doesn't stall.
 	renders = max(1, r_fog_lit_renders.ival);
 	for (n = 0; n < nbest && renders > 0; n++)
 	{
 		if (placed[n])
 			continue;
+		spare = -1;
 		for (s = 0; s < FOGLIGHTS_STATIC; s++)
 		{
-			if (!volfog.slot[s].selected && (!volfog.slot[s].light || volfog.slot[s].fade <= 0))
-			{
-				VKBE_FogShadow_Render(best[n], s);
-				volfog.slot[s].selected = true;
-				volfog.slot[s].want = cutoff?bound(0, (cutoff - bestscore[n]) / (cutoff*0.3), 1):1;
-				volfog.slot[s].fade = 0;
-				VectorClear(volfog.slot[s].lastcolour);
-				placed[n] = true;
-				renders--;
-				break;
-			}
+			if (volfog.slot[s].selected)
+				continue;
+			if (!volfog.slot[s].light || volfog.slot[s].fade <= 0)
+				break;	//free
+			if (volfog.slot[s].hidden)
+				spare = s;
+		}
+		if (s == FOGLIGHTS_STATIC)
+			s = spare;
+		if (s >= 0)
+		{
+			VKBE_FogShadow_Render(best[n], s);
+			volfog.slot[s].selected = true;
+			volfog.slot[s].want = cutoff?bound(0, (cutoff - bestscore[n]) / (cutoff*0.3), 1):1;
+			//it's only just come into view (or barely matters), so it needn't fade in: that would be more noticeable.
+			volfog.slot[s].fade = volfog.slot[s].want;
+			volfog.slot[s].hidden = false;
+			volfog.slot[s].isnew = true;
+			placed[n] = true;
+			renders--;
 		}
 	}
-	//chosen lights head for the brightness they should have, and dropped ones for none, over about half a second.
+	//chosen lights head for the brightness they should have, over about half a second. ones that just can't be seen from here stay as they are until their layer's needed, as they're often back soon.
 	{
 		double now = realtime;
 		float step = bound(0, now - volfog.lastfadetime, 0.1) * 2;
+		vec3_t moved;
+		VectorSubtract(r_refdef.vieworg, volfog.lastfadeorg, moved);
+		if (DotProduct(moved, moved) > 256*256)
+			step = 1;	//somewhere else entirely (teleported, or a new map): nothing to be gentle about.
 		volfog.lastfadetime = now;
+		VectorCopy(r_refdef.vieworg, volfog.lastfadeorg);
 		for (s = 0; s < FOGLIGHTS_STATIC; s++)
 		{
 			if (!volfog.slot[s].light)
 				continue;
 			if (volfog.slot[s].selected)
+			{
 				volfog.slot[s].fade = bound(volfog.slot[s].fade - step, volfog.slot[s].want, volfog.slot[s].fade + step);
+				volfog.slot[s].hidden = false;
+			}
 			else
 			{
+				dlight_t *sl = volfog.slot[s].light;
+				i = sl - maplights;
+				volfog.slot[s].hidden = i < nummaplights && sl->radius == volfog.slot[s].radius && VectorCompare(sl->origin, volfog.slot[s].origin) && VKBE_FogLight_Score(sl, range, VKBE_FogLight_Reach(sl, i, nummaplights)) < 0;
+				if (volfog.slot[s].hidden)
+					continue;
 				volfog.slot[s].fade -= step;
 				if (volfog.slot[s].fade <= 0)
 				{
@@ -8241,7 +8267,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 	for (n = i?FOGLIGHTS_STATIC:0; n < FOGLIGHTS_STATIC; n++)
 	{
 		s = volfog.refresh++ % FOGLIGHTS_STATIC;
-		if (volfog.slot[s].light)
+		if (volfog.slot[s].light && !R_CullSphere(volfog.slot[s].origin, volfog.slot[s].radius))	//(ones that can't be seen can wait)
 		{
 			VKBE_FogShadow_Render(volfog.slot[s].light, s);
 			break;
@@ -8260,7 +8286,8 @@ static uint32_t VKBE_FogLights_Update(float range)
 		{
 			float f = volfog.slot[s].fade;
 			VKBE_FogLight_Write(&out->light[i], volfog.slot[s].light, s, f*f*(3-2*f) * VKBE_FogLight_Scale(volfog.slot[s].light));	//smoothstep
-			VectorCopy(volfog.slot[s].lastcolour, out->light[i].prevcolour);
+			VectorCopy(volfog.slot[s].isnew?out->light[i].colourlayer:volfog.slot[s].lastcolour, out->light[i].prevcolour);	//(new ones let the smoothing blend them in)
+			volfog.slot[s].isnew = false;
 			VectorCopy(out->light[i].colourlayer, volfog.slot[s].lastcolour);
 			if (R_CullSphere(volfog.slot[s].origin, volfog.slot[s].radius))
 				continue;	//none of what it reaches is in view, so don't spend time on it. (its shadowmap's kept)

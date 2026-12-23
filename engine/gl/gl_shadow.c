@@ -4154,6 +4154,7 @@ void Sh_CalcPointLight(vec3_t point, vec3_t light)
 	}
 }
 
+qboolean r_fogshadowpass;	//rendering shadowmaps for the fog (see gl_alias.c)
 #ifdef VKQUAKE
 //lit fog (vulkan): the lights that may shine into the fog, and their cube shadowmaps.
 //if the map already has a realtime light list (a .rtlights file, or imported because the user asked for it) the fog uses that.
@@ -4239,8 +4240,11 @@ void Sh_RenderFogShadowFaces(dlight_t *l, int txsize)
 	memcpy(r_refdef.m_projection_view, r_refdef.m_projection_std, sizeof(r_refdef.m_projection_view));
 	r_refdef.externalview = true;	//never any viewmodels
 
+	//these shadowmaps are only refreshed now and then, so the viewer's own shadow would lag behind and jump about right in front of their eyes.
+	r_fogshadowpass = true;
 	for (f = 0; f < 6; f++)
 		Sh_GenShadowFace(l, l->axis, 0, smesh, f, txsize, txsize, r_refdef.m_projection_std, lvis);
+	r_fogshadowpass = false;
 
 	memcpy(r_refdef.m_view, oview, sizeof(r_refdef.m_view));
 	memcpy(r_refdef.m_projection_std, oprojs, sizeof(r_refdef.m_projection_std));

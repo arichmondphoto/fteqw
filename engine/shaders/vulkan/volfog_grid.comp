@@ -10,7 +10,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
 
 //lit fog: the lights shining into the fog, and their cube shadowmaps (one atlas layer each, 3*2 faces, as rtlights use).
-#define MAXLIGHTS 28	//keep in sync with vk_backend.c (FOGLIGHTS_MAX)
+#define MAXLIGHTS 68	//keep in sync with vk_backend.c (FOGLIGHTS_MAX)
 struct foglight
 {
 	vec4 mat[3];		//world -> light space (rows)
@@ -215,14 +215,18 @@ vec3 limit(vec3 light)
 	return (most > 0.0 && b > most) ? light * (most / b) : light;
 }
 
-//the light arriving at pos from fog lights first to last-1, blocked by walls, and heading for the eye.
+//the lights whose reach this column passes through (map lights first), so each cell only has to look at those.
+int nearby[MAXLIGHTS];
+
+//the light arriving at pos from nearby lights first to last-1, blocked by walls, and heading for the eye.
 //before = the same with last frame's brightnesses.
 vec3 lighting(vec3 pos, vec3 toeye, int first, int last, out vec3 before)
 {
 	vec3 total = vec3(0.0);
 	before = vec3(0.0);
-	for (int i = first; i < last; i++)
+	for (int n = first; n < last; n++)
 	{
+		int i = nearby[n];
 		vec3 d = lights.light[i].originradius.xyz - pos;
 		float r = lights.light[i].originradius.w;
 		float dist = length(d);
@@ -274,8 +278,19 @@ void main()
 	float strength = lights.header.y;
 	bool lit = lights.header.x > 0.0 || lights.slime.w > 0.0;
 	vec3 toeye = -normalize(ray);
-	int numlights = int(lights.header.x);
-	int nummaplights = int(lights.header.w);
+	int numlights = 0;
+	int nummaplights = 0;
+	for (int i = 0; i < int(lights.header.x); i++)
+	{
+		vec3 o = lights.light[i].originradius.xyz - p.eye.xyz;
+		float along = max(dot(o, ray) / dot(ray, ray), 0.0);	//where the ray passes closest to it
+		vec3 miss = o - ray*along;
+		if (dot(miss, miss) >= lights.light[i].originradius.w*lights.light[i].originradius.w)
+			continue;
+		nearby[numlights++] = i;
+		if (i < int(lights.header.w))
+			nummaplights = numlights;
+	}
 	bool history = lights.temporal.z > 0.5;
 
 	vec3 gathered = vec3(0.0);
@@ -321,9 +336,9 @@ void main()
 			maplight = lighting(pos, toeye, 0, nummaplights, before) + glow;
 			before += glow;	//(steady)
 			if (usehist)
-			{	//lights that flicker or switch change last frame's light by the same amount, so they stay crisp instead of being smeared by the smoothing.
-				vec3 change = clamp((maplight + 0.0001) / (before + 0.0001), 0.0, 4.0);
-				maplight = mix(hist.rgb * change, maplight, lights.temporal.y);
+			{	//lights that flicker, switch or fade change last frame's light by the same amount, so they stay crisp instead of being smeared by the smoothing.
+				//(added, not scaled: scaling also multiplied up the light from every other light nearby, which built up into a glare over a few frames, worse the higher the framerate.)
+				maplight = mix(max(hist.rgb + (maplight - before), vec3(0.0)), maplight, lights.temporal.y);
 			}
 			if (trans < prevtrans)
 				inscatter += albedo * (maplight * strength + lighting(pos, toeye, nummaplights, numlights, before) * lights.prevslice.z);
