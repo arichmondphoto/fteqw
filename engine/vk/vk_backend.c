@@ -3224,11 +3224,11 @@ static void BE_ApplyBatchLightmapScale(program_t *p, int perm)
 	}
 
 	//the wall shaders don't otherwise use the alpha, so for ssao programs it says whether the batch has light directions (deluxemap).
-	//directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
+	//defaultwall uses them to light bumpmaps. directional ssao treats surfaces without them (eg: ammo boxes) as plain occlusion instead of guessing a direction.
 	if (p->defaulttextures & (1u<<S_SSAO))
 	{
 		unsigned int lmi = b->lightmap[0];
-		want[0][3] = (lmi < numlightmaps && lightmap[lmi]->hasdeluxe)?1:0;
+		want[0][3] = (lmi < numlightmaps && lightmap[lmi]->hasdeluxe && !(cl.worldmodel && cl.worldmodel->lightmaps.deluxemapping_modelspace))?1:0;	//(q3 maps' are relative to the model instead of the surface, which our shader doesn't handle)
 	}
 
 	if (!memcmp(want, shaderstate.ubo_entity_cpu.e_lmscale, sizeof(want)))

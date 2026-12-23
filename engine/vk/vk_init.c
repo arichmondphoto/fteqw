@@ -1271,6 +1271,7 @@ static qboolean VK_CreateSwapChain(void)
 	
 void	VK_Draw_Init(void)
 {
+	r_deluxemapping = r_deluxemapping_cvar.ival;	//load maps' light directions (.lux), for bumpmaps and directional ssao. (reset to false whenever a renderer starts, so each has to say if it can use them)
 	R2D_Init();
 }
 void	VK_Draw_Shutdown(void)

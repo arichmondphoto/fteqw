@@ -278,6 +278,14 @@ void main()
 #ifdef OFFSETMAPPING
 #include "sys/offsetmapping.h"
 #endif
+#if defined(DELUXE) && defined(LIGHTSTYLED)
+//how much the bumpmap changes a lightmap's light, given the direction it comes from. (as for the single lightmap below)
+float deluxelight(vec3 norm, vec3 tex)
+{
+	vec3 dir = normalize(tex - 0.5);
+	return max(dot(norm, dir), 0.0) / max(0.25, dir.z);
+}
+#endif
 void main ()
 {
 //adjust texture coords for offsetmapping
@@ -323,10 +331,10 @@ void main ()
 		#define deluxe vec3(0.0,0.0,1.0)
 		vec3 lightmaps;
 		#ifdef DELUXE
-			lightmaps  = texture2D(s_lightmap0, lm0).rgb * e_lmscale[0].rgb * dot(norm, 2.0*texture2D(s_deluxemap0, lm0).rgb-0.5);
-			lightmaps += texture2D(s_lightmap1, lm1).rgb * e_lmscale[1].rgb * dot(norm, 2.0*texture2D(s_deluxemap1, lm1).rgb-0.5);
-			lightmaps += texture2D(s_lightmap2, lm2).rgb * e_lmscale[2].rgb * dot(norm, 2.0*texture2D(s_deluxemap2, lm2).rgb-0.5);
-			lightmaps += texture2D(s_lightmap3, lm3).rgb * e_lmscale[3].rgb * dot(norm, 2.0*texture2D(s_deluxemap3, lm3).rgb-0.5);
+			lightmaps  = texture2D(s_lightmap0, lm0).rgb * e_lmscale[0].rgb * deluxelight(norm, texture2D(s_deluxemap0, lm0).rgb);
+			lightmaps += texture2D(s_lightmap1, lm1).rgb * e_lmscale[1].rgb * deluxelight(norm, texture2D(s_deluxemap1, lm1).rgb);
+			lightmaps += texture2D(s_lightmap2, lm2).rgb * e_lmscale[2].rgb * deluxelight(norm, texture2D(s_deluxemap2, lm2).rgb);
+			lightmaps += texture2D(s_lightmap3, lm3).rgb * e_lmscale[3].rgb * deluxelight(norm, texture2D(s_deluxemap3, lm3).rgb);
 		#else
 			lightmaps  = texture2D(s_lightmap0, lm0).rgb * e_lmscale[0].rgb;
 			lightmaps += texture2D(s_lightmap1, lm1).rgb * e_lmscale[1].rgb;
@@ -342,9 +350,9 @@ void main ()
 				deluxe = normalize(deluxe*invsurface);
 			#else
 				deluxe = normalize(deluxe);
-				lightmaps *= 2.0 / max(0.25, deluxe.z);	//counter the darkening from deluxemaps
+				lightmaps *= 1.0 / max(0.25, deluxe.z);	//the lightmap already has the surface's own angle to the light in it, so take that out before using the bumpmap's. (flat surfaces stay exactly as bright as they are without light directions)
 			#endif
-			lightmaps *= dot(norm, deluxe);
+			lightmaps *= max(dot(norm, deluxe), 0.0);
 		#else
 			#define deluxe vec3(0.0,0.0,1.0)
 		#endif
