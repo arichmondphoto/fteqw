@@ -7018,9 +7018,9 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 //map lights keep their layer while they stay selected, so they're rendered once and only refreshed now and then (doors, lifts, monsters).
 //moving lights are re-rendered every frame.
 #define FOGSHADOW_TILE		128		//size of each cube face
-#define FOGLIGHTS_STATIC	16		//map lights
+#define FOGLIGHTS_STATIC	24		//map lights
 #define FOGLIGHTS_DYNAMIC	4		//moving lights (muzzle flashes, rockets, explosions...)
-#define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)
+#define FOGLIGHTS_MAX		(FOGLIGHTS_STATIC+FOGLIGHTS_DYNAMIC)	//keep in sync with volfog_grid.comp
 #define FOGLIGHTS_RING		16		//per-frame light lists in flight
 #define FLOORMAP_W			128		//floor map cells across (x and y)
 #define FLOORMAP_D			48		//and vertically
@@ -7074,7 +7074,8 @@ static struct
 		vec3_t origin;			//to notice if it moved or changed
 		float radius;
 		qboolean selected;		//chosen this frame
-		float fade;				//0-1: lights fade in when they're chosen and out when they're dropped, rather than popping.
+		float want;				//0-1: how bright it should be. lights dim as they get close to not being worth including, so nothing changes when they're swapped out.
+		float fade;				//0-1: how bright it is. follows that gently.
 		qboolean dirty;			//something moved in front of it
 		double rendertime;		//when its shadowmap was last redone
 		vec3_t lastcolour;		//brightness it was last drawn with
@@ -7950,16 +7951,66 @@ static void VKBE_FogShadow_Render(dlight_t *l, unsigned int layer)
 	volfog.slot[layer].radius = l->radius;
 }
 
+//which parts of the map each light reaches, so lights are only skipped when none of the fog they light can be seen.
+//(going by whether the light itself can be seen made the fog's brightness jump about as the player moved.)
+static struct
+{
+	model_t *model;
+	size_t rowbytes, count;
+	qbyte *bits;			//count*rowbytes
+	struct {vec3_t origin; float radius;} *key;
+} foglight_reach;
+#define FOGLIGHT_REACH_MAXBYTES	(8*1024*1024)
+static const qbyte *VKBE_FogLight_Reach(const dlight_t *l, size_t idx, size_t count)
+{
+	model_t *mod = cl.worldmodel;
+	static pvsbuffer_t spherebuf, pvsbuf;
+	qbyte *row;
+	const qbyte *sphere, *pvs;
+	size_t i;
+	int clus;
+	if (foglight_reach.model != mod || foglight_reach.count != count || foglight_reach.rowbytes != mod->pvsbytes)
+	{
+		BZ_Free(foglight_reach.bits);
+		BZ_Free(foglight_reach.key);
+		memset(&foglight_reach, 0, sizeof(foglight_reach));
+		foglight_reach.model = mod;
+		foglight_reach.count = count;
+		foglight_reach.rowbytes = mod->pvsbytes;
+		if (count && mod->pvsbytes && mod->funcs.ClustersInSphere && mod->funcs.ClusterForPoint && mod->funcs.ClusterPVS && count*mod->pvsbytes <= FOGLIGHT_REACH_MAXBYTES)
+		{
+			foglight_reach.bits = BZ_Malloc(count*mod->pvsbytes);
+			foglight_reach.key = BZ_Malloc(count*sizeof(*foglight_reach.key));
+			memset(foglight_reach.key, 0, count*sizeof(*foglight_reach.key));	//(lights with no radius are skipped, so none match)
+		}
+	}
+	if (!foglight_reach.bits)
+		return NULL;	//no idea
+	row = foglight_reach.bits + idx*foglight_reach.rowbytes;
+	if (foglight_reach.key[idx].radius != l->radius || !VectorCompare(foglight_reach.key[idx].origin, l->origin))
+	{	//what's both near enough and in sight of the light.
+		VectorCopy(l->origin, foglight_reach.key[idx].origin);
+		foglight_reach.key[idx].radius = l->radius;
+		sphere = mod->funcs.ClustersInSphere(mod, l->origin, l->radius, &spherebuf, NULL);
+		clus = mod->funcs.ClusterForPoint(mod, l->origin, NULL);
+		pvs = (clus >= 0)?mod->funcs.ClusterPVS(mod, clus, &pvsbuf, PVM_FAST):NULL;
+		for (i = 0; i < foglight_reach.rowbytes; i++)
+			row[i] = (sphere?sphere[i]:0xff) & (pvs?pvs[i]:0xff);
+	}
+	return row;
+}
+
 //how much a light matters to the fog in this view (lower is better), or -1 to skip it.
 //what can be seen from where the viewer stands, whichever way they face. (the scene's own vis follows the view direction, which made lights drop out and fade back in as the view turned.)
 static qbyte *foglight_pvs;
 static pvsbuffer_t foglight_pvsbuf;
 
-static float VKBE_FogLight_Score(dlight_t *l, float range)
+static float VKBE_FogLight_Score(dlight_t *l, float range, const qbyte *reach)
 {
 	vec3_t d;
 	float dist;
 	int clus;
+	size_t i;
 	if (l->radius < 48 || (l->flags & LFLAG_NOSHADOWS) || l->fov)
 		return -1;	//tiny lights barely light the fog, and lights that cast no shadows would shine through walls. spotlights aren't handled (yet).
 	if (VectorLength(l->color) <= 0)
@@ -7969,7 +8020,15 @@ static float VKBE_FogLight_Score(dlight_t *l, float range)
 	dist = VectorLength(d);
 	if (dist - l->radius > range)
 		return -1;
-	if (foglight_pvs && cl.worldmodel->funcs.ClusterForPoint)
+	if (foglight_pvs && reach)
+	{	//can any of what it lights be seen from here?
+		for (i = 0; i < foglight_reach.rowbytes; i++)
+			if (foglight_pvs[i] & reach[i])
+				break;
+		if (i == foglight_reach.rowbytes)
+			return -1;
+	}
+	else if (foglight_pvs && cl.worldmodel->funcs.ClusterForPoint)
 	{	//if the light's spot can't be seen from here, nor can whatever it lights.
 		clus = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, l->origin, NULL);
 		if (clus >= 0 && !(foglight_pvs[clus>>3] & (1u<<(clus&7))))
@@ -8046,8 +8105,9 @@ static uint32_t VKBE_FogLights_Update(float range)
 	extern cvar_t r_fog_lit, r_fog_lit_dlights, r_fog_lit_renders;
 	dlight_t *maplights, *l;
 	size_t nummaplights, i;
-	dlight_t *best[FOGLIGHTS_STATIC], *dbest[FOGLIGHTS_DYNAMIC];
-	float bestscore[FOGLIGHTS_STATIC], dbestscore[FOGLIGHTS_DYNAMIC];
+	dlight_t *best[FOGLIGHTS_STATIC+1], *dbest[FOGLIGHTS_DYNAMIC];
+	float cutoff;
+	float bestscore[FOGLIGHTS_STATIC+1], dbestscore[FOGLIGHTS_DYNAMIC];
 	int nbest = 0, ndbest = 0, maxd, renders, n, s;
 	struct foglights_gpu *out;
 	uint32_t offset;
@@ -8073,7 +8133,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 			foglight_pvs = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, viewclus, &foglight_pvsbuf, PVM_FAST);
 	}
 
-	//map lights. ones already in use get a head start, so lights near the cut-off don't swap in and out as the view moves (that flickered).
+	//map lights. one more than there's room for, to know where the cut-off is.
 	maplights = Sh_FogLights(&nummaplights);
 	for (i = 0; i < nummaplights; i++)
 	{
@@ -8084,18 +8144,14 @@ static uint32_t VKBE_FogLights_Update(float range)
 		scale = VKBE_FogLight_Scale(l);
 		if (scale <= 0)
 			continue;
-		score = VKBE_FogLight_Score(l, range);
+		score = VKBE_FogLight_Score(l, range, VKBE_FogLight_Reach(l, i, nummaplights));
 		if (score > 0)
 			score /= sqrt(scale);	//(the brighter ones matter more)
-		if (score > 0)
-			for (s = 0; s < FOGLIGHTS_STATIC; s++)
-				if (volfog.slot[s].light == l && volfog.slot[s].fade > 0)
-				{
-					score *= 0.6;
-					break;
-				}
-		nbest = VKBE_FogLight_Consider(best, bestscore, nbest, FOGLIGHTS_STATIC, l, score);
+		nbest = VKBE_FogLight_Consider(best, bestscore, nbest, FOGLIGHTS_STATIC+1, l, score);
 	}
+	cutoff = 0;
+	if (nbest > FOGLIGHTS_STATIC)
+		cutoff = bestscore[--nbest];	//the best one that didn't make it
 	//moving lights
 	maxd = bound(0, r_fog_lit_dlights.ival, FOGLIGHTS_DYNAMIC);
 	if (maxd)
@@ -8105,7 +8161,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 		{
 			if (l->radius <= 0)
 				continue;
-			ndbest = VKBE_FogLight_Consider(dbest, dbestscore, ndbest, maxd, l, VKBE_FogLight_Score(l, range));
+			ndbest = VKBE_FogLight_Consider(dbest, dbestscore, ndbest, maxd, l, VKBE_FogLight_Score(l, range, NULL));
 		}
 	}
 
@@ -8120,6 +8176,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 			if (volfog.slot[s].light == best[n] && volfog.slot[s].radius == best[n]->radius && VectorCompare(volfog.slot[s].origin, best[n]->origin))
 			{
 				volfog.slot[s].selected = true;
+				volfog.slot[s].want = cutoff?bound(0, (cutoff - bestscore[n]) / (cutoff*0.3), 1):1;	//gone by the time it's swapped out
 				placed[n] = true;
 				break;
 			}
@@ -8137,6 +8194,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 			{
 				VKBE_FogShadow_Render(best[n], s);
 				volfog.slot[s].selected = true;
+				volfog.slot[s].want = cutoff?bound(0, (cutoff - bestscore[n]) / (cutoff*0.3), 1):1;
 				volfog.slot[s].fade = 0;
 				VectorClear(volfog.slot[s].lastcolour);
 				placed[n] = true;
@@ -8145,17 +8203,17 @@ static uint32_t VKBE_FogLights_Update(float range)
 			}
 		}
 	}
-	//fade chosen lights in and dropped ones out, over about a quarter of a second.
+	//chosen lights head for the brightness they should have, and dropped ones for none, over about half a second.
 	{
 		double now = realtime;
-		float step = bound(0, now - volfog.lastfadetime, 0.1) * 4;
+		float step = bound(0, now - volfog.lastfadetime, 0.1) * 2;
 		volfog.lastfadetime = now;
 		for (s = 0; s < FOGLIGHTS_STATIC; s++)
 		{
 			if (!volfog.slot[s].light)
 				continue;
 			if (volfog.slot[s].selected)
-				volfog.slot[s].fade = min(1, volfog.slot[s].fade + step);
+				volfog.slot[s].fade = bound(volfog.slot[s].fade - step, volfog.slot[s].want, volfog.slot[s].fade + step);
 			else
 			{
 				volfog.slot[s].fade -= step;
@@ -8204,11 +8262,14 @@ static uint32_t VKBE_FogLights_Update(float range)
 			VKBE_FogLight_Write(&out->light[i], volfog.slot[s].light, s, f*f*(3-2*f) * VKBE_FogLight_Scale(volfog.slot[s].light));	//smoothstep
 			VectorCopy(volfog.slot[s].lastcolour, out->light[i].prevcolour);
 			VectorCopy(out->light[i].colourlayer, volfog.slot[s].lastcolour);
+			if (R_CullSphere(volfog.slot[s].origin, volfog.slot[s].radius))
+				continue;	//none of what it reaches is in view, so don't spend time on it. (its shadowmap's kept)
 			i++;
 		}
 	out->header[3] = i;	//map lights first, smoothed over time. moving lights after.
 	for (n = 0; n < ndbest; n++)
-		VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n, 1);
+		if (!R_CullSphere(dbest[n]->origin, dbest[n]->radius))
+			VKBE_FogLight_Write(&out->light[i++], dbest[n], FOGLIGHTS_STATIC+n, 1);
 	out->header[0] = i;
 
 	VKBE_SelectMode(BEM_STANDARD);

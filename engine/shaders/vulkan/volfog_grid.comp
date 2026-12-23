@@ -10,7 +10,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
 
 //lit fog: the lights shining into the fog, and their cube shadowmaps (one atlas layer each, 3*2 faces, as rtlights use).
-#define MAXLIGHTS 20
+#define MAXLIGHTS 28	//keep in sync with vk_backend.c (FOGLIGHTS_MAX)
 struct foglight
 {
 	vec4 mat[3];		//world -> light space (rows)
