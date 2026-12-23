@@ -359,6 +359,8 @@ typedef struct dlight_s
 	int style;	//multiply by style values if >= 0 && < MAX_LIGHTSTYLES
 	float	fov; //spotlight
 	float	nearclip; //for spotlights...
+	enum {FOGCLASS_FIXTURE, FOGCLASS_FLAME, FOGCLASS_FILL, FOGCLASS_OWN} fogclass;	//how bright it is in lit fog: by what sort of light it is, or its own setting
+	float	fogscale;	//for FOGCLASS_OWN
 	struct dlight_s *next;
 } dlight_t;
 

@@ -7979,6 +7979,19 @@ static int VKBE_FogLight_Consider(dlight_t **best, float *bestscore, int count, 
 	return count;
 }
 
+//how bright a light is in the fog, compared to how it lights the walls.
+static float VKBE_FogLight_Scale(const dlight_t *l)
+{
+	extern cvar_t r_fog_lit_flame, r_fog_lit_fixture, r_fog_lit_fill;
+	switch(l->fogclass)
+	{
+	case FOGCLASS_FLAME:	return max(0, r_fog_lit_flame.value);
+	case FOGCLASS_FILL:		return max(0, r_fog_lit_fill.value);
+	case FOGCLASS_OWN:		return l->fogscale;
+	default:				return max(0, r_fog_lit_fixture.value);
+	}
+}
+
 static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned int layer, float fade)
 {
 	extern cvar_t r_shadow_shadowmapping_nearclip, r_shadow_shadowmapping_bias;
@@ -8045,11 +8058,16 @@ static uint32_t VKBE_FogLights_Update(float range)
 	maplights = Sh_FogLights(&nummaplights);
 	for (i = 0; i < nummaplights; i++)
 	{
-		float score;
+		float score, scale;
 		l = &maplights[i];
 		if (l->radius <= 0)
 			continue;
+		scale = VKBE_FogLight_Scale(l);
+		if (scale <= 0)
+			continue;
 		score = VKBE_FogLight_Score(l, range);
+		if (score > 0)
+			score /= sqrt(scale);	//(the brighter ones matter more)
 		if (score > 0)
 			for (s = 0; s < FOGLIGHTS_STATIC; s++)
 				if (volfog.slot[s].light == l && volfog.slot[s].fade > 0)
@@ -8164,7 +8182,7 @@ static uint32_t VKBE_FogLights_Update(float range)
 		if (volfog.slot[s].light && volfog.slot[s].fade > 0)
 		{
 			float f = volfog.slot[s].fade;
-			VKBE_FogLight_Write(&out->light[i], volfog.slot[s].light, s, f*f*(3-2*f));	//smoothstep
+			VKBE_FogLight_Write(&out->light[i], volfog.slot[s].light, s, f*f*(3-2*f) * VKBE_FogLight_Scale(volfog.slot[s].light));	//smoothstep
 			VectorCopy(volfog.slot[s].lastcolour, out->light[i].prevcolour);
 			VectorCopy(out->light[i].colourlayer, volfog.slot[s].lastcolour);
 			i++;

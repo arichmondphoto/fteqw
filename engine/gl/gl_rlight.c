@@ -802,6 +802,8 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 	const char *lmp;
 	qboolean rerelease = false;
 	float fade[2];
+	int fogclass;
+	float fogscale;
 	memset(&targets, 0, sizeof(targets));
 
 	//a quick note about tenebrae:
@@ -899,6 +901,8 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 		skin = 0;
 		pflags = 0;
 		fade[0] = fade[1] = 0;
+		fogclass = FOGCLASS_FIXTURE;
+		fogscale = 1;
 		VectorSet(colourscales, r_editlights_import_ambient.value, r_editlights_import_diffuse.value, r_editlights_import_specular.value);
 		//effects = 0;
 		islight = false;
@@ -932,6 +936,20 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 			if (!entlump)
 				break; // error
 			Q_strncpyz(value, com_token, sizeof(value));
+
+			//how much it lights the fog (vulkan's r_fog_lit): its own setting, or depending on what sort of light it is.
+			if (!strcmp("fogscale", key))
+			{
+				fogclass = FOGCLASS_OWN;
+				fogscale = max(0, atof(value));
+			}
+			else if (!strcmp("classname", key) && fogclass != FOGCLASS_OWN)
+			{
+				if (!strncmp(value, "light_flame", 11) || !strncmp(value, "light_torch", 11) || !strncmp(value, "light_candle", 12))
+					fogclass = FOGCLASS_FLAME;
+				else if (!strcmp(value, "light"))
+					fogclass = FOGCLASS_FILL;	//nothing's visible there. mostly used to brighten rooms up.
+			}
 
 			if (rerelease)
 			{
@@ -1219,6 +1237,8 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 			dl->style = style;
 			dl->fade[0] = fade[0];
 			dl->fade[1] = fade[1];
+			dl->fogclass = fogclass;
+			dl->fogscale = fogscale;
 			VectorCopy(colourscales, dl->lightcolourscales);
 
 			//handle spotlights.
