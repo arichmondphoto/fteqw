@@ -3624,7 +3624,7 @@ void	VK_R_RenderView				(void)
 			R_PROF_BEGIN(prof_bloom, "bloom");
 			{
 				struct vk_rendertarg *src = rt;
-				VK_R_BloomMake(&src->q_colour, r_refdef.vrect.width, r_refdef.vrect.height);
+				VK_R_BloomMake(&src->q_colour);
 				rt = VK_PostProc_Begin(rtscreen, upscale, src->width, src->height, &rect);
 				VK_R_BloomCombine(&src->q_colour, rect.x, rect.y, rect.width, rect.height);
 				VK_PostProc_End(rt, rtscreen);

@@ -22,22 +22,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /*
 info about bloom algo:
-bloom is basically smudging.
-screen is nearest-downsampled to some usable scale and filtered to remove low-value light (this is what stops non-bright stuff from blooming)
-this filtered image is then downsized multiple times
-the downsized image is then blured 
-the downsized images are then blured horizontally, and then vertically.
-final pass simply adds each blured level to the original image.
-all samples are then added together for final rendering (with some kind of tone mapping if you want proper hdr).
+the parts of the screen that are bright enough to glow are picked out (keeping their colour) into a half-sized image.
+that's repeatedly halved in size, giving images that cover more and more of the screen per pixel.
+then, starting with the smallest, each is blurred as it's enlarged and mixed into the next size up. that gives a glow which is strong
+in the middle and fades out smoothly, however wide it is.
+the result is added to the scene.
 
-note: the horizontal/vertical bluring is a guassian filter
-note: bloom comes from the fact that the most downsampled image doesn't have too many pixels. the pixels that it does have are spread over a large area.
-
-http://prideout.net/archive/bloom/ contains some sample code
+it all depends on the size of the scene's image, not the window's, so it looks the same with any renderer, resolution or render scale.
+most of the work is on tiny images, so wide glows cost hardly any more than small ones.
 */
-
-
-//http://www.quakesrc.org/forums/viewtopic.php?t=4340&start=0
 
 #include "quakedef.h"
 
@@ -49,84 +42,24 @@ http://prideout.net/archive/bloom/ contains some sample code
 cvar_t		r_bloom = CVARAFD("r_bloom", "0", "gl_bloom", CVAR_ARCHIVE, "Enables bloom (light bleeding from bright objects). Fractional values reduce the amount shown.");
 cvar_t		r_bloom_retain = CVARD("r_bloom_retain", "1", "How much of the regular scene to retain when bloom is active.");
 cvar_t		r_bloom_filter = CVARD("r_bloom_filter", "0.7 0.7 0.7", "Controls how bright the image must get before it will bloom (3 separate values, in RGB order).");
-cvar_t		r_bloom_size = CVARD("r_bloom_size", "4", "Target bloom kernel size (assuming a video width of 320).");
-cvar_t		r_bloom_downsize = CVARD("r_bloom_downsize", "0", "Technically more correct with a value of 1, but you probably won't notice.");
-cvar_t		r_bloom_initialscale = CVARD("r_bloom_initialscale", "1", "Initial scaling factor for bloom. should be either 1 or 0.5");
+cvar_t		r_bloom_size = CVARFD("r_bloom_size", "4", CVAR_ARCHIVE, "How far bloom's glow spreads (assuming a video width of 320).");
 
 static shader_t *bloomfilter;
-static shader_t *bloomrescale;
-static shader_t *bloomblur;
+static shader_t *bloomdown;
+static shader_t *bloomup;
 static shader_t *bloomfinal;
 
-#define MAXLEVELS 16
-texid_t pingtex[2][MAXLEVELS];
-fbostate_t fbo_bloom;
-static int scrwidth, scrheight;
-static int texwidth[MAXLEVELS], texheight[MAXLEVELS];
+#define MAXLEVELS 10
 
-
-static void R_InitBloomTextures(void)
-{
-	int i;
-
-	bloomfilter = NULL;
-	bloomblur = NULL;
-	bloomfinal = NULL;
-	scrwidth = 0, scrheight = 0;
-
-	for (i = 0; i < MAXLEVELS; i++)
-	{
-		pingtex[0][i] = r_nulltex;
-		pingtex[1][i] = r_nulltex;
-	}
-}
 void R_BloomRegister(void)
 {
 	Cvar_Register (&r_bloom, "bloom");
 	Cvar_Register (&r_bloom_retain, "bloom");
 	Cvar_Register (&r_bloom_filter, "bloom");
 	Cvar_Register (&r_bloom_size, "bloom");
-	Cvar_Register (&r_bloom_downsize, "bloom");
-	Cvar_Register (&r_bloom_initialscale, "bloom");
 }
-static void R_SetupBloomTextures(int w, int h)
-{
-	int i, j;
-	if (w == scrwidth && h == scrheight && !r_bloom_initialscale.modified)
-		return;
-	r_bloom_initialscale.modified = false;
-	scrwidth = w;
-	scrheight = h;
-	//I'm depending on npot here
-	w *= r_bloom_initialscale.value;
-	h *= r_bloom_initialscale.value;
-	for (i = 0; i < MAXLEVELS; i++)
-	{
-		/*I'm paranoid*/
-		if (w < 4)
-			w = 4;
-		if (h < 4)
-			h = 4;
-
-		texwidth[i] = w;
-		texheight[i] = h;
-
-		w /= 2;
-		h /= 2;
-	}
-
-	/*destroy textures for each level, to ensure they're created fresh as needed*/
-	for (j = 0; j < MAXLEVELS; j++)
-	{
-		for (i = 0; i < 2; i++)
-		{
-			if (TEXVALID(pingtex[i][j]))
-				Image_UnloadTexture(pingtex[i][j]);
-			pingtex[i][j] = r_nulltex;
-		}
-	}
-
-
+static void R_BloomShaders(void)
+{	//looked up every time: it's a cheap hash lookup, and cached pointers go stale whenever the shader system is flushed.
 	bloomfilter = R_RegisterShader("bloom_filter", SUF_NONE,
 		"{\n"
 			"cull none\n"
@@ -135,20 +68,23 @@ static void R_SetupBloomTextures(int w, int h)
 				"map $sourcecolour\n"
 			"}\n"
 		"}\n");
-	bloomrescale = R_RegisterShader("bloom_rescale", SUF_NONE,
+	bloomdown = R_RegisterShader("bloom_down", SUF_NONE,
 		"{\n"
 			"cull none\n"
-			"program default2d\n"
+			"program bloom_down\n"
 			"{\n"
 				"map $sourcecolour\n"
 			"}\n"
 		"}\n");
-	bloomblur = R_RegisterShader("bloom_blur", SUF_NONE,
+	bloomup = R_RegisterShader("bloom_up", SUF_NONE,
 		"{\n"
 			"cull none\n"
-			"program bloom_blur\n"
+			"program bloom_up\n"
 			"{\n"
 				"map $sourcecolour\n"
+			"}\n"
+			"{\n"
+				"map $diffuse\n"
 			"}\n"
 		"}\n");
 	bloomfinal = R_RegisterShader("bloom_final", SUF_NONE,
@@ -161,13 +97,41 @@ static void R_SetupBloomTextures(int w, int h)
 			"{\n"
 				"map $diffuse\n"
 			"}\n"
-			"{\n"
-				"map $loweroverlay\n"
-			"}\n"
-			"{\n"
-				"map $upperoverlay\n"
-			"}\n"
 		"}\n");
+}
+//works out how many sizes are needed to spread the glow far enough. the last one may only be partly used, so the size can be changed smoothly.
+static int R_BloomLevels(int srcwidth, int srcheight, int *w, int *h, float *last)
+{
+	float want = log(max(2, r_bloom_size.value * srcwidth / 320.0)) / log(2);
+	int i, n = ceil(want);
+	n = bound(1, n, MAXLEVELS);
+	*last = (n > 1)?1 - (n - want):1;
+	for (i = 0; i < n; i++)
+	{
+		srcwidth = max(1, srcwidth/2);
+		srcheight = max(1, srcheight/2);
+		if (i && min(srcwidth, srcheight) < 4)
+		{
+			*last = 1;
+			return i;
+		}
+		w[i] = srcwidth;
+		h[i] = srcheight;
+	}
+	*last = bound(0.01, *last, 1);
+	return n;
+}
+//how much of level i's result is its own image rather than the wider ones', so that every size ends up counting equally.
+static float R_BloomWeight(int i, int levels, float last)
+{
+	return 1.0 / (1 + (levels-2-i) + last);
+}
+static void R_BloomSource(texid_t tex, float weight)
+{
+	r_worldentity.glowmod[0] = 1.0 / tex->width;
+	r_worldentity.glowmod[1] = 1.0 / tex->height;
+	r_worldentity.glowmod[2] = weight;
+	BE_SelectEntity(&r_worldentity);
 }
 qboolean R_CanBloom(void)
 {
@@ -198,220 +162,118 @@ qboolean R_CanBloom(void)
 
 #ifdef VKQUAKE
 #include "../vk/vkrenderer.h"
-struct vk_rendertarg vk_rt_bloom[2][MAXLEVELS], vk_rt_filter;
-static int vk_bloomlevels;
+static struct vk_rendertarg vk_rt_bloomdown[MAXLEVELS], vk_rt_bloomup[MAXLEVELS];
 static texid_t vk_bloomtex;
-//works out the glow. do this before starting whatever target it'll be drawn to.
-void VK_R_BloomMake (texid_t source, int w, int h)
+static void VK_R_BloomPass(struct vk_rendertarg *targ, int w, int h, texid_t source, float weight, shader_t *shader)
 {
-	int i;
-//	struct vk_rendertarg *oldfbo = vk.rendertarg;
-	texid_t intex;
-	int pixels = 1;
-	int targetpixels = r_bloom_size.value * vid.pixelwidth / 320;
-
-	targetpixels *= r_bloom_initialscale.value;
-
-	/*whu?*/
-	if (!w || !h)
-		return;
-
-	/*update textures if we need to resize them*/
-	R_SetupBloomTextures(w, h);
+	targ->rpassflags = RP_FP16;	//8 bits aren't enough for wide faint glows.
+	VKBE_RT_Gen(targ, NULL, w, h, false, RT_IMAGEFLAGS);
+	VKBE_RT_Begin(targ);
+	vk.sourcecolour = source;
+	R_BloomSource(source, weight);
+	R2D_ScalePic(0, 0, vid.width, vid.height, shader);
+	VKBE_RT_End(targ);
+}
+//works out the glow. do this before starting whatever target it'll be drawn to.
+void VK_R_BloomMake (texid_t source)
+{
+	int i, levels;
+	int w[MAXLEVELS], h[MAXLEVELS];
+	float last;
+	vec3_t oldglowmod;
+	VectorCopy(r_worldentity.glowmod, oldglowmod);
 
 	if (R2D_Flush)
 		R2D_Flush();
-#if 1
-	/*filter the screen into a downscaled image*/
-	VKBE_RT_Gen(&vk_rt_filter, NULL, texwidth[0], texheight[0], false, RT_IMAGEFLAGS);
-	VKBE_RT_Begin(&vk_rt_filter);
-	vk.sourcecolour = source;
-	R2D_ScalePic(0, 0, vid.width, vid.height, bloomfilter);
-	VKBE_RT_End(&vk_rt_filter);
-	intex = &vk_rt_filter.q_colour;
-#else
-	intex = source;
-#endif
+	R_BloomShaders();
+	levels = R_BloomLevels(source->width, source->height, w, h, &last);
 
-	for (pixels = 1, i = 0; pixels < targetpixels && i < MAXLEVELS; i++, pixels <<= 1)
+	VK_R_BloomPass(&vk_rt_bloomdown[0], w[0], h[0], source, 0, bloomfilter);
+	for (i = 1; i < levels; i++)
+		VK_R_BloomPass(&vk_rt_bloomdown[i], w[i], h[i], &vk_rt_bloomdown[i-1].q_colour, 0, bloomdown);
+	vk_bloomtex = &vk_rt_bloomdown[levels-1].q_colour;
+	for (i = levels-2; i >= 0; i--)
 	{
-		//downsize the blur, for added accuracy
-		/*if (i > 0 && r_bloom_downsize.ival)
-		{
-			//simple downscale that multiple times
-			VKBE_RT_Gen(&vk_rt_bloom[0][i], texwidth[i], texheight[i], false);
-			VKBE_RT_Begin(&vk_rt_bloom[0][i]);
-			vk.sourcecolour = source;
-
-			R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomrescale);
-			if (R2D_Flush)
-				R2D_Flush();
-			intex = &vk_rt_bloom[0][i];
-			r_worldentity.glowmod[0] = 1.0 / intex->width;
-		}
-		else*/
-			r_worldentity.glowmod[0] = 2.0 / intex->width;
-
-		r_worldentity.glowmod[1] = 0;
-
-		VKBE_RT_Gen(&vk_rt_bloom[1][i], NULL, texwidth[i], texheight[i], false, RT_IMAGEFLAGS);
-		VKBE_RT_Begin(&vk_rt_bloom[1][i]);
-		vk.sourcecolour = intex;
-		BE_SelectEntity(&r_worldentity);
-		R2D_ScalePic(0, 0, vid.width, vid.height, bloomblur);
-		VKBE_RT_End(&vk_rt_bloom[1][i]);
-
-		r_worldentity.glowmod[0] = 0;
-		r_worldentity.glowmod[1] = 1.0 / texheight[i];
-
-		VKBE_RT_Gen(&vk_rt_bloom[0][i], NULL, texwidth[i], texheight[i], false, RT_IMAGEFLAGS);
-		VKBE_RT_Begin(&vk_rt_bloom[0][i]);
-		vk.sourcecolour = &vk_rt_bloom[1][i].q_colour;
-		BE_SelectEntity(&r_worldentity);
-		R2D_ScalePic(0, 0, vid.width, vid.height, bloomblur);
-		VKBE_RT_End(&vk_rt_bloom[0][i]);
-
-		intex = &vk_rt_bloom[0][i].q_colour;
+		bloomup->defaulttextures->base = &vk_rt_bloomdown[i].q_colour;
+		VK_R_BloomPass(&vk_rt_bloomup[i], w[i], h[i], vk_bloomtex, R_BloomWeight(i, levels, last), bloomup);
+		vk_bloomtex = &vk_rt_bloomup[i].q_colour;
 	}
-	r_worldentity.glowmod[0] = 0;
-	r_worldentity.glowmod[1] = 0;
-
-	vk_bloomlevels = i;
-	vk_bloomtex = intex;
+	VectorCopy(oldglowmod, r_worldentity.glowmod);
 }
 void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h)
 {
-	int i = vk_bloomlevels;
-	if (!w || !h)
-		return;
-
 	/*combine them onto the screen*/
-	bloomfinal->defaulttextures->base			= vk_bloomtex;
-	bloomfinal->defaulttextures->loweroverlay	= (i >= 2)?&vk_rt_bloom[0][i-2].q_colour:0;
-	bloomfinal->defaulttextures->upperoverlay	= (i >= 3)?&vk_rt_bloom[0][i-3].q_colour:0;
+	bloomfinal->defaulttextures->base = vk_bloomtex;
 	vk.sourcecolour = source;
 	R2D_ScalePic(x, y, w, h, bloomfinal);
-	R2D_Flush();
+	if (R2D_Flush)
+		R2D_Flush();
 }
 void VK_R_BloomShutdown(void)
 {
 	int i;
 	for (i = 0; i < MAXLEVELS; i++)
 	{
-		VKBE_RT_Gen(&vk_rt_bloom[0][i], NULL, 0, 0, false, RT_IMAGEFLAGS);
-		VKBE_RT_Gen(&vk_rt_bloom[1][i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+		VKBE_RT_Gen(&vk_rt_bloomdown[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+		VKBE_RT_Gen(&vk_rt_bloomup[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
 	}
-	VKBE_RT_Gen(&vk_rt_filter, NULL, 0, 0, false, RT_IMAGEFLAGS);
-
-	R_InitBloomTextures();
 }
 #endif
 #ifdef GLQUAKE
+static fbostate_t fbo_bloom;
+static texid_t R_BloomPass(const char *name, int w, int h, texid_t source, float weight, shader_t *shader)
+{
+	uploadfmt_t fmt;
+	texid_t targ;
+	if (sh_config.texfmt[PTI_B10G11R11F])	//8 bits aren't enough for wide faint glows.
+		fmt = PTI_B10G11R11F;
+	else if (sh_config.texfmt[PTI_RGBA16F])
+		fmt = PTI_RGBA16F;
+	else
+		fmt = PTI_RGBA8;
+	targ = R2D_RT_Configure(name, w, h, fmt, RT_IMAGEFLAGS);
+	GLBE_FBO_Update(&fbo_bloom, 0, &targ, 1, r_nulltex, 0, 0, 0);
+	GLBE_FBO_Sources(source, r_nulltex);
+	qglViewport (0, 0, w, h);
+	R_BloomSource(source, weight);
+	R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, shader);
+	if (R2D_Flush)
+		R2D_Flush();
+	return targ;
+}
 //tofbo+totex: draw the result into that texture instead of the screen. the caller puts the framebuffer back.
 void R_BloomBlend (texid_t source, int x, int y, int w, int h, fbostate_t *tofbo, texid_t totex)
 {
-	int i;
-	int oldfbo = 0;
-	texid_t intex;
-	int pixels = 1;
-	int targetpixels = r_bloom_size.value * vid.pixelwidth / 320;
-	char name[64];
-
-	targetpixels *= r_bloom_initialscale.value;
+	int i, levels, oldfbo;
+	int lw[MAXLEVELS], lh[MAXLEVELS];
+	texid_t down[MAXLEVELS], glow;
+	float last;
+	vec3_t oldglowmod;
+	VectorCopy(r_worldentity.glowmod, oldglowmod);
 
 	/*whu?*/
 	if (!w || !h)
 		return;
 
-	/*update textures if we need to resize them*/
-	R_SetupBloomTextures(r_refdef.pxrect.width, r_refdef.pxrect.height);
+	if (R2D_Flush)
+		R2D_Flush();
+	R_BloomShaders();
+	levels = R_BloomLevels(source->width, source->height, lw, lh, &last);
 
-	/*filter the screen into a downscaled image*/
-	if (!TEXVALID(pingtex[0][0]))
+	oldfbo = GLBE_FBO_Push(&fbo_bloom);
+	down[0] = R_BloomPass("rt/$bloomdown0", lw[0], lh[0], source, 0, bloomfilter);
+	for (i = 1; i < levels; i++)
+		down[i] = R_BloomPass(va("rt/$bloomdown%i", i), lw[i], lh[i], down[i-1], 0, bloomdown);
+	glow = down[levels-1];
+	for (i = levels-2; i >= 0; i--)
 	{
-		sprintf(name, "***bloom*%c*%i***", 'a'+0, 0);
-		TEXASSIGN(pingtex[0][0], Image_CreateTexture(name, NULL, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOPURGE));
-		Image_Upload(pingtex[0][0], PTI_RGBA8, NULL, NULL, texwidth[0], texheight[0], 1, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOSRGB);
+		bloomup->defaulttextures->base = down[i];
+		glow = R_BloomPass(va("rt/$bloomup%i", i), lw[i], lh[i], glow, R_BloomWeight(i, levels, last), bloomup);
 	}
-
-	if (R2D_Flush)
-		R2D_Flush();
-
-	oldfbo = GLBE_FBO_Update(&fbo_bloom, 0, &pingtex[0][0], 1, r_nulltex, 0, 0, 0);
-	GLBE_FBO_Sources(source, r_nulltex);
-	qglViewport (0, 0, texwidth[0], texheight[0]);
-	R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomfilter);
-
-	if (R2D_Flush)
-		R2D_Flush();
-
-	intex = pingtex[0][0];
-
-	for (pixels = 1, i = 0; pixels < targetpixels && i < MAXLEVELS; i++, pixels <<= 1)
-	{
-		/*create any textures if they're not valid yet*/
-		if (!TEXVALID(pingtex[0][i]))
-		{
-			sprintf(name, "***bloom*%c*%i***", 'a'+0, i);
-			TEXASSIGN(pingtex[0][i], Image_CreateTexture(name, NULL, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOPURGE));
-			Image_Upload(pingtex[0][i], PTI_RGBA8, NULL, NULL, texwidth[i], texheight[i], 1, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOSRGB);
-		}
-		if (!TEXVALID(pingtex[1][i]))
-		{
-			sprintf(name, "***bloom*%c*%i***", 'a'+1, i);
-			TEXASSIGN(pingtex[1][i], Image_CreateTexture(name, NULL, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOPURGE));
-			Image_Upload(pingtex[1][i], PTI_RGBA8, NULL, NULL, texwidth[i], texheight[i], 1, IF_CLAMP|IF_NOMIPMAP|IF_NOPICMIP|IF_LINEAR|IF_NOSRGB);
-		}
-
-		if (R2D_Flush)
-			R2D_Flush();
-		//downsize the blur, for added accuracy
-		if (i > 0 && r_bloom_downsize.ival)
-		{
-			/*simple downscale that multiple times*/
-			GLBE_FBO_Update(&fbo_bloom, 0, &pingtex[0][i], 1, r_nulltex, 0, 0, 0);
-			GLBE_FBO_Sources(pingtex[0][i-1], r_nulltex);
-			qglViewport (0, 0, texwidth[i], texheight[i]);
-			R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomrescale);
-			if (R2D_Flush)
-				R2D_Flush();
-			intex = pingtex[0][i];
-			r_worldentity.glowmod[0] = 1.0 / intex->width;
-		}
-		else
-			r_worldentity.glowmod[0] = 2.0 / intex->width;
-
-		r_worldentity.glowmod[1] = 0;
-		GLBE_FBO_Update(&fbo_bloom, 0, &pingtex[1][i], 1, r_nulltex, 0, 0, 0);
-		GLBE_FBO_Sources(intex, r_nulltex);
-		qglViewport (0, 0, pingtex[1][i]->width, pingtex[1][i]->height);
-		BE_SelectEntity(&r_worldentity);
-		R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomblur);
-		if (R2D_Flush)
-			R2D_Flush();
-
-		r_worldentity.glowmod[0] = 0;
-		r_worldentity.glowmod[1] = 1.0 / pingtex[1][i]->height;
-		GLBE_FBO_Update(&fbo_bloom, 0, &pingtex[0][i], 1, r_nulltex, 0, 0, 0);
-		GLBE_FBO_Sources(pingtex[1][i], r_nulltex);
-		qglViewport (0, 0, pingtex[0][i]->width, pingtex[0][i]->height);
-		BE_SelectEntity(&r_worldentity);
-		R2D_ScalePic(0, vid.height, vid.width, -(int)vid.height, bloomblur);
-
-		intex = pingtex[0][i];
-	}
-
-	if (R2D_Flush)
-		R2D_Flush();
-
-	r_worldentity.glowmod[0] = 0;
-	r_worldentity.glowmod[1] = 0;
-
-	bloomfinal->defaulttextures->base			= intex;
-	bloomfinal->defaulttextures->loweroverlay	= (i >= 2)?pingtex[0][i-2]:0;
-	bloomfinal->defaulttextures->upperoverlay	= (i >= 3)?pingtex[0][i-3]:0;
+	VectorCopy(oldglowmod, r_worldentity.glowmod);
 
 	/*combine them onto the screen*/
+	bloomfinal->defaulttextures->base = glow;
 	GLBE_FBO_Pop(oldfbo);
 	if (tofbo)
 	{
@@ -430,8 +292,6 @@ void R_BloomBlend (texid_t source, int x, int y, int w, int h, fbostate_t *tofbo
 void R_BloomShutdown(void)
 {
 	GLBE_FBO_Destroy(&fbo_bloom);
-
-	R_InitBloomTextures();
 }
 #endif
 

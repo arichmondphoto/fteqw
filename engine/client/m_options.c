@@ -1689,7 +1689,7 @@ void M_Menu_Render_f (void)
 	static const char *upscalevalues[] = {"0", "1", NULL};
 	extern cvar_t r_novis, cl_item_bobbing, r_waterwarp, r_nolerp, r_noframegrouplerp, r_fastsky, gl_nocolors, gl_lerpimages, r_wateralpha, r_drawviewmodel, gl_cshiftenabled, r_hdr_irisadaptation, scr_logcenterprint, r_fxaa, r_graphics;
 #if defined(GLQUAKE) || defined(VKQUAKE)
-	extern cvar_t r_bloom;
+	extern cvar_t r_bloom, r_bloom_size;
 #endif
 	static menuresel_t resel;
 
@@ -1719,7 +1719,8 @@ void M_Menu_Render_f (void)
 		MB_COMBOCVAR("Upscaling", r_upscale, upscaleopts, upscalevalues, "How the view is scaled up when Render Scale is below 1. Plain is a simple stretch. FSR 1 keeps edges sharp, for a little more GPU time."),
 		MB_SLIDER("  Upscale Sharpness", r_upscale_sharpness, 0, 1, 0.1, "FSR 1: how much to sharpen the scaled-up view. 0 skips it, which is a bit faster."),
 #if defined(GLQUAKE) || defined(VKQUAKE)
-		MB_CHECKBOXCVAR("Bloom", r_bloom, 0),
+		MB_SLIDER("Bloom", r_bloom, 0, 2, 0.1, "How strongly bright things like flames, lamps and lava glow. 0 is off."),
+		MB_SLIDER("  Bloom Size", r_bloom_size, 1, 16, 1, "How far the glow spreads."),
 #endif
 		MB_CHECKBOXCVARTIP("HDR", r_hdr_irisadaptation, 0, "Adjust scene brightness to compensate for lighting levels."),
 		MB_END()

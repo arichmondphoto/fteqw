@@ -1,8 +1,7 @@
 !!cvarf r_bloom
 !!cvarf r_bloom_retain=1.0
-!!samps 4
-//add them together
-//optionally apply tonemapping
+!!samps 2
+//adds the bloom to the scene.
 
 varying vec2 tc;
 
@@ -19,12 +18,10 @@ uniform float cvar_r_bloom;
 uniform float cvar_r_bloom_retain;
 void main ()
 {
-	gl_FragColor = 
-		cvar_r_bloom_retain * texture2D(s_t0, tc) +
-		cvar_r_bloom*(
-			texture2D(s_t1, tc) +
-			texture2D(s_t2, tc) +
-			texture2D(s_t3, tc)
-		) ;
+	vec3 glow = texture2D(s_t1, tc).rgb * (4.0 * cvar_r_bloom);
+	//a little noise in the faint parts, so wide glows don't show up as rings.
+	float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+	glow *= 1.0 + 0.08 * noise * clamp(1.0 - 4.0*max(glow.r, max(glow.g, glow.b)), 0.0, 1.0);
+	gl_FragColor = vec4(cvar_r_bloom_retain * texture2D(s_t0, tc).rgb + glow, 1.0);
 }
 #endif

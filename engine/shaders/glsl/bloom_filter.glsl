@@ -1,7 +1,7 @@
 !!cvarv r_bloom_filter
 !!samps 1
-//the bloom filter
-//filter out any texels which are not to bloom
+//the start of the bloom: picks out what's bright enough to glow, and halves the size.
+//(e_glowmod.st is the size of one of the source's pixels)
 
 varying vec2 tc;
 
@@ -14,9 +14,37 @@ void main ()
 }
 #endif
 #ifdef FRAGMENT_SHADER
+uniform vec3 e_glowmod;
 uniform vec3 cvar_r_bloom_filter;
+vec3 bright(vec3 c)
+{
+	//how far the brightest channel is over the limit decides how much of the whole colour glows, so the glow is the same colour as whatever's glowing.
+	//(taking the limit off each channel instead turned orange flames' glows yellow-green.) it eases in around the limit, so things don't pop as they get brighter.
+	vec3 over = c - cvar_r_bloom_filter;
+	float most = max(c.r, max(c.g, c.b));
+	float o = max(over.r, max(over.g, over.b));
+	float room = max(1.0 - min(cvar_r_bloom_filter.r, min(cvar_r_bloom_filter.g, cvar_r_bloom_filter.b)), 0.001);
+	float knee = 0.5 * room;
+	float s = clamp(o + knee, 0.0, 2.0*knee);
+	return c * (max(o, s*s / (4.0*knee)) / (room * max(most, 0.001)));
+}
 void main ()
 {
-	gl_FragColor.rgb = (texture2D(s_t0, tc).rgb - cvar_r_bloom_filter)/(1.0-cvar_r_bloom_filter);
+	//13 reads in five overlapping 2*2 boxes. spreading them out like this stops small bright things from shimmering as they move.
+	vec2 p = e_glowmod.st;
+	vec3 a = bright(texture2D(s_t0, tc + p*vec2(-2.0,-2.0)).rgb);
+	vec3 b = bright(texture2D(s_t0, tc + p*vec2( 0.0,-2.0)).rgb);
+	vec3 c = bright(texture2D(s_t0, tc + p*vec2( 2.0,-2.0)).rgb);
+	vec3 d = bright(texture2D(s_t0, tc + p*vec2(-2.0, 0.0)).rgb);
+	vec3 e = bright(texture2D(s_t0, tc).rgb);
+	vec3 f = bright(texture2D(s_t0, tc + p*vec2( 2.0, 0.0)).rgb);
+	vec3 g = bright(texture2D(s_t0, tc + p*vec2(-2.0, 2.0)).rgb);
+	vec3 h = bright(texture2D(s_t0, tc + p*vec2( 0.0, 2.0)).rgb);
+	vec3 i = bright(texture2D(s_t0, tc + p*vec2( 2.0, 2.0)).rgb);
+	vec3 j = bright(texture2D(s_t0, tc + p*vec2(-1.0,-1.0)).rgb);
+	vec3 k = bright(texture2D(s_t0, tc + p*vec2( 1.0,-1.0)).rgb);
+	vec3 l = bright(texture2D(s_t0, tc + p*vec2(-1.0, 1.0)).rgb);
+	vec3 m = bright(texture2D(s_t0, tc + p*vec2( 1.0, 1.0)).rgb);
+	gl_FragColor = vec4(e*0.125 + (a+c+g+i)*0.03125 + (b+d+f+h)*0.0625 + (j+k+l+m)*0.125, 1.0);
 }
 #endif

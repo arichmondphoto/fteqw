@@ -562,7 +562,7 @@ qboolean VK_EnumerateDevices (void *usercontext, void(*callback)(void *context, 
 qboolean VK_Init(rendererstate_t *info, const char *const*sysextname, unsigned int numsysext, qboolean (*createSurface)(void), void (*dopresent)(struct vkframe *theframe));
 void VK_Shutdown(void);
 
-void VK_R_BloomMake (texid_t source, int w, int h);
+void VK_R_BloomMake (texid_t source);
 void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h);
 void VK_R_BloomShutdown(void);
 qboolean R_CanBloom(void);
