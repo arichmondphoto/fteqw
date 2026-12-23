@@ -17,7 +17,7 @@ struct foglight
 	vec4 shadowproj;	//as l_shadowmapproj
 	vec4 originradius;
 	vec4 colourlayer;	//rgb, atlas layer
-	vec4 prevcolour;	//rgb last frame, to spot flickering
+	vec4 prevcolour;	//rgb last frame, to spot flickering. w = 0 for lights with nothing visible there: they glow evenly, or they'd hang in the air as balls of light.
 };
 layout(std140, set = 0, binding = 1) uniform lightblock
 {
@@ -235,7 +235,9 @@ vec3 lighting(vec3 pos, vec3 toeye, int first, int last, out vec3 before)
 			continue;
 		atten *= atten;	//concentrated around the light, so lamps get a glow instead of a flat haze.
 		float vis = (lights.header.z == 1.0) ? 1.0 : shadow(i, pos);	//debug 1: ignore walls
-		vis *= atten * scatter(-dot(d, toeye) / max(dist, 0.01));
+		vis *= atten;
+		if (lights.light[i].prevcolour.w > 0.5)
+			vis *= scatter(-dot(d, toeye) / max(dist, 0.01));
 		total += lights.light[i].colourlayer.rgb * vis;
 		before += lights.light[i].prevcolour.rgb * vis;
 	}

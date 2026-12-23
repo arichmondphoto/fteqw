@@ -804,6 +804,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 	float fade[2];
 	int fogclass;
 	float fogscale;
+	qboolean fogeven;
 	memset(&targets, 0, sizeof(targets));
 
 	//a quick note about tenebrae:
@@ -903,6 +904,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 		fade[0] = fade[1] = 0;
 		fogclass = FOGCLASS_FIXTURE;
 		fogscale = 1;
+		fogeven = false;
 		VectorSet(colourscales, r_editlights_import_ambient.value, r_editlights_import_diffuse.value, r_editlights_import_specular.value);
 		//effects = 0;
 		islight = false;
@@ -943,11 +945,14 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 				fogclass = FOGCLASS_OWN;
 				fogscale = max(0, atof(value));
 			}
-			else if (!strcmp("classname", key) && fogclass != FOGCLASS_OWN)
+			else if (!strcmp("classname", key))
 			{
-				if (!strncmp(value, "light_flame", 11) || !strncmp(value, "light_torch", 11) || !strncmp(value, "light_candle", 12))
+				fogeven = !strcmp(value, "light");
+				if (fogclass == FOGCLASS_OWN)
+					;	//already said
+				else if (!strncmp(value, "light_flame", 11) || !strncmp(value, "light_torch", 11) || !strncmp(value, "light_candle", 12))
 					fogclass = FOGCLASS_FLAME;
-				else if (!strcmp(value, "light"))
+				else if (fogeven)
 					fogclass = FOGCLASS_FILL;	//nothing's visible there. mostly used to brighten rooms up.
 			}
 
@@ -1239,6 +1244,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 			dl->fade[1] = fade[1];
 			dl->fogclass = fogclass;
 			dl->fogscale = fogscale;
+			dl->fogeven = fogeven;
 			VectorCopy(colourscales, dl->lightcolourscales);
 
 			//handle spotlights.

@@ -7037,7 +7037,7 @@ struct foglight_gpu
 	vec4_t shadowproj;		//as l_shadowmapproj
 	vec4_t originradius;
 	vec4_t colourlayer;		//rgb, atlas layer
-	vec4_t prevcolour;		//rgb last frame
+	vec4_t prevcolour;		//rgb last frame, how much it follows r_fog_lit_scatter (0 or 1)
 };
 struct foglights_gpu
 {
@@ -8098,6 +8098,7 @@ static void VKBE_FogLight_Write(struct foglight_gpu *g, dlight_t *l, unsigned in
 		for (r = 0; r < 3; r++)
 			bright[r] = cl_lightstyle[l->style].colours[r] * d_lightstylevalue[l->style]/255.0f;
 	}
+	g->prevcolour[3] = !l->fogeven;
 	Vector4Set(g->originradius, l->origin[0], l->origin[1], l->origin[2], l->radius);
 	Vector4Set(g->colourlayer, l->color[0]*bright[0]*fade, l->color[1]*bright[1]*fade, l->color[2]*bright[2]*fade, layer);
 }
