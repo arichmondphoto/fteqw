@@ -16,6 +16,7 @@ void main ()
 #ifdef FRAGMENT_SHADER
 vec3 bright(vec3 c)
 {
+	c = min(c, 1.0);	//some modes keep brightness above white and some don't. this way the glow's the same size in all of them.
 	//how far the brightest channel is over the limit decides how much of the whole colour glows, so the glow is the same colour as whatever's glowing.
 	//(taking the limit off each channel instead turned orange flames' glows yellow-green.) it eases in around the limit, so things don't pop as they get brighter.
 	vec3 over = c - cvar_r_bloom_filter;
