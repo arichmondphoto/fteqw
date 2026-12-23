@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>FTE-Forked</string>
+	<string>@APPNAME@</string>
 	<key>CFBundleExecutable</key>
 	<string>fte-forked</string>
 	<key>CFBundleIconFile</key>
-	<string>FTE-Forked</string>
+	<string>@ICON@</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.arichmondphoto.fte-forked</string>
+	<string>@BUNDLEID@</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>FTE-Forked</string>
+	<string>@APPNAME@</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

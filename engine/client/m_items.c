@@ -385,6 +385,8 @@ static void MenuTooltipChange(emenu_t *menu, const char *text)
 
 static qboolean MI_Selectable(menuoption_t *op)
 {
+	if (op->common.isdisabled)
+		return false;
 	switch(op->common.type)
 	{
 	case mt_text:
@@ -746,7 +748,7 @@ static void MenuDrawItems(int xpos, int ypos, menuoption_t *option, emenu_t *men
 
 				if (option->slider.text)
 				{
-					Draw_FunStringWidth(x, y, option->slider.text, option->slider.textwidth, true, !menu->cursoritem && menu->selecteditem == option);
+					Draw_FunStringWidth(x, y, option->slider.text, option->slider.textwidth, true, (!menu->cursoritem && menu->selecteditem == option) | (option->common.isdisabled?8:0));
 					x += option->slider.textwidth + 3*8;
 				}
 
@@ -756,13 +758,16 @@ static void MenuDrawItems(int xpos, int ypos, menuoption_t *option, emenu_t *men
 					range = 1;
 				option->slider.vx = x;
 				x -= 8;
-				Font_BeginString(font_default, x, y, &x, &y);
-				x = Font_DrawChar(x, y, CON_WHITEMASK, 0xe080);
-				s = x;
-				for (i=0 ; i<SLIDER_RANGE ; i++)
-					x = Font_DrawChar(x, y, CON_WHITEMASK, 0xe081);
-				Font_DrawChar(x, y, CON_WHITEMASK, 0xe082);
-				Font_DrawChar(s + (x-s) * range - Font_CharWidth(CON_WHITEMASK, 0xe083)/2, y, CON_WHITEMASK, 0xe083);
+				{
+					unsigned int col = option->common.isdisabled?((COLOR_DARKGREY<<CON_FGSHIFT)|CON_HALFALPHA):CON_WHITEMASK;
+					Font_BeginString(font_default, x, y, &x, &y);
+					x = Font_DrawChar(x, y, col, 0xe080);
+					s = x;
+					for (i=0 ; i<SLIDER_RANGE ; i++)
+						x = Font_DrawChar(x, y, col, 0xe081);
+					Font_DrawChar(x, y, col, 0xe082);
+					Font_DrawChar(s + (x-s) * range - Font_CharWidth(col, 0xe083)/2, y, col, 0xe083);
+				}
 				Font_EndString(font_default);
 			}
 			break;
@@ -792,7 +797,7 @@ static void MenuDrawItems(int xpos, int ypos, menuoption_t *option, emenu_t *men
 
 				if (option->check.text)
 				{
-					Draw_FunStringWidth(x, y, option->check.text, option->check.textwidth, true, (!menu->cursoritem && menu->selecteditem == option) | ((option->check.var && (option->check.var->flags&CVAR_RENDEREROVERRIDE))?4:0));
+					Draw_FunStringWidth(x, y, option->check.text, option->check.textwidth, true, (!menu->cursoritem && menu->selecteditem == option) | (option->common.isdisabled?8:((option->check.var && (option->check.var->flags&CVAR_RENDEREROVERRIDE))?4:0)));
 					x += option->check.textwidth + 3*8;
 				}
 #if 0
@@ -801,7 +806,9 @@ static void MenuDrawItems(int xpos, int ypos, menuoption_t *option, emenu_t *men
 				else
 					Draw_Character (x, y, 0xe081);
 #endif
-				if (!menu->cursoritem && menu->selecteditem == option)
+				if (option->common.isdisabled)
+					Draw_FunStringWidth(x, y, on ? localtext("on") : localtext("off"), vid.width, false, 8);
+				else if (!menu->cursoritem && menu->selecteditem == option)
 					Draw_AltFunString (x, y, on ? localtext("on") : localtext("off"));
 				else
 					Draw_FunString (x, y, on ? localtext("on") : localtext("off"));
@@ -874,12 +881,14 @@ static void MenuDrawItems(int xpos, int ypos, menuoption_t *option, emenu_t *men
 				int x = xpos+option->common.posx;
 				int y = ypos+option->common.posy;
 
-				Draw_FunStringWidth(x, y, option->combo.caption, option->combo.captionwidth, true, !menu->cursoritem && menu->selecteditem == option);
+				Draw_FunStringWidth(x, y, option->combo.caption, option->combo.captionwidth, true, (!menu->cursoritem && menu->selecteditem == option) | (option->common.isdisabled?8:0));
 				x += option->combo.captionwidth + 3*8;
 
 				if (option->combo.numoptions)
 				{
-					if (!menu->cursoritem && menu->selecteditem == option)
+					if (option->common.isdisabled)
+						Draw_FunStringWidth(x, y, option->combo.options[option->combo.selectedoption], vid.width, false, 8);
+					else if (!menu->cursoritem && menu->selecteditem == option)
 						Draw_AltFunString(x, y, option->combo.options[option->combo.selectedoption]);
 					else
 						Draw_FunString(x, y, option->combo.options[option->combo.selectedoption]);
@@ -1679,6 +1688,8 @@ void MC_Slider_Key(menuslider_t *option, int key)
 {
 	float range = option->current;
 	float delta;
+	if (option->common.isdisabled)
+		return;
 
 	float ix = option->vx;
 	float ex = ix + 10*8;
@@ -1751,6 +1762,8 @@ void MC_Slider_Key(menuslider_t *option, int key)
 
 void MC_CheckBox_Key(menucheck_t *option, emenu_t *menu, int key)
 {
+	if (option->common.isdisabled)
+		return;
 	if (key == K_DEL && option->var && !option->func)
 		Cvar_Set(option->var, option->var->defaultstr);
 	if (key != K_ENTER && key != K_KP_ENTER && key != K_GP_START && key != K_GP_DIAMOND_CONFIRM && key != K_GP_DIAMOND_ALTCONFIRM && key != K_LEFTARROW && key != K_KP_LEFTARROW && key != K_GP_DPAD_LEFT && key != K_GP_LEFT_THUMB_LEFT && key != K_RIGHTARROW && key != K_KP_LEFTARROW && key != K_GP_DPAD_RIGHT && key != K_GP_LEFT_THUMB_RIGHT && key != K_MWHEELUP && key != K_MWHEELDOWN && key != K_MOUSE1 && key != K_TOUCHTAP)
@@ -1819,6 +1832,8 @@ void MC_EditBox_Key(menuedit_t *edit, int key, unsigned int unicode)
 
 void MC_Combo_Key(menucombo_t *combo, int key)
 {
+	if (combo->common.isdisabled)
+		return;
 	if (key == K_DEL && combo->cvar)
 		Cvar_Set(combo->cvar, combo->cvar->defaultstr);
 	else if (key == K_ENTER || key == K_KP_ENTER || key == K_GP_START || key == K_RIGHTARROW || key == K_KP_RIGHTARROW || key == K_GP_DPAD_RIGHT || key == K_GP_LEFT_THUMB_RIGHT ||key == K_GP_DIAMOND_ALTCONFIRM || key == K_MWHEELDOWN || key == K_MOUSE1 || key == K_TOUCHTAP)
@@ -2076,7 +2091,7 @@ menuoption_t *M_NextSelectableItem(emenu_t *m, menuoption_t *old, qboolean wrap)
 		}
 
 		if (op->common.type == mt_slider || op->common.type == mt_checkbox || op->common.type == mt_button || op->common.type == mt_hexen2buttonbigfont || op->common.type == mt_qbuttonbigfont || op->common.type == mt_edit || op->common.type == mt_combo || op->common.type == mt_bind || (op->common.type == mt_custom && op->custom.key))
-			if (!op->common.ishidden)
+			if (!op->common.ishidden && !op->common.isdisabled)
 				return op;
 	}
 }
@@ -2110,7 +2125,7 @@ menuoption_t *M_PrevSelectableItem(emenu_t *m, menuoption_t *old, qboolean wrap)
 			return old;	//whoops.
 
 		if (op->common.type == mt_slider || op->common.type == mt_checkbox || op->common.type == mt_button || op->common.type == mt_hexen2buttonbigfont || op->common.type == mt_qbuttonbigfont || op->common.type == mt_edit || op->common.type == mt_combo || op->common.type == mt_bind || (op->common.type == mt_custom && op->custom.key))
-			if (!op->common.ishidden)
+			if (!op->common.ishidden && !op->common.isdisabled)
 				return op;
 	}
 }

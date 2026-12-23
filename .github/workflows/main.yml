@@ -2,6 +2,11 @@ name: main
 
 on: [ push, pull_request, workflow_dispatch ]
 
+# a newer run on the same branch replaces any older one that's still waiting or building, so outdated builds don't hold up the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cmake:
     strategy:
@@ -74,18 +79,6 @@ jobs:
             make_targets: "m-rel sv-rel qcc-rel"
             os: ubuntu-latest
             packages: "binutils-mingw-w64-x86-64 gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64"
-          - name: macos-arm64-moltenvk
-            # the only mac build: both renderers (merged build), with vulkan running on metal through MoltenVK.
-            # (no dedicated server or qcc for macOS; the linux and windows builds have those.)
-            fte_target: SDL2
-            make_targets: "m-rel"
-            args: "ARCH=arm STRIPFLAGS="
-            packages: "sdl2 dylibbundler"
-            os: macos-latest
-            # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
-            macos_target: "11.0"
-            cache_suffix: "-macos11"
-            moltenvk: true
 
     name: make-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -93,7 +86,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_target }}
 
-    steps:
+    steps: &make_steps
       - name: Get number of CPU cores
         uses: SimenB/github-actions-cpu-cores@v2
         id: cpu-cores
@@ -127,7 +120,7 @@ jobs:
       - name: Build ${{ matrix.name }}
         working-directory: engine
         run: |
-          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1
+          make -j ${{ steps.cpu-cores.outputs.count }} FTE_TARGET=${{ matrix.fte_target }} ${{ matrix.make_targets }} ${{ matrix.args }} LINK_EZHUD=1 LINK_OPENSSL=1 ${{ endsWith(matrix.name, '-dev') && 'CFLAGS=-DFTE_DEVCONSOLE' || '' }}
 
       - name: Fetch MoltenVK
         if: matrix.moltenvk
@@ -148,7 +141,16 @@ jobs:
         run: |
           BIN="$(ls engine/release/fteqw-sdl2* | head -n1)"
           ZIPNAME=fteqw-macos-arm64-moltenvk.app.zip
-          echo "packaging $BIN"
+          APPDIR=FTE-Forked.app
+          if [ "${{ endsWith(matrix.name, '-dev') }}" = "true" ]; then
+            # the dev app: its own name, bundle id and badged icon, so it never mixes with the normal one, plus fte-mcp.
+            ZIPNAME=fteqw-macos-arm64-moltenvk-dev.app.zip
+            APPDIR="FTE-Forked Dev.app"
+            export APP_NAME="FTE-Forked Dev" BUNDLE_ID=io.github.arichmondphoto.fte-forked.dev APP_ICON=FTE-Forked-Dev
+            cc -O2 -Wall -mmacosx-version-min=${{ matrix.macos_target }} -o /tmp/fte-mcp tools/fte-mcp/fte-mcp.c
+            export EXTRA_BIN=/tmp/fte-mcp
+          fi
+          echo "packaging $BIN as $APPDIR"
           # bundle the official SDL2 (real SDL2, built for old macOS versions) rather than homebrew's sdl2-compat shim.
           SDL2_VER=2.32.10
           curl -fsSL -o /tmp/SDL2.dmg "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VER/SDL2-$SDL2_VER.dmg"
@@ -157,8 +159,8 @@ jobs:
           hdiutil detach /tmp/sdl2dmg
           cd engine/release
           # zip it ourselves: artifact uploads don't keep the executable bit, which would leave the app unlaunchable.
-          ditto -c -k --sequesterRsrc --keepParent FTE-Forked.app "$ZIPNAME"
-          rm -rf FTE-Forked.app
+          ditto -c -k --sequesterRsrc --keepParent "$APPDIR" "$ZIPNAME"
+          rm -rf "$APPDIR"
         if: startsWith(matrix.os, 'macos')
 
       - name: Attach macOS docs
@@ -190,7 +192,11 @@ jobs:
 
           There's no macOS dedicated server or QuakeC compiler; use the Linux or Windows builds for those.
           EOF
-        if: startsWith(matrix.os, 'macos')
+        if: startsWith(matrix.os, 'macos') && !endsWith(matrix.name, '-dev')
+
+      - name: Attach the dev app's docs
+        run: cp tools/fte-mcp/README.md engine/release/fte_macos_dev_README.md
+        if: endsWith(matrix.name, '-dev')
 
       - name: Name and describe the Zen 4 build
         if: matrix.name == 'linux64-znver4'
@@ -240,3 +246,32 @@ jobs:
             engine/release/id1/fte.cfg
             !engine/release/*.db
           compression-level: 9
+
+  # the mac apps: both renderers (merged build), with vulkan running on metal through MoltenVK.
+  # (no dedicated server or qcc for macOS; the linux and windows builds have those.)
+  # macos-arm64-moltenvk is the normal app. macos-arm64-moltenvk-dev is FTE-Forked Dev.app: the same app built with
+  # FTE_DEVCONSOLE (a localhost-only developer console) plus fte-mcp, for driving the game from development tools. never part of a release.
+  macos:
+    strategy:
+      matrix:
+        # mac runners are scarce, so pushes to experimental only build the dev app. everything else (master, pull requests, runs started by hand) builds both.
+        name: ${{ fromJSON((github.event_name == 'push' && github.ref == 'refs/heads/experimental') && '["macos-arm64-moltenvk-dev"]' || '["macos-arm64-moltenvk","macos-arm64-moltenvk-dev"]') }}
+        # these settings apply to each of them.
+        include:
+          - fte_target: SDL2
+            make_targets: "m-rel"
+            args: "ARCH=arm STRIPFLAGS="
+            packages: "sdl2 dylibbundler"
+            os: macos-latest
+            # build for macOS 11+ (the first apple silicon release) rather than whatever the runner is on.
+            macos_target: "11.0"
+            cache_suffix: "-macos11"
+            moltenvk: true
+
+    name: make-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_target }}
+
+    steps: *make_steps

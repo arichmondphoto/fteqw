@@ -1,0 +1,356 @@
+#version 450
+//vulkan froxel fog: fills a view-aligned 3D grid, one column of slices per invocation, marching away from the eye.
+//each texel holds (fog light gathered from the eye to that depth, transmittance to that depth).
+//the extinction per slice is taken from the standard fog curve, so with no extra lighting or density the
+//result matches the normal fog exactly (exp, exp2, linear, alpha and depth bias included).
+//compiled to vk/vk_volfog_spv.h with:	glslangValidator -V --vn volfog_grid_spv -o ../../vk/vk_volfog_spv.h volfog_grid.comp
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D grid;
+
+//lit fog: the lights shining into the fog, and their cube shadowmaps (one atlas layer each, 3*2 faces, as rtlights use).
+#define MAXLIGHTS 68	//keep in sync with vk_backend.c (FOGLIGHTS_MAX)
+struct foglight
+{
+	vec4 mat[3];		//world -> light space (rows)
+	vec4 shadowproj;	//as l_shadowmapproj
+	vec4 originradius;
+	vec4 colourlayer;	//rgb, atlas layer
+	vec4 prevcolour;	//rgb last frame, to spot flickering. w = 0 for lights with nothing visible there: they glow evenly, or they'd hang in the air as balls of light.
+};
+layout(std140, set = 0, binding = 1) uniform lightblock
+{
+	vec4 header;		//x = number of lights, y = brightness of the light in the fog, z = debug mode, w = how many are map lights (the rest move)
+	vec4 temporal;		//x = where in each cell to sample this frame (0-1), y = weight of this frame's sample, z = last frame's lighting is usable, w = how much the fog scatters light forwards (0-0.9)
+	vec4 preveye;		//last frame's view, to find where each cell was
+	vec4 prevfwd;
+	vec4 prevright;		//scaled by 1/tan(fovx/2)
+	vec4 prevup;		//scaled by 1/tan(fovy/2)
+	vec4 prevslice;		//near, 1/log2(far/near), z = brightness of moving lights in the fog, w = the most light any spot can get (0 = no limit)
+	vec4 floorregion;	//volumetric: world-space min corner of the floor map, w = how much to use it (0 = there isn't one yet, fading up to 1)
+	vec4 floorinfo;		//x = first cell of the live half, y = unused, z = height above the floor of standard thickness, w = most thickness
+	vec4 lava;			//the light lava gives off, w = 1/how far up it (and slime) reaches
+	vec4 slime;			//the light slime gives off, w = lava or slime light is on
+	foglight light[MAXLIGHTS];
+} lights;
+layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
+//the light from map lights reaching each cell: this frame's (smoothed) and last frame's, swapped each frame.
+//(alpha: volumetric mode's fog thickness, smoothed the same way)
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D lightingout;
+layout(set = 0, binding = 4) uniform sampler3D lightinghistory;
+//volumetric: the height of the floor below each cell of a coarse map around the player (128*128*48 cells, 64 units across and 32 up).
+layout(std430, set = 0, binding = 5) readonly buffer floorblock { float floorz[]; };
+#define FLOORMAP_W 128
+#define FLOORMAP_D 48
+#define FLOORMAP_CELL vec3(64.0, 64.0, 32.0)
+
+layout(push_constant, std430) uniform params
+{
+	vec4 eye;			//xyz = view origin
+	vec4 rays[4];		//world-space directions through the view's corners (top-left, top-right, bottom-left, bottom-right), scaled to 1 unit of view depth
+						//their w: volumetric height scale, noise amount, noise frequency, wind speed
+	vec4 fogcolour;		//rgb, alpha
+	vec4 fogparms;		//density, depth bias, curve (0 exp, 1 exp2, 2 linear), volumetric (0/1)
+	vec4 slice;			//near, far, slices, time
+} p;
+
+//volumetric mode: smooth value noise, so the fog's thickness drifts.
+float hash(vec3 q)
+{
+	q = fract(q * 0.3183099 + 0.1);
+	q *= 17.0;
+	return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
+}
+float vnoise(vec3 q)
+{
+	vec3 i = floor(q);
+	vec3 f = fract(q);
+	f = f*f*(3.0-2.0*f);
+	return mix(mix(mix(hash(i+vec3(0,0,0)), hash(i+vec3(1,0,0)), f.x),
+	               mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+	           mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
+	               mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+}
+float floorcell(ivec3 c)
+{
+	return floorz[int(lights.floorinfo.x) + (c.z*FLOORMAP_W + c.y)*FLOORMAP_W + c.x];
+}
+//how high pos is above the floor below it (from the floor map, blended between cells), how much to trust that (fading out past the map's edges),
+//and how much of pos is in a liquid (water, slime, lava: no fog there).
+#define FLOORMAP_LIQUID 1e7	//keep in sync with vk_backend.c
+#define FLOORMAP_KIND 131072.0	//keep in sync with vk_backend.c
+vec3 glow;	//set along with the thickness: the light at pos from lava and slime below it.
+float abovefloor(vec3 pos, out float trust, out float liquid)
+{
+	vec3 c = (pos - lights.floorregion.xyz) / FLOORMAP_CELL - 0.5;
+	vec3 dims = vec3(FLOORMAP_W, FLOORMAP_W, FLOORMAP_D);
+	vec3 outside = max(-c, c - (dims - 1.0));
+	glow = vec3(0.0);
+	trust = 1.0 - clamp(max(outside.x, max(outside.y, outside.z)) / 4.0, 0.0, 1.0);
+	c = clamp(c, vec3(0.0), dims - 1.001);
+	ivec3 i = ivec3(floor(c));
+	vec3 f = c - vec3(i);
+	//blend only cells with a floor: cells inside walls and ceilings have none, and blending them in would make fog pile up against every wall.
+	float fz = 0.0, wsum = 0.0, lsum = 0.0, osum = 0.0;
+	vec2 kinds = vec2(0.0);	//how much of what's below is lava, and slime
+	for (int n = 0; n < 8; n++)
+	{
+		ivec3 o = ivec3(n&1, (n>>1)&1, (n>>2)&1);
+		float v = floorcell(i+o);
+		vec3 wv = mix(1.0-f, f, vec3(o));
+		float w = wv.x*wv.y*wv.z;
+		if (v >= 1e29)
+			continue;	//solid
+		osum += w;
+		if (v >= FLOORMAP_LIQUID*0.5)
+		{	//a liquid cell: pos is in it if it's below the surface. (above it, the cell above has the surface as its floor.)
+			if (pos.z < v - FLOORMAP_LIQUID)
+				lsum += w;
+			continue;
+		}
+		float kind = floor(v/FLOORMAP_KIND + 0.5);
+		v -= kind*FLOORMAP_KIND;
+		float slime = floor(kind/6.0 + 0.01);
+		kinds += vec2(kind - slime*6.0, slime) * (w/5.0);
+		fz += v*w;
+		wsum += w;
+	}
+	liquid = (osum > 0.001) ? lsum / osum : 0.0;
+	liquid *= trust;
+	if (wsum < 0.001)
+	{	//inside solid or liquid: nothing to go on.
+		trust = 0.0;
+		return 0.0;
+	}
+	float above = pos.z - fz/wsum;
+	glow = (lights.lava.rgb*kinds.x + lights.slime.rgb*kinds.y) * (exp(-max(above, 0.0)*lights.lava.w) * trust / wsum);
+	return above;
+}
+//how much thicker (or thinner) than standard fog the fog is at pos. no fog at all in liquids.
+float density(vec3 pos, bool volumetric)
+{
+	glow = vec3(0.0);
+	if (lights.floorregion.w <= 0.0)
+		return 1.0;	//no floor map yet
+	float trust, liquid;
+	float above = abovefloor(pos, trust, liquid);
+	trust *= lights.floorregion.w;
+	liquid *= lights.floorregion.w;
+	glow *= lights.floorregion.w;
+	if (!volumetric)
+		return 1.0 - liquid;
+	//pooled on the floor: standard thickness at the midpoint height above the floor below, thicker lower down (up to the cap), thinning out higher up.
+	float h = (above - lights.floorinfo.z) / p.rays[0].w;
+	float m = mix(1.0, clamp(exp(-h), 0.2, lights.floorinfo.w), trust);
+	//slowly drifting patches
+	vec3 q = pos * p.rays[2].w + vec3(1.0, 0.6, 0.15) * (p.slice.w * p.rays[3].w * p.rays[2].w);
+	float n = vnoise(q)*0.65 + vnoise(q*2.03 + 17.0)*0.35;
+	return m * mix(1.0, n*2.0, p.rays[1].w) * (1.0 - liquid);
+}
+
+float fogfactor(float z)
+{	//keep in sync with fogfactor in sys/fog.h
+	float fac;
+	if (p.fogparms.z > 1.5)
+		fac = (p.fogparms.x - z) / (p.fogparms.x - p.fogparms.y);
+	else
+	{
+		z = p.fogparms.x * z;
+		z = max(0.0, z - p.fogparms.y);
+		if (p.fogparms.z > 0.5)
+			z *= z;
+		fac = exp2(-(z * 1.442695));
+	}
+	return (1.0 - p.fogcolour.a) + (clamp(fac, 0.0, 1.0) * p.fogcolour.a);
+}
+
+//how much of light i reaches pos past the walls (0-1). the lookup matches rtlight.glsl's ShadowmapCoord.
+float shadow(int i, vec3 pos)
+{
+	vec4 p4 = vec4(pos, 1.0);
+	vec3 v = vec3(dot(lights.light[i].mat[0], p4), dot(lights.light[i].mat[1], p4), dot(lights.light[i].mat[2], p4));
+	vec3 dir = abs(v);
+	vec3 t = v;
+	float ma = dir.z;
+	vec3 axis = vec3(0.5/3.0, 0.5/2.0, 0.5);
+	if (dir.x > ma)
+	{
+		ma = dir.x;
+		t = v.zyx;
+		axis.x = 0.5;
+	}
+	if (dir.y > ma)
+	{
+		ma = dir.y;
+		t = v.xzy;
+		axis.x = 2.5/3.0;
+	}
+	if (t.z > 0.0)
+	{
+		axis.y = 1.5/2.0;
+		t.z = -t.z;
+	}
+	vec4 proj = lights.light[i].shadowproj;
+	vec3 c = axis + ((proj.xyz*t + vec3(0.0, 0.0, proj.w)) / -t.z);
+	if (lights.header.z == 2.0)
+		c.z = 0.9999;	//debug 2: lit only where the shadowmap is empty
+	return texture(shadowmaps, vec4(c.xy, lights.light[i].colourlayer.w, c.z));
+}
+
+//real fog throws most of the light onwards rather than evenly in every direction, so it glows more when you look towards a light than away from it.
+//henyey-greenstein, scaled so 0 (even) is 1 and other amounts brighten and darken around that. c = 1 when looking straight at the light.
+float scatter(float c)
+{
+	float g = lights.temporal.w;
+	float k = 1.0 + g*g - 2.0*g*c;
+	return (1.0 - g*g) / (k * sqrt(k));
+}
+
+//stops spots right next to a light from burning out, without changing their hue.
+vec3 limit(vec3 light)
+{
+	float most = lights.prevslice.w;
+	float b = max(light.r, max(light.g, light.b));
+	return (most > 0.0 && b > most) ? light * (most / b) : light;
+}
+
+//the lights whose reach this column passes through (map lights first), so each cell only has to look at those.
+int nearby[MAXLIGHTS];
+
+//the light arriving at pos from nearby lights first to last-1, blocked by walls, and heading for the eye.
+//before = the same with last frame's brightnesses.
+vec3 lighting(vec3 pos, vec3 toeye, int first, int last, out vec3 before)
+{
+	vec3 total = vec3(0.0);
+	before = vec3(0.0);
+	for (int n = first; n < last; n++)
+	{
+		int i = nearby[n];
+		vec3 d = lights.light[i].originradius.xyz - pos;
+		float r = lights.light[i].originradius.w;
+		float dist = length(d);
+		float atten = 1.0 - dist/r;
+		if (atten <= 0.0)
+			continue;
+		atten *= atten;	//concentrated around the light, so lamps get a glow instead of a flat haze.
+		float vis = (lights.header.z == 1.0) ? 1.0 : shadow(i, pos);	//debug 1: ignore walls
+		vis *= atten;
+		if (lights.light[i].prevcolour.w > 0.5)
+			vis *= scatter(-dot(d, toeye) / max(dist, 0.01));
+		total += lights.light[i].colourlayer.rgb * vis;
+		before += lights.light[i].prevcolour.rgb * vis;
+	}
+	before = limit(before);
+	return limit(total);
+}
+
+//where pos was in last frame's grid (texture coords), or w=0 if it wasn't in it.
+vec4 reproject(vec3 pos, int slices, int total)
+{
+	vec3 v = pos - lights.preveye.xyz;
+	float d = dot(v, lights.prevfwd.xyz);
+	if (d < lights.prevslice.x)
+		return vec4(0.0);
+	vec2 uv = vec2(dot(v, lights.prevright.xyz), -dot(v, lights.prevup.xyz)) / d * 0.5 + 0.5;
+	float s = log2(d / lights.prevslice.x) * lights.prevslice.y;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || s > 1.0)
+		return vec4(0.0);
+	return vec4(uv, (s*float(slices-1)+0.5)/float(total), 1.0);
+}
+
+void main()
+{
+	ivec3 size = imageSize(grid);
+	ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+	if (xy.x >= size.x || xy.y >= size.y)
+		return;
+
+	vec2 uv = (vec2(xy) + 0.5) / vec2(size.xy);
+	vec3 ray = mix(mix(p.rays[0].xyz, p.rays[1].xyz, uv.x), mix(p.rays[2].xyz, p.rays[3].xyz, uv.x), uv.y);
+
+	float near = p.slice.x;
+	float far = p.slice.y;
+	int slices = int(p.slice.z);	//how many of the image's slices this range uses
+	bool volumetric = p.fogparms.w > 0.5;
+	float prevoptical = 0.0;	//standard fog's optical depth to the previous slice
+
+	//the fog takes on the colour of the light passing through it, tinted by its own colour (normalised, so dark fog still shows the light).
+	vec3 albedo = p.fogcolour.rgb;	//lit fog is tinted by the fog colour as it is, so it's as bright as the map's fog colour (scaled by r_fog_lit_strength)
+	float strength = lights.header.y;
+	bool lit = lights.header.x > 0.0 || lights.slime.w > 0.0;
+	vec3 toeye = -normalize(ray);
+	int numlights = 0;
+	int nummaplights = 0;
+	for (int i = 0; i < int(lights.header.x); i++)
+	{
+		vec3 o = lights.light[i].originradius.xyz - p.eye.xyz;
+		float along = max(dot(o, ray) / dot(ray, ray), 0.0);	//where the ray passes closest to it
+		vec3 miss = o - ray*along;
+		if (dot(miss, miss) >= lights.light[i].originradius.w*lights.light[i].originradius.w)
+			continue;
+		nearby[numlights++] = i;
+		if (i < int(lights.header.w))
+			nummaplights = numlights;
+	}
+	bool history = lights.temporal.z > 0.5;
+
+	vec3 gathered = vec3(0.0);
+	float prevtrans = 1.0;
+	float prevz = 0.0;
+	for (int k = 0; k < slices; k++)
+	{
+		float z = near * pow(far / near, float(k) / float(slices - 1));	//view depth of this slice
+		//sample somewhere different within the cell each frame, and blend with what this cell had last frame (reprojected).
+		//that turns banding and flicker (thin features sliding through big cells as you move) into a steady average over a few frames.
+		//moving lights aren't blended, so flashes stay crisp.
+		vec3 centre = p.eye.xyz + ray * (0.5 * (prevz + z));
+		vec3 pos = p.eye.xyz + ray * mix(prevz, z, lights.temporal.x);
+		vec4 hist = vec4(0.0);
+		bool usehist = false;
+		if (history)
+		{
+			vec4 h = reproject(centre, slices, size.z);
+			if (h.w > 0.0)
+			{
+				hist = textureLod(lightinghistory, h.xyz, 0.0);
+				usehist = true;
+			}
+		}
+
+		//the standard fog's extinction between the slices, scaled by how thick the fog is here (thicker or thinner in volumetric mode, none in liquids).
+		float trans;
+		float optical = -log(max(fogfactor(z), 1e-6));
+		float d = max(optical - prevoptical, 0.0);
+		prevoptical = optical;
+		float thick = density(pos, volumetric);
+		if (usehist)
+			thick = mix(hist.w, thick, lights.temporal.y);
+		trans = prevtrans * exp(-d * thick);
+
+		//the fog that sits between the previous slice and this one scatters its share of light towards the eye.
+		//standard fog: that light is the fog colour. lit fog adds whatever light reaches it.
+		vec3 inscatter = p.fogcolour.rgb;
+		vec3 maplight = vec3(0.0);
+		if (lit)
+		{
+			vec3 before;
+			maplight = lighting(pos, toeye, 0, nummaplights, before) + glow;
+			before += glow;	//(steady)
+			if (usehist)
+			{	//lights that flicker, switch or fade change last frame's light by the same amount, so they stay crisp instead of being smeared by the smoothing.
+				//(added, not scaled: scaling also multiplied up the light from every other light nearby, which built up into a glare over a few frames, worse the higher the framerate.)
+				maplight = mix(max(hist.rgb + (maplight - before), vec3(0.0)), maplight, lights.temporal.y);
+			}
+			if (trans < prevtrans)
+				inscatter += albedo * (maplight * strength + lighting(pos, toeye, nummaplights, numlights, before) * lights.prevslice.z);
+		}
+		if (lit || volumetric)
+			imageStore(lightingout, ivec3(xy, k), vec4(maplight, thick));
+		gathered += inscatter * (prevtrans - trans);
+
+		imageStore(grid, ivec3(xy, k), vec4(gathered, trans));
+		prevtrans = trans;
+		prevz = z;
+	}
+}

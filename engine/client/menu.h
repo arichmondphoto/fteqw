@@ -191,6 +191,7 @@ typedef struct {	//must be first of each structure type.
 	qboolean noselectionsound:1;
 	qboolean iszone:1;
 	qboolean ishidden:1;
+	qboolean isdisabled:1;	//shown greyed out, can't be selected or changed (eg: an option the current renderer doesn't support).
 	union menuoption_s *next;
 } menucommon_t;
 
@@ -405,6 +406,8 @@ typedef struct menubulk_s {
 #define MB_CHECKBOXCVARRETURN(text, cvar, cvarflag, ret) 			{mt_checkbox,	0, localtext(text), NULL, NULL, &cvar, cvarflag, NULL, 0, 0, 0, false, NULL, NULL, NULL, NULL, 0, (union menuoption_s **)&ret}
 #define MB_CHECKBOXFUNC(text, func, flags, tip) 					{mt_checkbox,	0, localtext(text), localtext(tip), NULL, NULL, flags, func}
 #define MB_SLIDER(text, cvar, min, max, delta, tip) 				{mt_slider,		0, localtext(text), localtext(tip), NULL, &cvar, 0, NULL, min, max, delta}
+#define MB_SLIDERRETURN(text, cvar, min, max, delta, tip, ret)		{mt_slider,		0, localtext(text), localtext(tip), NULL, &cvar, 0, NULL, min, max, delta, false, NULL, NULL, NULL, NULL, 0, (union menuoption_s **)&ret}
+#define MB_CHECKBOXCVARTIPRETURN(text, cvar, cvarflag, tip, ret) 	{mt_checkbox,	0, localtext(text), localtext(tip), NULL, &cvar, cvarflag, NULL, 0, 0, 0, false, NULL, NULL, NULL, NULL, 0, (union menuoption_s **)&ret}
 #define MB_TEXT(text, align) 										{mt_text,		0, localtext(text), NULL, NULL, NULL, 0, NULL, 0, 0, 0, align}
 #define MB_REDTEXT(text, align) 									{mt_text,		1, localtext(text), NULL, NULL, NULL, 0, NULL, 0, 0, 0, align}
 #define MB_CMD(text, cmdfunc, tip) 									{mt_button,		1, localtext(text), localtext(tip), NULL, NULL, 0, NULL, 0, 0, 0, false, cmdfunc}
@@ -417,6 +420,7 @@ typedef struct menubulk_s {
 #define MB_COMBOCVARRETURN(text, cvar, options, values, ret, tip) 	{mt_combo,		0, localtext(text), localtext(tip), NULL, &cvar, 0, NULL, 0, 0, 0, false, NULL, NULL, options, values, 0, (union menuoption_s **)&ret}
 #define MB_SPACING(space) 											{mt_text,		2, NULL, NULL, NULL, NULL, 0, NULL, 0, 0, 0, false, NULL, NULL, NULL, NULL, 0, NULL, space}
 #define MB_END() 													{mt_text, -1}
+menuoption_t *M_NextSelectableItem(struct emenu_s *m, menuoption_t *old, qboolean wrap);
 
 int MC_AddBulk(emenu_t *menu, menuresel_t *resel, menubulk_t *bulk, int xstart, int xtextend, int y);
 

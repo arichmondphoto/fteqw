@@ -1684,9 +1684,12 @@ void M_Menu_Render_f (void)
 	static const char *scenecachevalues[] = {"", "0", "1", NULL};
 
 	emenu_t *menu;
+	extern cvar_t r_renderscale, r_upscale, r_upscale_sharpness;
+	static const char *upscaleopts[] = {"Plain", "FSR 1", NULL};
+	static const char *upscalevalues[] = {"0", "1", NULL};
 	extern cvar_t r_novis, cl_item_bobbing, r_waterwarp, r_nolerp, r_noframegrouplerp, r_fastsky, gl_nocolors, gl_lerpimages, r_wateralpha, r_drawviewmodel, gl_cshiftenabled, r_hdr_irisadaptation, scr_logcenterprint, r_fxaa, r_graphics;
 #if defined(GLQUAKE) || defined(VKQUAKE)
-	extern cvar_t r_bloom;
+	extern cvar_t r_bloom, r_bloom_size;
 #endif
 	static menuresel_t resel;
 
@@ -1712,8 +1715,12 @@ void M_Menu_Render_f (void)
 #endif
 		MB_COMBOCVAR("Log Centerprints", scr_logcenterprint, logcenteropts, logcentervalues, "Display centerprints in the console also."),
 		MB_CHECKBOXCVAR("FXAA", r_fxaa, 0),
+		MB_SLIDER("Render Scale", r_renderscale, 0.5, 1, 0.05, "Draws the 3D view at a lower resolution, then scales it up to the screen. Lower is faster and softer. The HUD and menus always stay sharp."),
+		MB_COMBOCVAR("Upscaling", r_upscale, upscaleopts, upscalevalues, "How the view is scaled up when Render Scale is below 1. Plain is a simple stretch. FSR 1 keeps edges sharp, for a little more GPU time."),
+		MB_SLIDER("  Upscale Sharpness", r_upscale_sharpness, 0, 1, 0.1, "FSR 1: how much to sharpen the scaled-up view. 0 skips it, which is a bit faster."),
 #if defined(GLQUAKE) || defined(VKQUAKE)
-		MB_CHECKBOXCVAR("Bloom", r_bloom, 0),
+		MB_SLIDER("Bloom", r_bloom, 0, 2, 0.1, "How strongly bright things like flames, lamps and lava glow. 0 is off."),
+		MB_SLIDER("  Bloom Size", r_bloom_size, 1, 16, 1, "How far the glow spreads."),
 #endif
 		MB_CHECKBOXCVARTIP("HDR", r_hdr_irisadaptation, 0, "Adjust scene brightness to compensate for lighting levels."),
 		MB_END()
@@ -1925,6 +1932,9 @@ void M_Menu_Lighting_f (void)
 #endif
 #endif
 	extern cvar_t r_fb_models, r_rocketlight, r_powerupglow;
+#ifdef MD1MODELS
+	extern cvar_t mod_smoothnormals;
+#endif
 	extern cvar_t v_powerupshell, r_explosionlight;
 	//extern cvar_t r_fb_bmodels, r_shadow_realtime_world_lightmaps, r_lightstylespeed;
 
@@ -2109,6 +2119,12 @@ void M_Menu_Lighting_f (void)
 
 	{
 		lightingmenuinfo_t *info = menu->data;
+#ifdef VKQUAKE
+		extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_dlights;
+		static const char *fogmodeopts[] = {"Standard", "Volumetric", NULL};
+		static const char *fogmodevalues[] = {"0", "1", NULL};
+		menuoption_t *fogitems[4] = {NULL};
+#endif
 		menubulk_t bulk[] =
 		{
 			MB_REDTEXT("Lighting Options", true),
@@ -2145,8 +2161,17 @@ void M_Menu_Lighting_f (void)
 			MB_SLIDER("  SSDO Plain Strength", r_ssdo_plain_strength, 0, 2, 0.05, "Directional mode: how dark the plain occlusion that's always added gets. 0 makes it purely directional."),
 			MB_SLIDER("  AO Resolution", r_ssao_scale, 0.25, 1, 0.25, "Resolution of the occlusion buffers relative to the screen. 0.5 is a good balance, 1 is sharpest."),
 #endif
+#ifdef VKQUAKE
+			MB_COMBOCVARRETURN("Fog Mode", r_fog_volumetric, fogmodeopts, fogmodevalues, fogitems[0], "Experimental, Vulkan only. Standard is the map's normal fog. Volumetric makes the fog's thickness vary through the space (thicker low down, drifting slowly). Greyed out with other renderers, which always use standard fog."),
+			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan only. Lights shine into the fog in their own colour, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
+			MB_SLIDERRETURN("  Lit Fog Strength", r_fog_lit_strength, 0, 3, 0.1, "How brightly lights show up in lit fog.", fogitems[2]),
+			MB_SLIDERRETURN("  Moving Lights", r_fog_lit_dlights, 0, 4, 1, "How many moving lights (muzzle flashes, rockets, explosions) light the fog. Each one costs a shadowmap every frame.", fogitems[3]),
+#endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
 			MB_CHECKBOXCVARTIP("No Light Direction", r_nolightdir, 0, "Disables shading calculations for uniform light levels on models from all directions."),
+#ifdef MD1MODELS
+			MB_CHECKBOXCVARTIP("Smooth Model Shading", mod_smoothnormals, 0, "Smoother lighting on original-format models, whose stored surface directions are very rough. Takes effect after a vid_reload or video restart."),
+#endif
 			MB_COMBOCVAR("Model Fullbrights", r_fb_models, fb_models_opts, fb_models_values, "Affects loading of fullbrights on models/polymeshes."),
 			MB_END()
 		};
@@ -2154,6 +2179,16 @@ void M_Menu_Lighting_f (void)
 		MC_AddFrameStart(menu, y);
 		MC_AddBulk(menu, &resel, bulk, 16, 216, y);
 		MC_AddFrameEnd(menu, y);
+#ifdef VKQUAKE
+		{	//the lit/volumetric fog only exists in the vulkan renderer.
+			int i;
+			for (i = 0; i < countof(fogitems); i++)
+				if (fogitems[i])
+					fogitems[i]->common.isdisabled = (qrenderer != QR_VULKAN);
+			if (menu->selecteditem && menu->selecteditem->common.isdisabled)
+				menu->selecteditem = M_NextSelectableItem(menu, menu->selecteditem, true);
+		}
+#endif
 	}
 }
 

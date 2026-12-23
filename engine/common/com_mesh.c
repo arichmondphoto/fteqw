@@ -25,6 +25,7 @@ cvar_t r_lerpmuzzlehack						= CVARF  ("r_lerpmuzzlehack", "1", CVAR_ARCHIVE);
 cvar_t mod_h2holey_bugged					= CVARD ("mod_h2holey_bugged", "0", "Hexen2's holey-model flag uses index 0 as transparent (and additionally 255 in gl, due to a bug). GLQuake engines tend to have bugs that use ONLY index 255, resulting in a significant compatibility issue that can be resolved only with this shitty cvar hack.");
 cvar_t mod_halftexel						= CVARD ("mod_halftexel", "1", "Offset texture coords by a half-texel, for compatibility with glquake and the majority of engine forks.");
 cvar_t mod_nomipmap							= CVARD ("mod_nomipmap", "0", "Disables the use of mipmaps on quake1 mdls, consistent with its original software renderer.");
+cvar_t mod_smoothnormals					= CVARFD ("mod_smoothnormals", "1", CVAR_ARCHIVE|CVAR_RENDERERLATCH, "Smoother lighting on original-format models (mdl). They store only rough surface directions, which makes their shading blotchy and flicker as they move. This works out better ones from their shape.\n0: use the rough ones, as GLQuake does.\n1: smooth.");
 #endif
 #ifdef MODELFMT_OBJ
 cvar_t mod_obj_orientation					= CVARD("mod_obj_orientation", "1", "Controls how the model's axis are interpreted.\n0: x=forward, z=up (Quake)\n1: x=forward, y=up\n2: z=forward, y=up");
@@ -3808,6 +3809,101 @@ static void *Q1MDL_LoadFrameGroup (galiasinfo_t *galias, dmdl_t *pq1inmodel, mod
 	return pframetype;
 }
 
+#ifndef SERVERONLY
+//mdls store each normal as one of only 162 directions, so they're off by about 10 degrees and jump about as models animate.
+//this works them out properly from the triangles, once at load. the originals still set the limits, so shading the artist meant is kept.
+static void Q1MDL_SmoothNormals(galiasinfo_t *galias)
+{
+	const float limit = cos(20*M_PI/180), limitsin = sin(20*M_PI/180);
+	int numverts = galias->numverts;
+	int *weld, i, j, k, a, p, good = 0, total = 0;
+	vec3_t *acc;
+	qboolean trust;
+
+	if (numverts <= 0)
+		return;
+	weld = BZ_Malloc(sizeof(*weld)*numverts);
+	acc = BZ_Malloc(sizeof(*acc)*numverts);
+
+	//verts that are only separate because the skin has a seam there have to share a normal, or the seam shows.
+	for (i = 0; i < numverts; i++)
+	{
+		for (j = 0; j < i; j++)
+		{
+			qboolean same = weld[j] == j;
+			for (a = 0; same && a < galias->numanimations; a++)
+				for (p = 0; same && p < galias->ofsanimations[a].numposes; p++)
+				{
+					galiaspose_t *pose = &galias->ofsanimations[a].poseofs[p];
+					same = VectorCompare(pose->ofsverts[i], pose->ofsverts[j]) && VectorCompare(pose->ofsnormals[i], pose->ofsnormals[j]);
+				}
+			if (same)
+				break;
+		}
+		weld[i] = j;	//(itself, if there was no match)
+	}
+
+	//first time through just checks how well the originals fit the triangles: some tools never wrote proper normals.
+	for (k = 0; k < 2; k++)
+	{
+		trust = good*2 > total;
+		for (a = 0; a < galias->numanimations; a++)
+			for (p = 0; p < galias->ofsanimations[a].numposes; p++)
+			{
+				galiaspose_t *pose = &galias->ofsanimations[a].poseofs[p];
+				memset(acc, 0, sizeof(*acc)*numverts);
+				for (i = 0; i+2 < galias->numindexes; i += 3)
+				{
+					const index_t *idx = galias->ofs_indexes+i;
+					vec3_t d1, d2, norm;
+					VectorSubtract(pose->ofsverts[idx[1]], pose->ofsverts[idx[0]], d1);
+					VectorSubtract(pose->ofsverts[idx[2]], pose->ofsverts[idx[0]], d2);
+					CrossProduct(d2, d1, norm);
+					if (!VectorNormalize(norm))
+						continue;
+					for (j = 0; j < 3; j++)
+					{	//each triangle counts by its angle at the vertex, so how a flat face happens to be split up doesn't matter.
+						float ang;
+						VectorSubtract(pose->ofsverts[idx[(j+1)%3]], pose->ofsverts[idx[j]], d1);
+						VectorSubtract(pose->ofsverts[idx[(j+2)%3]], pose->ofsverts[idx[j]], d2);
+						VectorNormalize(d1);
+						VectorNormalize(d2);
+						ang = DotProduct(d1, d2);
+						ang = acos(bound(-1, ang, 1));
+						VectorMA(acc[weld[idx[j]]], ang, norm, acc[weld[idx[j]]]);
+					}
+				}
+				for (i = 0; i < numverts; i++)
+				{
+					vec3_t n, side;
+					float *orig = pose->ofsnormals[i], c;
+					VectorCopy(acc[weld[i]], n);
+					if (VectorNormalize(n) < 0.01)
+						continue;	//unused, or paper-thin with its sides cancelling out: keep the original.
+					c = DotProduct(n, orig);
+					if (!k)
+					{
+						total++;
+						good += c > 0.7;
+						continue;
+					}
+					if (trust && c < limit)
+					{	//go only so far from the original.
+						VectorMA(n, -c, orig, side);
+						if (!VectorNormalize(side))
+							continue;	//exactly backwards
+						VectorScale(orig, limit, n);
+						VectorMA(n, limitsin, side, n);
+					}
+					VectorCopy(n, orig);
+				}
+			}
+	}
+	BZ_Free(acc);
+	BZ_Free(weld);
+}
+#endif
+
 //greatly reduced version of Q1_LoadSkins
 //just skips over the data
 static void *Q1MDL_LoadSkins_SV (galiasinfo_t *galias, dmdl_t *pq1inmodel, daliasskintype_t *pskintype, unsigned int skintranstype)
@@ -4410,6 +4506,10 @@ static qboolean QDECL Mod_LoadQ1Model (model_t *mod, void *buffer, size_t fsize)
 
 
 	Mod_CompileTriangleNeighbours(mod, galias);
+#ifndef SERVERONLY
+	if (mod_smoothnormals.ival && qrenderer != QR_NONE)
+		Q1MDL_SmoothNormals(galias);
+#endif
 	Mod_BuildTextureVectors(galias);
 
 #if 0	//fast (somewhat inaccurate) way. some exporters will bias all geometry weirdly (often ensuring 0 0 0 is in the bounds, resulting in unfortunate biases.)

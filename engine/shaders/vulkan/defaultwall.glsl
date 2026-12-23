@@ -6,6 +6,7 @@
 !!cvarf gl_specular=0.3
 !!cvarb r_fog_exp2=true
 !!cvarb r_fog_linear=false
+!!samps volfog
 !!samps diffuse normalmap specular fullbright lightmap
 !!samps deluxemap reflectmask reflectcube
 !!samps ssao
@@ -19,7 +20,7 @@
 //!!permu DELUXE
 //!!permu LIGHTSTYLED //this seems to be breaking nvidia drivers if set from the engine, despite us not using it...
 
-const bool DELUXE = false;
+#define DELUXE (!arg_vertexlit && e_lmscale.a > 0.5)	//the engine says whether this surface has light directions (.lux)
 #define SPECULAR (cvar_gl_specular>0)
 
 #include "sys/defs.h"
@@ -97,6 +98,7 @@ void main ()
 	else if (SPECULAR || DELUXE || REFLECTCUBEMASK)
 		norm = vec3(0, 0, 1);	//specular lighting expects this to exist.
 
+	vec3 deluxe = vec3(0.0, 0.0, 1.0);
 	vec3 lightmaps;
 	if (arg_vertexlit)
 		lightmaps = vc.rgb * e_lmscale.rgb;
@@ -132,9 +134,8 @@ void main ()
 		//modulate by the  bumpmap dot light
 		if (DELUXE)
 		{
-			vec3 delux = 2.0*(texture2D(s_deluxemap, lm0).rgb-0.5);
-			lightmaps *= 1.0 / max(0.25, delux.z);	//counter the darkening from deluxmaps
-			lightmaps *= dot(norm, delux);
+			deluxe = normalize(texture2D(s_deluxemap, lm0).rgb-0.5);
+			lightmaps *= max(dot(norm, deluxe), 0.0) / max(0.25, deluxe.z);	//the lightmap already has the surface's own angle to the light in it, so take that out before using the bumpmap's. (flat surfaces stay exactly as bright as they are without light directions)
 		}
 #endif
 	}
@@ -143,16 +144,7 @@ void main ()
 	if (SPECULAR)
 	{
 		vec4 specs = texture2D(s_specular, tc);
-		vec3 halfdir;
-		if (DELUXE)
-		{
-//not lightstyled...
-			halfdir = normalize(normalize(eyevector) + 2.0*(texture2D(s_deluxemap0, lm0).rgb-0.5));	//this norm should be the deluxemap info instead
-		}
-		else
-		{
-			halfdir = normalize(normalize(eyevector) + vec3(0.0, 0.0, 1.0));	//this norm should be the deluxemap info instead
-		}
+		vec3 halfdir = normalize(normalize(eyevector) + deluxe);	//(straight out from the surface, if there's no light direction)
 		float spec = pow(max(dot(halfdir, norm), 0.0), 32.0 * specs.a);
 		spec *= cvar_gl_specular;
 //NOTE: rtlights tend to have a *4 scaler here to over-emphasise the effect because it looks cool.

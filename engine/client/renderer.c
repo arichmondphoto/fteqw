@@ -206,7 +206,7 @@ cvar_t r_menutint							= CVARF	("r_menutint", "0.68 0.4 0.13",
 												CVAR_RENDERERCALLBACK);
 cvar_t r_netgraph							= CVARD	("r_netgraph", "0", "Displays a graph of packet latency. A value of 2 will give additional info about what sort of data is being received from the server.");
 extern cvar_t r_lerpmuzzlehack;
-extern cvar_t mod_h2holey_bugged, mod_halftexel, mod_nomipmap;
+extern cvar_t mod_h2holey_bugged, mod_halftexel, mod_nomipmap, mod_smoothnormals;
 cvar_t r_nolerp								= CVARF	("r_nolerp", "0", CVAR_ARCHIVE);
 cvar_t r_noframegrouplerp					= CVARF	("r_noframegrouplerp", "0", CVAR_ARCHIVE);
 cvar_t r_nolightdir							= CVARF	("r_nolightdir", "0", CVAR_ARCHIVE);
@@ -223,6 +223,8 @@ cvar_t r_stains								= CVARFC("r_stains", IFMINIMAL("0","0"),
 												CVAR_ARCHIVE,
 												Cvar_Limiter_ZeroToOne_Callback);
 cvar_t r_renderscale						= CVARFD("r_renderscale", "1", CVAR_ARCHIVE, "Provides a way to enable subsampling or super-sampling");
+cvar_t r_upscale							= CVARFD("r_upscale", "0", CVAR_ARCHIVE, "How the view gets scaled up to the screen when r_renderscale is below 1 (OpenGL and Vulkan).\n0: plain stretch, soft.\n1: AMD FSR 1. Keeps edges sharp. See r_upscale_sharpness.");
+cvar_t r_upscale_sharpness					= CVARFD("r_upscale_sharpness", "0.8", CVAR_ARCHIVE, "How much to sharpen the view after scaling it up with r_upscale 1, 0-1. 0 skips the sharpening pass, which is a bit faster.");
 cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Runs a post-procesing pass to strip the jaggies.");
 cvar_t r_graphics							= CVARFD("r_graphics", "1", CVAR_ARCHIVE, "Turning this off will result in ascii-style rendering.");
 static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
@@ -525,8 +527,195 @@ cvar_t vid_desktopgamma						= CVARFD ("vid_desktopgamma", "0",
 												CVAR_ARCHIVE | CVAR_RENDERERLATCH, "Apply gamma ramps upon the desktop rather than the window.");
 
 cvar_t r_fog_cullentities					= CVARD ("r_fog_cullentities", "1", "0: Never cull entities by fog...\n1: Automatically cull entities according to fog.\n2: Force fog culling regardless ");
+
+//r_profile: where the frame's time goes, per section, on the CPU and the GPU.
+cvar_t r_profile = CVARD("r_profile", "0", "Times each part of the frame on the CPU and GPU.\n0: off.\n1: on, shown on screen.\n2: on, but not shown (use r_profile_report).\nCosts a little time itself while it's on.");
+#define RPROF_MAX 48
+#define RPROF_DEPTH 16
+static struct rprof_s
+{
+	const char *name;
+	double cpustart;			//0 when not running
+	double cpu_cur;				//so far this frame
+	qboolean cpu_ran;
+	double cpu_sum, cpu_max;	//since the last report
+	double gpu_sum, gpu_max;
+	unsigned int cpu_n, gpu_n;	//frames
+	double cpu_avg, gpu_avg;	//the on-screen figures, smoothed
+	double lastseen;
+} rprof[RPROF_MAX];
+static int rprof_count;
+static int rprof_stack[RPROF_DEPTH], rprof_depth;
+static double rprof_reportstart;
+
+int R_Prof_Index(const char *name)
+{
+	int i;
+	for (i = 0; i < rprof_count; i++)
+		if (!strcmp(rprof[i].name, name))
+			return i;
+	if (rprof_count == RPROF_MAX)
+		return RPROF_MAX-1;	//shouldn't happen
+	rprof[rprof_count].name = name;
+	return rprof_count++;
+}
+int R_Prof_Current(void)
+{
+	return rprof_depth?rprof_stack[rprof_depth-1]:-1;
+}
+void R_Prof_CPUResult(int idx, double ms)
+{
+	rprof[idx].cpu_cur += ms;
+	rprof[idx].cpu_ran = true;
+}
+void R_Prof_Begin(int idx)
+{
+	if (rprof_depth == RPROF_DEPTH || rprof[idx].cpustart)
+		return;	//too deep, or recursing (portals). the outer one already covers it.
+	rprof_stack[rprof_depth++] = idx;
+	rprof[idx].cpustart = Sys_DoubleTime();
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Section(idx);
+#endif
+}
+void R_Prof_End(int idx)
+{
+	int d;
+	for (d = rprof_depth; d > 0 && rprof_stack[d-1] != idx; d--)
+		;
+	if (!d)
+		return;	//wasn't begun (turned on halfway through).
+	while (rprof_depth > d)	//something inside it returned early without ending.
+		rprof[rprof_stack[--rprof_depth]].cpustart = 0;
+	rprof_depth--;
+	R_Prof_CPUResult(idx, (Sys_DoubleTime() - rprof[idx].cpustart)*1000);
+	rprof[idx].cpustart = 0;
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Section(R_Prof_Current());
+#endif
+}
+void R_Prof_GPUResult(int idx, double ms)
+{
+	struct rprof_s *p;
+	if (idx < 0 || idx >= rprof_count || !(ms >= 0 && ms < 10000))
+		return;	//junk
+	p = &rprof[idx];
+	p->gpu_sum += ms;
+	p->gpu_n++;
+	p->gpu_max = max(p->gpu_max, ms);
+	p->gpu_avg += (ms - p->gpu_avg) * 0.05;
+	p->lastseen = realtime;
+}
+void R_Prof_Frame(void)
+{
+	static double last;
+	static int whole = -1;
+	double now = Sys_DoubleTime();
+	int i;
+	while (rprof_depth)	//something bailed out halfway.
+		rprof[rprof_stack[--rprof_depth]].cpustart = 0;
+	if (!r_profile.ival)
+	{
+		last = 0;
+		return;
+	}
+#ifdef GLQUAKE
+	if (qrenderer == QR_OPENGL)
+		GLProf_Frame();
+#endif
+	if (whole < 0)
+		whole = R_Prof_Index("whole frame");
+	if (last)
+		R_Prof_CPUResult(whole, (now - last)*1000);
+	last = now;
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		if (!p->cpu_ran)
+			continue;
+		p->cpu_sum += p->cpu_cur;
+		p->cpu_n++;
+		p->cpu_max = max(p->cpu_max, p->cpu_cur);
+		p->cpu_avg += (p->cpu_cur - p->cpu_avg) * 0.05;
+		p->lastseen = realtime;
+		p->cpu_cur = 0;
+		p->cpu_ran = false;
+	}
+}
+static void R_Prof_Report_f(void)
+{
+	int i;
+	double secs = realtime - rprof_reportstart;
+	if (!r_profile.ival)
+		Con_Printf("r_profile is off: set r_profile 1 first, play a bit, then report.\n");
+	Con_Printf("r_profile over %.1f seconds (%s):\n", secs, (qrenderer==QR_VULKAN)?"vulkan":(qrenderer==QR_OPENGL)?"opengl":"other renderer");
+	Con_Printf("%-22s %9s %9s %9s %9s %7s\n", "section", "cpu avg", "cpu max", "gpu avg", "gpu max", "frames");
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		char cpua[16]="-", cpum[16]="-", gpua[16]="-", gpum[16]="-";
+		if (!p->cpu_n && !p->gpu_n)
+			continue;
+		if (p->cpu_n) { Q_snprintfz(cpua, sizeof(cpua), "%.3f", p->cpu_sum/p->cpu_n); Q_snprintfz(cpum, sizeof(cpum), "%.3f", p->cpu_max); }
+		if (p->gpu_n) { Q_snprintfz(gpua, sizeof(gpua), "%.3f", p->gpu_sum/p->gpu_n); Q_snprintfz(gpum, sizeof(gpum), "%.3f", p->gpu_max); }
+		Con_Printf("%-22s %9s %9s %9s %9s %7u\n", p->name, cpua, cpum, gpua, gpum, max(p->cpu_n, p->gpu_n));
+		p->cpu_sum = p->cpu_max = p->gpu_sum = p->gpu_max = 0;
+		p->cpu_n = p->gpu_n = 0;
+	}
+	Con_Printf("(milliseconds per frame, over the frames each ran in. cpu times include the sections inside them, gpu times don't.)\n");
+	rprof_reportstart = realtime;
+}
+void R_Prof_Draw(void)
+{
+	void SCR_StringXY(const char *str, float x, float y);
+	int i, y = 32;
+	char line[128];
+	if (r_profile.ival != 1)
+		return;
+	SCR_StringXY("section           cpu ms  gpu ms", 8, y);
+	y += 8;
+	for (i = 0; i < rprof_count; i++)
+	{
+		struct rprof_s *p = &rprof[i];
+		char g[16] = "     -";
+		if (realtime - p->lastseen > 1)
+			continue;	//not used recently
+		if (p->gpu_avg > 0)
+			Q_snprintfz(g, sizeof(g), "%6.2f", p->gpu_avg);
+		Q_snprintfz(line, sizeof(line), "%-16.16s %7.2f %s", p->name, p->cpu_avg, g);
+		SCR_StringXY(line, 8, y);
+		y += 8;
+	}
+}
 cvar_t r_fog_linear							= CVARD ("r_fog_linear", "0", "0: Use Exp/Exp2 fog. 1: Use linear fog.");
 cvar_t r_fog_exp2							= CVARD ("r_fog_exp2", "1", "Expresses how fog fades with distance. 0 (matching DarkPlaces's default) is typically more realistic, while 1 (matching FitzQuake and others) is more common.");
+cvar_t r_fog_volumetric					= CVARFD ("r_fog_volumetric", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Fog mode.\n0: Standard (the map's normal fog).\n1: Volumetric (fog thickness varies through the space). Ignored by other renderers, which keep standard fog.");
+cvar_t r_fog_lit							= CVARFD ("r_fog_lit", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. Lets lights shine into the fog, blocked by walls. Works with either r_fog_volumetric mode. Ignored by other renderers.");
+cvar_t r_fog_lit_strength					= CVARFD ("r_fog_lit_strength", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly the map's lights show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_dlight_strength			= CVARFD ("r_fog_lit_dlight_strength", "2", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly moving lights (muzzle flashes, rockets, explosions) show up in lit fog (r_fog_lit 1).");
+cvar_t r_fog_lit_flame						= CVARFD ("r_fog_lit_flame", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright torches and flames are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
+cvar_t r_fog_lit_fixture					= CVARFD ("r_fog_lit_fixture", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright lamps and other light fittings are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
+cvar_t r_fog_lit_fill						= CVARFD ("r_fog_lit_fill", "0.5", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright plain lights with nothing visible at them (mostly there to brighten rooms) are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
+cvar_t r_fog_lava_strength					= CVARFD ("r_fog_lava_strength", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly lava lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
+cvar_t r_fog_lava_colour					= CVARFD ("r_fog_lava_colour", "1 0.35 0.08", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of lava's light in lit fog (red green blue, 0-1).");
+cvar_t r_fog_lava_height					= CVARFD ("r_fog_lava_height", "96", CVAR_ARCHIVE, "Experimental, Vulkan only. How far lava's and slime's light reaches up into lit fog, in quake units.");
+cvar_t r_fog_slime_strength					= CVARFD ("r_fog_slime_strength", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly slime lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
+cvar_t r_fog_slime_colour					= CVARFD ("r_fog_slime_colour", "0.25 0.6 0.1", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of slime's light in lit fog (red green blue, 0-1).");
+cvar_t r_fog_lit_scatter					= CVARFD ("r_fog_lit_scatter", "0.4", CVAR_ARCHIVE, "Experimental, Vulkan only. How much lit fog scatters light forwards, 0-0.9. Higher makes it glow more when you look towards a light, and less when you look away. 0 is the same from every direction. Only for lights you can see, such as torches and lamps: plain lights always glow evenly.");
+cvar_t r_fog_lit_clamp						= CVARFD ("r_fog_lit_clamp", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. The most light any spot in lit fog can get (before the strength settings), so the fog right next to a light doesn't burn out. 0 is no limit.");
+cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
+cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
+cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan only. How much of each frame's lit fog comes from previous frames (0-0.95), at 60 frames per second. Other framerates are adjusted to look the same. Smooths banding and shimmer in the light from map lights, at the cost of a little lag. 0 disables. Moving and flickering lights stay crisp.");
+cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty. 3: colour the view by where each pixel reads the fog grid, and print the sizes used to line it up.");
+cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "40", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How quickly the fog's thickness changes with height around r_fog_volumetric_midpoint, in quake units. Smaller gives a sharper-edged layer.");
+cvar_t r_fog_volumetric_midpoint				= CVARFD ("r_fog_volumetric_midpoint", "32", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How far above the floor the fog is standard thickness, in quake units. Lower sinks the fog towards the floor, higher fills more of the room before it thins.");
+cvar_t r_fog_volumetric_floor				= CVARFD ("r_fog_volumetric_floor", "5", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). The most the fog can thicken near the floor, as a multiple of standard thickness (1 or more).");
+cvar_t r_fog_volumetric_noise				= CVARFD ("r_fog_volumetric_noise", "1", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How patchy the fog is, 0-1. 0 is smooth.");
+cvar_t r_fog_volumetric_size				= CVARFD ("r_fog_volumetric_size", "256", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). Size of the fog's patches, in quake units.");
+cvar_t r_fog_volumetric_wind				= CVARFD ("r_fog_volumetric_wind", "12", CVAR_ARCHIVE, "Experimental, Vulkan only (r_fog_volumetric 1). How fast the patches drift, in quake units per second.");
+cvar_t r_fog_grid_range						= CVARFD ("r_fog_grid_range", "20000", CVAR_ARCHIVE, "Experimental, Vulkan only. How far (in quake units) the lit/volumetric fog grid reaches. Fog beyond it continues as standard fog.");
 cvar_t r_fog_permutation					= CVARFD ("r_fog_permutation", "1", CVAR_SHADERSYSTEM, "Renders fog using a material permutation. 0 plays nicer with q3 shaders, but 1 is otherwise a better choice.");
 
 extern cvar_t gl_dither;
@@ -782,6 +971,8 @@ void Renderer_Init(void)
 #endif
 
 	Cmd_AddCommand("r_dumpshaders", Shader_WriteOutGenerics_f);
+	Cmd_AddCommandD("r_profile_report", R_Prof_Report_f, "Prints the average and worst CPU and GPU time of each part of the frame since the last report (needs r_profile 1).");
+	Cvar_Register(&r_profile, "Developer");
 	Cmd_AddCommand("r_remapshader", Shader_RemapShader_f);
 	Cmd_AddCommand("r_showshader", Shader_ShowShader_f);
 	Cmd_AddCommandD("r_shaderlist", Shader_ShaderList_f, "Prints out a list of the currently-loaded shaders.");
@@ -913,7 +1104,35 @@ void Renderer_Init(void)
 	Cvar_Register (&r_postprocshader, GRAPHICALNICETIES);
 	Cvar_Register (&r_fxaa, GRAPHICALNICETIES);
 	Cvar_Register (&r_graphics, GRAPHICALNICETIES);
+#ifdef MD1MODELS
+	Cvar_Register (&mod_smoothnormals, GRAPHICALNICETIES);
+#endif
 	Cvar_Register (&r_ssao, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_grid_range, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_dlight_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_flame, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_fixture, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_fill, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_colour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_height, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_slime_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_slime_colour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_scatter, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_clamp, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_renders, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_debug, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lit_smoothing, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_height, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_midpoint, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_floor, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_noise, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_size, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_volumetric_wind, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssao_scale, GRAPHICALNICETIES);
@@ -922,6 +1141,8 @@ void Renderer_Init(void)
 	Cvar_Register (&r_ssdo_plain_radius, GRAPHICALNICETIES);
 	Cvar_Register (&r_ssdo_plain_strength, GRAPHICALNICETIES);
 	Cvar_Register (&r_renderscale, GRAPHICALNICETIES);
+	Cvar_Register (&r_upscale, GRAPHICALNICETIES);
+	Cvar_Register (&r_upscale_sharpness, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_separation, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_convergence, GRAPHICALNICETIES);
 	Cvar_Register (&r_stereo_method, GRAPHICALNICETIES);
@@ -2925,7 +3146,9 @@ void R_SetFrustum (float projmat[16], float viewmat[16])
 
 	//do far plane
 	//fog will logically not actually reach 0, though precision issues will force it. we cut off at an exponant of -500
-	if (r_refdef.globalfog.density && r_refdef.globalfog.alpha>=1 && (r_fog_cullentities.ival==2||(r_fog_cullentities.ival&&r_skyfog.value>=1)) && !r_refdef.globalfog.depthbias)
+	//(not with vulkan's lit/volumetric fog grid: patchy fog can thin out to nothing, and liquids hold no fog, so no distance is safely 'fully fogged'.)
+	if (r_refdef.globalfog.density && r_refdef.globalfog.alpha>=1 && (r_fog_cullentities.ival==2||(r_fog_cullentities.ival&&r_skyfog.value>=1)) && !r_refdef.globalfog.depthbias
+		&& !(qrenderer == QR_VULKAN && (r_fog_volumetric.ival || r_fog_lit.ival)))
 	{
 		float culldist;
 		float fog;

@@ -96,6 +96,12 @@
 	VKFunc(CmdBindPipeline)				\
 	VKFunc(CmdDrawIndexedIndirect)		\
 	VKFunc(CmdDraw)						\
+	VKFunc(CmdDispatch)						\
+	VKFunc(CreateQueryPool)				\
+	VKFunc(DestroyQueryPool)			\
+	VKFunc(CmdResetQueryPool)			\
+	VKFunc(CmdWriteTimestamp)			\
+	VKFunc(GetQueryPoolResults)			\
 	VKFunc(CmdDrawIndexed)				\
 	VKFunc(CmdSetViewport)				\
 	VKFunc(CmdSetScissor)				\
@@ -123,6 +129,7 @@
 	VKFunc(CreateShaderModule)			\
 	VKFunc(DestroyShaderModule)			\
 	VKFunc(CreateGraphicsPipelines)		\
+	VKFunc(CreateComputePipelines)		\
 	VKFunc(DestroyPipeline)				\
 	VKFunc(CreatePipelineCache)			\
 	VKFunc(GetPipelineCacheData)		\
@@ -341,6 +348,7 @@ extern struct vulkaninfo_s
 	VkPhysicalDeviceMemoryProperties memory_properties;
 	VkCommandPool cmdpool;
 	VkPhysicalDeviceLimits limits;
+	unsigned int profbits;	//meaningful bits in the graphics queue's timestamps. 0 if it has none.
 
 	//we have a ringbuffer for acquires
 #define ACQUIRELIMIT 8
@@ -431,6 +439,11 @@ extern struct vulkaninfo_s
 		int skipimage;			//which of vk.skip.img
 		uint64_t skipseq;		//vk.skip.timeline value signalled when the gpu has finished this frame.
 		uint64_t presentid;		//VK_KHR_present_id value for this frame's present, 0 if none.
+
+#define VK_PROFMAX 64
+		VkQueryPool profpool;	//r_profile: two timestamps for each command buffer
+		unsigned int numprof;
+		struct {VkCommandBuffer cbuf; int section;} prof[VK_PROFMAX];
 	} *frame, *unusedframes;
 #define VK_SKIPIMAGES 3		//one being drawn, the newest finished one, and the one the presenter is copying.
 	struct
@@ -526,6 +539,8 @@ extern struct vulkaninfo_s
 
 	shader_t *scenepp_waterwarp;
 	shader_t *scenepp_antialias;
+	shader_t *scenepp_easu;
+	shader_t *scenepp_rcas;
 	shader_t *scenepp_rescale;
 } vk;
 
@@ -547,7 +562,8 @@ qboolean VK_EnumerateDevices (void *usercontext, void(*callback)(void *context, 
 qboolean VK_Init(rendererstate_t *info, const char *const*sysextname, unsigned int numsysext, qboolean (*createSurface)(void), void (*dopresent)(struct vkframe *theframe));
 void VK_Shutdown(void);
 
-void VK_R_BloomBlend (texid_t source, int x, int y, int w, int h);
+void VK_R_BloomMake (texid_t source);
+void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h);
 void VK_R_BloomShutdown(void);
 qboolean R_CanBloom(void);
 
@@ -556,6 +572,8 @@ struct programpermu_s;
 qboolean VK_LoadGLSL(struct programshared_s *prog, struct programpermu_s *permu, int ver, const char **precompilerconstants, const char *vert, const char *tcs, const char *tes, const char *geom, const char *frag, qboolean noerrors, vfsfile_t *blobfile);
 
 VkCommandBuffer VK_AllocFrameCBuf(void);
+void VK_Prof_BeginCBuf(VkCommandBuffer cbuf, int section);	//r_profile: just after vkBeginCommandBuffer, on something from VK_AllocFrameCBuf
+void VK_Prof_EndCBuf(VkCommandBuffer cbuf);					//just before vkEndCommandBuffer
 void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStageFlags semwaitstagemask, VkSemaphore semsignal, VkFence fencesignal, struct vkframe *presentframe, struct vk_fencework *fencedwork);
 
 void VKBE_Init(void);
@@ -595,6 +613,7 @@ void VKBE_DoneShadows(void);
 
 void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean clear);
 void VKBE_SSAO_Shutdown(void);
+void VKBE_VolFog_Shutdown(void);
 void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width, uint32_t height, qboolean clear, unsigned int flags);
 void VKBE_RT_Begin(struct vk_rendertarg *targ);
 void VKBE_RT_End(struct vk_rendertarg *targ);

@@ -79,6 +79,7 @@ extern	cvar_t	scr_fov;
 
 static shader_t *scenepp_rescaled;
 static shader_t *scenepp_antialias;
+static qboolean scenepp_upscale;	//the image will be scaled up at the end, so post-processing keeps it at the size it is.
 static shader_t *scenepp_waterwarp;
 static shader_t *scenepp_gamma;
 
@@ -1988,11 +1989,11 @@ texid_t R_RenderPostProcess (texid_t sourcetex, texid_t sourcedepth, int type, s
 	{
 		r_refdef.flags &= ~type;
 
-		if (r_refdef.flags & RDF_ALLPOSTPROC)
+		if ((r_refdef.flags & RDF_ALLPOSTPROC) || scenepp_upscale)
 		{	//there's other post-processing passes that still need to be applied.
 			//thus we need to write this output to a texture.
-			int w = (r_refdef.vrect.width * vid.pixelwidth) / vid.width;
-			int h = (r_refdef.vrect.height * vid.pixelheight) / vid.height;
+			int w = scenepp_upscale?sourcetex->width:(r_refdef.vrect.width * vid.pixelwidth) / vid.width;
+			int h = scenepp_upscale?sourcetex->height:(r_refdef.vrect.height * vid.pixelheight) / vid.height;
 			if (R2D_Flush)
 				R2D_Flush();
 			GLBE_FBO_Sources(sourcetex, sourcedepth);
@@ -2019,6 +2020,150 @@ texid_t R_RenderPostProcess (texid_t sourcetex, texid_t sourcedepth, int type, s
 	return sourcetex;
 }
 
+//scales the finished view up to the screen (r_upscale).
+static void R_RenderUpscale (texid_t sourcetex)
+{
+	float linear = (vid.flags & VID_SRGB_FB_LINEAR)?1:0;
+	float sharp = bound(0, r_upscale_sharpness.value, 1);
+	//looked up every time: it's a cheap hash lookup.
+	shader_t *easu = R_RegisterShader("fte_fsr_easu", 0,
+		"{\n"
+			"program fsr_easu\n"
+			"affine\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n"
+		);
+	shader_t *rcas = R_RegisterShader("fte_fsr_rcas", 0,
+		"{\n"
+			"program fsr_rcas\n"
+			"affine\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n"
+		);
+
+	if (R2D_Flush)
+		R2D_Flush();
+	GLBE_FBO_Sources(sourcetex, r_nulltex);
+	R2D_ImageColours(0, linear, 0, 1);
+	if (sharp > 0)
+	{	//scale it into a full-sized texture, then sharpen that onto the screen.
+		int w = (r_refdef.vrect.width * vid.pixelwidth) / vid.width;
+		int h = (r_refdef.vrect.height * vid.pixelheight) / vid.height;
+		texid_t big = R2D_RT_Configure("rt/$upscaled", w, h, TF_RGBA32, RT_IMAGEFLAGS);
+		GLBE_FBO_Update(&fbo_postproc, 0, &big, 1, r_nulltex, w, h, 0);
+		qglViewport(0,0,w,h);
+		R2D_Image(0, 0, vid.fbvwidth, vid.fbvheight, 0, 1, 1, 0, easu);
+		if (R2D_Flush)
+			R2D_Flush();
+		GLBE_RenderToTextureUpdate2d(true);
+		GLBE_FBO_Sources(big, r_nulltex);
+		R2D_ImageColours(sharp, linear, 0, 1);
+	}
+	R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, (sharp > 0)?rcas:easu);
+	if (R2D_Flush)
+		R2D_Flush();
+	R2D_ImageColours(1, 1, 1, 1);
+}
+
+//r_profile: gpu timings with GL_TIME_ELAPSED queries. those can't nest, so each section change ends one query and starts another.
+//(not GL_TIMESTAMP: macOS doesn't implement it.)
+#define GL_TIME_ELAPSED_PROF 0x88BF
+#define GLPROF_FRAMES 6
+#define GLPROF_MAX 64
+static struct
+{
+	qboolean supported, checked, running;
+	unsigned int cur;
+	struct glprof_s
+	{
+		GLuint query[GLPROF_MAX];
+		int section[GLPROF_MAX];
+		unsigned int num;
+	} frame[GLPROF_FRAMES];
+} glprof;
+void GLProf_Reset(void)
+{	//the old context, and its queries, are gone.
+	memset(&glprof, 0, sizeof(glprof));
+}
+void GLProf_Section(int idx)
+{
+	struct glprof_s *f = &glprof.frame[glprof.cur];
+	if (!glprof.checked)
+	{
+		glprof.checked = true;
+		glprof.supported = qglGenQueriesARB && qglBeginQueryARB && qglEndQueryARB && qglGetQueryObjectuivARB && !gl_config.gles &&
+			(gl_config.glversion >= 3.3 || GL_CheckExtension("GL_ARB_timer_query") || GL_CheckExtension("GL_EXT_timer_query"));
+		if (!glprof.supported)
+			Con_Printf("r_profile: no gpu timings, this OpenGL driver lacks timer queries\n");
+	}
+	if (!glprof.supported)
+		return;
+	if (R2D_Flush)
+		R2D_Flush();	//batched 2d belongs to the section that asked for it
+	if (glprof.running)
+		qglEndQueryARB(GL_TIME_ELAPSED_PROF);
+	glprof.running = false;
+	if (idx < 0 || f->num == GLPROF_MAX)
+		return;
+	if (!f->query[f->num])
+		qglGenQueriesARB(1, &f->query[f->num]);
+	f->section[f->num] = idx;
+	qglBeginQueryARB(GL_TIME_ELAPSED_PROF, f->query[f->num++]);
+	glprof.running = true;
+}
+//start of a frame: collect the oldest frame's results, then reuse its queries.
+void GLProf_Frame(void)
+{
+	struct glprof_s *f;
+	unsigned int i, j;
+	GLuint ns[GLPROF_MAX], ok;
+	double total, all = 0;
+	if (!glprof.supported)
+		return;
+	if (glprof.running)
+		qglEndQueryARB(GL_TIME_ELAPSED_PROF);
+	glprof.running = false;
+	glprof.cur = (glprof.cur+1)%GLPROF_FRAMES;
+	f = &glprof.frame[glprof.cur];
+	if (f->num && r_profile.ival)
+	{
+		for (i = 0; i < f->num; i++)
+		{
+			ok = 0;
+			qglGetQueryObjectuivARB(f->query[i], GL_QUERY_RESULT_AVAILABLE_ARB, &ok);
+			if (!ok)
+				break;	//the gpu is a long way behind. don't stall for it, skip this frame.
+			qglGetQueryObjectuivARB(f->query[i], GL_QUERY_RESULT_ARB, &ns[i]);
+		}
+		if (i == f->num)
+		{
+			for (i = 0; i < f->num; i++)
+			{
+				if (f->section[i] < 0)
+					continue;
+				for (total = 0, j = i; j < f->num; j++)
+				{
+					if (f->section[j] != f->section[i])
+						continue;
+					total += ns[j] / 1000000.0;
+					if (j != i)
+						f->section[j] = -1;
+				}
+				R_Prof_GPUResult(f->section[i], total);
+				all += total;
+			}
+			R_Prof_GPUResult(R_Prof_Index("whole frame"), all);
+		}
+	}
+	f->num = 0;
+}
+
 /*
 ================
 R_RenderView
@@ -2036,6 +2181,7 @@ void GLR_RenderView (void)
 	float renderscale;	//extreme, but whatever
 	int oldfbo = 0;
 	qboolean forcedfb = false;
+	static int prof_post = -1;
 	qboolean fbdepth = false;
 
 	checkglerror();
@@ -2064,6 +2210,7 @@ void GLR_RenderView (void)
 	//check if we're underwater (this also limits damage from stereo wallhacks).
 	Surf_SetupFrame();
 	r_refdef.flags &= ~(RDF_ALLPOSTPROC|RDF_RENDERSCALE);
+	scenepp_upscale = false;
 
 	if (dofbo || (r_refdef.flags & RDF_NOWORLDMODEL))
 		renderscale = 1;
@@ -2210,6 +2357,7 @@ void GLR_RenderView (void)
 		unsigned int fboflags = 0;
 
 		r_refdef.flags |= RDF_RENDERSCALE;
+		scenepp_upscale = r_upscale.ival && renderscale > 0 && renderscale < 1 && gl_config.arb_shader_objects && !r_projection.ival;	//(fisheye etc don't cope with r_renderscale anyway)
 
 		//the game needs to be drawn to a texture for post processing
 		if (1)//vid.framebuffer)
@@ -2331,6 +2479,7 @@ void GLR_RenderView (void)
 	}
 	else
 	{
+		R_PROF_BEGIN(prof_scene, "scene");
 		GL_SetShaderState2D(false);
 
 		R_Clear (dofbo);
@@ -2339,6 +2488,7 @@ void GLR_RenderView (void)
 
 		// render normal view
 		R_RenderScene ();
+		R_PROF_END(prof_scene);
 	}
 
 //	qglDisable(GL_FOG);
@@ -2363,8 +2513,9 @@ void GLR_RenderView (void)
 	GL_Set2D (2);
 
 	// SCENE POST PROCESSING
+	R_PROF_MARK(prof_post, "post-processing");
 
-	if (forcedfb && !(r_refdef.flags & RDF_ALLPOSTPROC))
+	if (forcedfb && !(r_refdef.flags & RDF_ALLPOSTPROC) && !scenepp_upscale)
 	{
 		GLBE_FBO_Sources(sourcetex, sourcedepth);
 		R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, scenepp_rescaled);
@@ -2381,11 +2532,31 @@ void GLR_RenderView (void)
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_CUSTOMPOSTPROC, custompostproc, "rt/$postproced");
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_ANTIALIAS, scenepp_antialias, "rt/$antialiased");
 		if (r_refdef.flags & RDF_BLOOM)
-			R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
+		{
+			R_PROF_BEGIN(prof_bloom, "bloom");
+			if (scenepp_upscale)
+			{
+				texid_t bloomed = R2D_RT_Configure("rt/$bloomed", sourcetex->width, sourcetex->height, TF_RGBA32, RT_IMAGEFLAGS);
+				R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, &fbo_postproc, bloomed);
+				GLBE_RenderToTextureUpdate2d(true);
+				sourcetex = bloomed;
+			}
+			else
+				R_BloomBlend(sourcetex, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, NULL, r_nulltex);
+			R_PROF_END(prof_bloom);
+		}
+		if (scenepp_upscale)
+		{
+			R_PROF_BEGIN(prof_upscale, "upscale");
+			R_RenderUpscale(sourcetex);
+			R_PROF_END(prof_upscale);
+			scenepp_upscale = false;
+		}
 	}
 
 	if (R2D_Flush)
 		R2D_Flush();
+	R_PROF_END(prof_post);
 
 	GLBE_FBO_Sources(r_nulltex, r_nulltex);
 

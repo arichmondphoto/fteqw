@@ -10,6 +10,7 @@
 !!cvarf gl_specular=0
 !!cvarb r_fog_exp2=true
 !!cvarb r_fog_linear=false
+!!samps volfog
 !!samps diffuse normalmap upper lower specular fullbright reflectcube reflectmask
 !!samps ssao
 !!cvari r_ssao=0

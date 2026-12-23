@@ -321,6 +321,11 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs);
 qboolean R_CullEntityBox(entity_t *e, vec3_t modmins, vec3_t modmaxs);
 qboolean R_CullSphere (vec3_t origin, float radius);
 void Sh_PreGenerateLights(void);
+#ifdef VKQUAKE
+dlight_t *Sh_FogLights(size_t *count);
+void Sh_FogLights_Purge(void);
+void Sh_RenderFogShadowFaces(dlight_t *l, int txsize);
+#endif
 void Sh_PurgeShadowMeshes(void);
 
 #ifdef GLQUAKE
@@ -411,7 +416,6 @@ entity_t *R_SSAO_Entity(int pass, int width, int height);
 #ifdef GLQUAKE
 void R_BloomRegister(void);
 qboolean R_CanBloom(void);
-void R_BloomBlend (texid_t source, int x, int y, int w, int h);
 void R_BloomShutdown(void);
 #endif
 

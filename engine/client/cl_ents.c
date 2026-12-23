@@ -203,10 +203,22 @@ static void CL_ClearDlight(dlight_t *dl, int key, qboolean reused)
 //		dl->flags |= LFLAG_SHADOWMAP;
 }
 
+dlight_t *(*cl_slightredirect)(void);	//when set, CL_AllocSlight hands out lights from somewhere else (used by the vulkan lit fog to import a private copy of the map's lights).
 dlight_t *CL_AllocSlight(void)
 {
 	dlight_t	*dl;
 	int i;
+	if (cl_slightredirect)
+	{
+		dl = cl_slightredirect();
+		if (dl)
+		{
+			CL_ClearDlight(dl, 0, false);
+			dl->flags = LFLAG_REALTIMEMODE;
+			dl->corona = 0;
+		}
+		return dl;
+	}
 	for (i = RTL_FIRST; i < rtlights_max; i++)
 	{
 		if (cl_dlights[i].radius <= 0)

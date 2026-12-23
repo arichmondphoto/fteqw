@@ -389,6 +389,14 @@ void Cbuf_InsertText (const char *text, int level, qboolean addnl)
 	}
 }
 
+//true if there's nothing left to run at that level (eg: no pending waits).
+qboolean Cbuf_IsEmpty(int level)
+{
+	if (level < 0 || level >= countof(cmd_text))
+		return true;
+	return cmd_text[level].buf.cursize == 0;
+}
+
 char *Cbuf_GetNext(int level, qboolean ignoresemicolon)
 {
 	int		i;

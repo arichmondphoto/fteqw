@@ -818,6 +818,7 @@ typedef struct
 	texid_t colour;
 	unsigned int enables;
 } fbostate_t;
+void R_BloomBlend (texid_t source, int x, int y, int w, int h, fbostate_t *tofbo, texid_t totex);
 #define FBO_RB_DEPTH		2
 #define FBO_RB_STENCIL		4
 #define FBO_RESET			8	//resize all renderbuffers / free any that are not active. implied if the sizes differ
@@ -895,6 +896,7 @@ enum
 	S_DELUXEMAP3	= 22,
 #endif
 	S_SSAO			= 23,	//screen-space ambient occlusion factor for the current view (white when inactive).
+	S_VOLFOG		= 24,	//vulkan froxel fog grid for the current view (rgb=fog light gathered, a=transmittance). only valid when w_volfogactive.
 };
 extern const struct sh_defaultsamplers_s
 {

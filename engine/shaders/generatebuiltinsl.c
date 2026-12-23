@@ -8,9 +8,10 @@ char shaders[][64] =
 	"fixedemu_flat",
 	"q3terrain",
 	"altwater",
-	"bloom_blur",
+	"bloom_down",
 	"bloom_filter",
 	"bloom_final",
+	"bloom_up",
 	"colourtint",
 	"crepuscular_opaque",
 	"crepuscular_rays",
@@ -48,6 +49,8 @@ char shaders[][64] =
 	"rq_rtlight",
 	"ssao_ao",
 	"ssao_blur",
+	"fsr_easu",
+	"fsr_rcas",
 	""
 };
 

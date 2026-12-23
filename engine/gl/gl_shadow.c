@@ -3856,6 +3856,9 @@ void Sh_DrawCrepuscularLight(dlight_t *dl, float *colours)
 #endif
 }
 
+#ifdef VKQUAKE
+static void Sh_FogLights_Free(void);
+#endif
 void Sh_PurgeShadowMeshes(void)
 {
 	dlight_t *dl;
@@ -3872,6 +3875,9 @@ void Sh_PurgeShadowMeshes(void)
 	Z_Free(edge);
 	edge = NULL;
 	maxedge = 0;
+#ifdef VKQUAKE
+	Sh_FogLights_Free();
+#endif
 }
 
 void R_StaticEntityToRTLight(int i);
@@ -4147,6 +4153,109 @@ void Sh_CalcPointLight(vec3_t point, vec3_t light)
 			VectorMA(light, 1-frac, colour, light);
 	}
 }
+
+qboolean r_fogshadowpass;	//rendering shadowmaps for the fog (see gl_alias.c)
+#ifdef VKQUAKE
+//lit fog (vulkan): the lights that may shine into the fog, and their cube shadowmaps.
+//if the map already has a realtime light list (a .rtlights file, or imported because the user asked for it) the fog uses that.
+//otherwise it imports the map's light entities into a private list, so stock maps work without touching the realtime lighting settings.
+#define FOGLIGHTS_MAX 4096
+static dlight_t *foglights;
+static size_t foglights_count;
+static model_t *foglights_model;
+static void Sh_FogLights_Free(void)
+{
+	size_t i;
+	for (i = 0; i < foglights_count; i++)
+	{
+		if (foglights[i].worldshadowmesh)
+			SH_FreeShadowMesh(foglights[i].worldshadowmesh);
+	}
+	BZ_Free(foglights);
+	foglights = NULL;
+	foglights_count = 0;
+	foglights_model = NULL;
+}
+void Sh_FogLights_Purge(void)
+{	//the renderer's going away: the private lights' shadow meshes hold its buffers.
+	Sh_FogLights_Free();
+}
+static dlight_t *Sh_FogLights_Alloc(void)
+{
+	dlight_t *dl;
+	if (foglights_count == FOGLIGHTS_MAX)
+		return NULL;
+	dl = &foglights[foglights_count++];
+	memset(dl, 0, sizeof(*dl));	//CL_AllocSlight sets it up from here.
+	return dl;
+}
+dlight_t *Sh_FogLights(size_t *count)
+{
+	extern dlight_t *(*cl_slightredirect)(void);
+	*count = 0;
+	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
+		return NULL;
+	if (rtlights_max > RTL_FIRST)
+	{	//use the realtime lights the map already has. (only the map's: moving lights like muzzle flashes sit below RTL_FIRST, and are handled separately.)
+		*count = rtlights_max - RTL_FIRST;
+		return cl_dlights + RTL_FIRST;
+	}
+	if (foglights_model != cl.worldmodel)
+	{
+		float oldforce = r_shadow_realtime_world_lightmaps_force;
+		Sh_FogLights_Free();
+		foglights = BZ_Malloc(sizeof(*foglights)*FOGLIGHTS_MAX);
+		cl_slightredirect = Sh_FogLights_Alloc;
+		R_ImportRTLights(Mod_GetEntitiesString(cl.worldmodel), 2);
+		cl_slightredirect = NULL;
+		r_shadow_realtime_world_lightmaps_force = oldforce;	//importing can set this, but that's for the realtime lighting to decide.
+		foglights_model = cl.worldmodel;
+	}
+	*count = foglights_count;
+	return foglights;
+}
+
+//renders all six faces of a light's cube shadowmap, at txsize per face, into the current vulkan render target (a 3*2 face layout, as rtlights use).
+//the caller begins and ends the target.
+void Sh_RenderFogShadowFaces(dlight_t *l, int txsize)
+{
+	float oprojs[16], oprojv[16], oview[16];
+	pxrect_t oprect = r_refdef.pxrect;
+	int oldflip = r_refdef.flipcull;
+	unsigned int oldcolourmask = r_refdef.colourmask;
+	int oldexternalview = r_refdef.externalview;
+	shadowmesh_t *smesh;
+	qbyte *lvis;
+	int clus, f;
+
+	clus = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, l->origin, NULL);
+	lvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clus, &lvisb, PVM_FAST);
+	smesh = SHM_BuildShadowMesh(l, lvis, SMT_SHADOWMAP);
+
+	memcpy(oprojs, r_refdef.m_projection_std, sizeof(oprojs));
+	memcpy(oprojv, r_refdef.m_projection_view, sizeof(oprojv));
+	memcpy(oview, r_refdef.m_view, sizeof(oview));
+
+	Matrix4x4_CM_Projection_Far(r_refdef.m_projection_std, 90, 90, l->nearclip?l->nearclip:r_shadow_shadowmapping_nearclip.value, l->radius, false);
+	memcpy(r_refdef.m_projection_view, r_refdef.m_projection_std, sizeof(r_refdef.m_projection_view));
+	r_refdef.externalview = true;	//never any viewmodels
+
+	//these shadowmaps are only refreshed now and then, so the viewer's own shadow would lag behind and jump about right in front of their eyes.
+	r_fogshadowpass = true;
+	for (f = 0; f < 6; f++)
+		Sh_GenShadowFace(l, l->axis, 0, smesh, f, txsize, txsize, r_refdef.m_projection_std, lvis);
+	r_fogshadowpass = false;
+
+	memcpy(r_refdef.m_view, oview, sizeof(r_refdef.m_view));
+	memcpy(r_refdef.m_projection_std, oprojs, sizeof(r_refdef.m_projection_std));
+	memcpy(r_refdef.m_projection_view, oprojv, sizeof(r_refdef.m_projection_view));
+	r_refdef.pxrect = oprect;
+	r_refdef.flipcull = oldflip;
+	r_refdef.colourmask = oldcolourmask;
+	r_refdef.externalview = oldexternalview;
+	R_SetFrustum(r_refdef.m_projection_std, r_refdef.m_view);
+}
+#endif
 
 void Sh_DrawLights(qbyte *vis)
 {

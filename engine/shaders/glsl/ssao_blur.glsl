@@ -32,10 +32,12 @@ void main ()
 	float cd = viewdist(tc);
 	vec4 sum = texture2D(s_diffuse, tc);
 	float wsum = 1.0;
-	for (int i = 1; i <= 4; i++)
+	//two texels per tap: the occlusion is linearly filtered, so sampling between a pair of texels (nearer the heavier one) reads both.
+	for (int i = 0; i < 2; i++)
 	{
-		float g = exp(-float(i*i) / 8.0);
-		vec2 o = e_glowmod.xy * float(i);
+		//gaussian weights exp(-x*x/8) of texels 1+2 and 3+4, combined.
+		float g = (i==0)?1.489028:0.459988;
+		vec2 o = e_glowmod.xy * ((i==0)?1.407333:3.294215);
 		float w;
 
 		w = g / (1.0 + 20.0*abs(viewdist(tc+o) - cd)/cd);

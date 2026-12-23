@@ -6646,6 +6646,8 @@ static void GLBE_SSAO_Generate(batch_t **worldbatches)
 		cfmt = sh_config.texfmt[PTI_R8]?PTI_R8:PTI_RGBA8;
 
 	scale = bound(0.25, r_ssao_scale.value, 1);
+	if (r_refdef.pxrect.height*scale < 360)	//don't let it get too coarse when the view itself is small or scaled down.
+		scale = min(1, 360.0/r_refdef.pxrect.height);
 	w = max(1, r_refdef.pxrect.width * scale);
 	h = max(1, r_refdef.pxrect.height * scale);
 
@@ -6777,7 +6779,11 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 	}
 
 	//memset(batches, 0, sizeof(batches));
-	BE_GenModelBatches(batches, shaderstate.curdlight, BEM_STANDARD, r_refdef.scenevis, r_refdef.sceneareas);
+	{
+		R_PROF_BEGIN(prof_models, "model batches");
+		BE_GenModelBatches(batches, shaderstate.curdlight, BEM_STANDARD, r_refdef.scenevis, r_refdef.sceneareas);
+		R_PROF_END(prof_models);
+	}
 	R_GenDlightBatches(batches);
 	shaderstate.curentity = &r_worldentity;
 //	if (cl.paused || cls.state < ca_active)
@@ -6846,7 +6852,9 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 				BE_SelectMode(BEM_DEPTHDARK);
 			else
 			{
+				R_PROF_BEGIN(prof_ssao, "ssao");
 				GLBE_SSAO_Generate(worldbatches);
+				R_PROF_END(prof_ssao);
 				BE_SelectMode(BEM_STANDARD);
 			}
 
@@ -6860,7 +6868,11 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 				RSpeedRemark();
 				TRACE(("GLBE_DrawWorld: drawing lights\n"));
 				GLBE_SelectEntity(&r_worldentity);
-				Sh_DrawLights(r_refdef.scenevis);
+				{
+					R_PROF_BEGIN(prof_rt, "realtime lights");
+					Sh_DrawLights(r_refdef.scenevis);
+					R_PROF_END(prof_rt);
+				}
 				RSpeedEnd(RSPEED_RTLIGHTS);
 				TRACE(("GLBE_DrawWorld: lights drawn\n"));
 			}

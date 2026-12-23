@@ -139,7 +139,7 @@ VkRenderPass VK_GetRenderPass(int pass);
 static void VK_Shutdown_PostProc(void);
 		
 struct vulkaninfo_s vk;
-static struct vk_rendertarg postproc[4];
+static struct vk_rendertarg postproc[8];
 static unsigned int postproc_buf;
 static struct vk_rendertarg_cube vk_rt_cubemap;
 static struct vk_rendertarg vk_rt_script;	//target for VF_RT_DESTCOLOUR (csqc/menuqc render-to-texture). results are blitted into the named texture.
@@ -562,6 +562,8 @@ static void VK_DestroySwapChain(void)
 
 		vkFreeCommandBuffers(vk.device, vk.cmdpool, frame->maxcbufs, frame->cbufs);
 		BZ_Free(frame->cbufs);
+		if (frame->profpool)
+			vkDestroyQueryPool(vk.device, frame->profpool, vkallocationcb);
 		vkDestroyFence(vk.device, frame->finishedfence, vkallocationcb);
 		Z_Free(frame);
 	}
@@ -1269,6 +1271,7 @@ static qboolean VK_CreateSwapChain(void)
 	
 void	VK_Draw_Init(void)
 {
+	r_deluxemapping = r_deluxemapping_cvar.ival;	//load maps' light directions (.lux), for bumpmaps and directional ssao. (reset to false whenever a renderer starts, so each has to say if it can use them)
 	R2D_Init();
 }
 void	VK_Draw_Shutdown(void)
@@ -2803,6 +2806,8 @@ static void VK_Shutdown_PostProc(void)
 
 	vk.scenepp_waterwarp = NULL;
 	vk.scenepp_antialias = NULL;
+	vk.scenepp_easu = NULL;
+	vk.scenepp_rcas = NULL;
 	vk.scenepp_rescale = NULL;	//was missed, so it dangled after the shaders were flushed (eg: gl->vk vid_restart) and crashed in R2D_Image.
 }
 static void VK_Init_PostProc(void)
@@ -3270,12 +3275,43 @@ void VK_R_RenderEye(texid_t image, const pxrect_t *viewport, const vec4_t fovove
 	rt->rpassflags &= ~RP_VR;
 }
 
+//starts the next post-processing step: into another offscreen target if there's more to come after it, or straight to the screen if not.
+//rect gets the area to draw to. returns the target.
+static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, qboolean more, uint32_t width, uint32_t height, vrect_t *rect)
+{
+	struct vk_rendertarg *rt;
+	if (!more)
+	{
+		*rect = r_refdef.vrect;
+		return rtscreen;
+	}
+	rt = &postproc[postproc_buf++%countof(postproc)];
+	rt->rpassflags = 0;
+	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
+	VKBE_RT_Begin(rt);
+	rect->x = 0;
+	rect->y = 0;
+	rect->width = vid.width;
+	rect->height = vid.height;
+	return rt;
+}
+static void VK_PostProc_End(struct vk_rendertarg *rt, struct vk_rendertarg *rtscreen)
+{
+	if (R2D_Flush)
+		R2D_Flush();
+	if (rt != rtscreen)
+		VKBE_RT_End(rt);
+}
+
 void	VK_R_RenderView				(void)
 {
 	extern unsigned int r_viewcontents;
 	struct vk_rendertarg *rt, *rtscreen = vk.rendertarg;
 	extern cvar_t r_fxaa;
-	extern	cvar_t r_renderscale, r_postprocshader;
+	extern	cvar_t r_renderscale, r_postprocshader, r_upscale, r_upscale_sharpness;
+	qboolean upscale = false;
+	uint32_t outwidth, outheight;	//size of the view on screen, before any render scale
+	vrect_t rect;
 	float renderscale = r_renderscale.value;
 	shader_t *custompostproc;
 	//when a script has pointed us at a render target, draw straight into it (like gl does), skipping post-processing.
@@ -3419,9 +3455,12 @@ void	VK_R_RenderView				(void)
 		r_refdef.pxrect.maxheight = pixheight;
 	}
 
+	outwidth = r_refdef.pxrect.width;
+	outheight = r_refdef.pxrect.height;
 	if (!toscripttarget && (renderscale != 1.0 || vk.multisamplebits != VK_SAMPLE_COUNT_1_BIT))
 	{
 		r_refdef.flags |= RDF_RENDERSCALE;
+		upscale = r_upscale.ival && renderscale > 0 && renderscale < 1;
 		if (renderscale < 0)
 			renderscale *= -1;
 		r_refdef.pxrect.width *= renderscale;
@@ -3463,6 +3502,7 @@ void	VK_R_RenderView				(void)
 	}
 	else
 	{
+		R_PROF_BEGIN(prof_scene, "scene");
 		VK_SetupViewPortProjection(false, NULL, NULL, NULL);
 
 		if (rt != rtscreen)
@@ -3521,10 +3561,12 @@ void	VK_R_RenderView				(void)
 
 		if (rt != rtscreen)
 			VKBE_RT_End(rt);
+		R_PROF_END(prof_scene);
 	}
 
-	if (r_refdef.flags & RDF_ALLPOSTPROC)
+	if ((r_refdef.flags & RDF_ALLPOSTPROC) || upscale)
 	{
+		R_PROF_BEGIN(prof_post, "post-processing");
 		if (!vk.scenepp_waterwarp)
 			VK_Init_PostProc();
 		//FIXME: chain renderpasses as required.
@@ -3544,88 +3586,94 @@ void	VK_R_RenderView				(void)
 
 			r_refdef.flags &= ~RDF_SCENEGAMMA;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
 			R2D_ImageColours (v_gammainverted.ival?v_gamma.value:(1/v_gamma.value), v_contrast.value, v_brightness.value, v_contrastboost.value);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, s);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, s);
 			R2D_ImageColours (1, 1, 1, 1);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			VK_PostProc_End(rt, rtscreen);
 		}
 
 		if (r_refdef.flags & RDF_WATERWARP)
 		{
 			r_refdef.flags &= ~RDF_WATERWARP;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 0, 1, 1, vk.scenepp_waterwarp);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_waterwarp);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_CUSTOMPOSTPROC)
 		{
 			r_refdef.flags &= ~RDF_CUSTOMPOSTPROC;
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, custompostproc);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, custompostproc);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_ANTIALIAS)
 		{
 			r_refdef.flags &= ~RDF_ANTIALIAS;
 			R2D_ImageColours(rt->width, rt->height, 1, 1);
 			vk.sourcecolour = &rt->q_colour;
-			if (r_refdef.flags & RDF_ALLPOSTPROC)
-			{
-				rt = &postproc[postproc_buf++];
-				rt->rpassflags = 0;
-				VKBE_RT_Gen(rt, NULL, 320, 200, false, RT_IMAGEFLAGS);
-			}
-			else
-				rt = rtscreen;
-			if (rt != rtscreen)
-				VKBE_RT_Begin(rt);
-			R2D_Image(r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height, 0, 1, 1, 0, vk.scenepp_antialias);
+			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, vk.scenepp_antialias);
 			R2D_ImageColours(1, 1, 1, 1);
-			R2D_Flush();
-			if (rt != rtscreen)
-				VKBE_RT_End(rt);
+			VK_PostProc_End(rt, rtscreen);
 		}
 		if (r_refdef.flags & RDF_BLOOM)
 		{
-			VK_R_BloomBlend(&rt->q_colour, r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
-			rt = rtscreen;
+			R_PROF_BEGIN(prof_bloom, "bloom");
+			{
+				struct vk_rendertarg *src = rt;
+				VK_R_BloomMake(&src->q_colour);
+				rt = VK_PostProc_Begin(rtscreen, upscale, src->width, src->height, &rect);
+				VK_R_BloomCombine(&src->q_colour, rect.x, rect.y, rect.width, rect.height);
+				VK_PostProc_End(rt, rtscreen);
+			}
+			R_PROF_END(prof_bloom);
 		}
+		if (upscale)
+		{	//everything above happens at the lower resolution, the hud at the full one.
+			float linear = (vid.flags & VID_SRGB_FB_LINEAR)?1:0;
+			float sharp = bound(0, r_upscale_sharpness.value, 1);
+			//looked up every time: it's a cheap hash lookup, and a cached pointer goes stale whenever the shader system is flushed.
+			vk.scenepp_easu = R_RegisterShader("fte_fsr_easu", 0,
+				"{\n"
+					"program fsr_easu\n"
+					"{\n"
+						"map $sourcecolour\n"
+						"nodepthtest\n"
+					"}\n"
+				"}\n"
+				);
+			vk.scenepp_rcas = R_RegisterShader("fte_fsr_rcas", 0,
+				"{\n"
+					"program fsr_rcas\n"
+					"{\n"
+						"map $sourcecolour\n"
+						"nodepthtest\n"
+					"}\n"
+				"}\n"
+				);
+			{
+				R_PROF_BEGIN(prof_upscale, "upscale");
+				vk.sourcecolour = &rt->q_colour;
+				rt = VK_PostProc_Begin(rtscreen, sharp > 0, outwidth, outheight, &rect);
+				R2D_ImageColours(0, linear, 0, 1);
+				R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_easu);
+				VK_PostProc_End(rt, rtscreen);
+				if (sharp > 0)
+				{
+					vk.sourcecolour = &rt->q_colour;
+					rt = VK_PostProc_Begin(rtscreen, false, 0, 0, &rect);
+					R2D_ImageColours(sharp, linear, 0, 1);
+					R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 0, 1, 1, vk.scenepp_rcas);
+					VK_PostProc_End(rt, rtscreen);
+				}
+				R2D_ImageColours(1, 1, 1, 1);
+				R_PROF_END(prof_upscale);
+			}
+		}
+		R_PROF_END(prof_post);
 	}
 	else if (r_refdef.flags & RDF_RENDERSCALE)
 	{
@@ -4069,6 +4117,93 @@ VkCommandBuffer VK_AllocFrameCBuf(void)
 	return frame->cbufs[frame->numcbufs++];
 }
 
+//r_profile: gpu timings, one pair of timestamps around each command buffer.
+//every render target gets its own command buffer, and tile-based gpus (apple) can only be timed between render passes anyway.
+void VK_Prof_BeginCBuf(VkCommandBuffer cbuf, int section)
+{
+	struct vkframe *f = vk.frame;
+	unsigned int q;
+	if (!r_profile.ival || !vk.profbits || section < 0 || f->numprof == VK_PROFMAX)
+		return;
+	if (!f->profpool)
+	{
+		VkQueryPoolCreateInfo qpi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+		qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		qpi.queryCount = VK_PROFMAX*2;
+		if (vkCreateQueryPool(vk.device, &qpi, vkallocationcb, &f->profpool) != VK_SUCCESS)
+		{
+			Con_Printf("r_profile: no gpu timings, couldn't create a query pool\n");
+			f->profpool = VK_NULL_HANDLE;
+			vk.profbits = 0;	//don't keep trying
+			return;
+		}
+	}
+	q = f->numprof++;
+	f->prof[q].cbuf = cbuf;
+	f->prof[q].section = section;
+	vkCmdResetQueryPool(cbuf, f->profpool, q*2, 2);
+	vkCmdWriteTimestamp(cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f->profpool, q*2+0);
+}
+void VK_Prof_EndCBuf(VkCommandBuffer cbuf)
+{
+	struct vkframe *f = vk.frame;
+	unsigned int q;
+	for (q = f->numprof; q-- > 0; )
+	{
+		if (f->prof[q].cbuf == cbuf)
+		{
+			vkCmdWriteTimestamp(cbuf, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f->profpool, q*2+1);
+			return;
+		}
+	}
+}
+//the gpu has finished with this frame: collect its timings before it gets reused.
+static void VK_Prof_Collect(struct vkframe *f)
+{
+	uint64_t res[VK_PROFMAX*2][2], first = ~(uint64_t)0, last = 0;	//value+availability
+	double tick = vk.limits.timestampPeriod / 1000000.0, total;
+	unsigned int i, j, n = f->numprof;
+	uint64_t mask = (vk.profbits >= 64)?~(uint64_t)0:(((uint64_t)1<<vk.profbits)-1);
+	static int whole = -1;
+	VkResult err;
+	f->numprof = 0;
+	if (!n || !r_profile.ival)
+		return;
+	memset(res, 0, sizeof(res));
+	err = vkGetQueryPoolResults(vk.device, f->profpool, 0, n*2, sizeof(res), res, sizeof(res[0]), VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+	if (err != VK_SUCCESS && err != VK_NOT_READY)
+		return;
+	for (i = 0; i < n*2; i++)
+	{
+		if (!res[i][1])
+			return;	//some are missing, so the totals would be wrong. skip this frame.
+		res[i][0] &= mask;
+	}
+	for (i = 0; i < n; i++)
+	{
+		first = min(first, res[i*2+0][0]);
+		last = max(last, res[i*2+1][0]);
+		if (f->prof[i].section < 0)
+			continue;	//already added to an earlier one
+		for (total = 0, j = i; j < n; j++)
+		{
+			if (f->prof[j].section != f->prof[i].section)
+				continue;
+			if (res[j*2+1][0] > res[j*2+0][0])
+				total += (res[j*2+1][0] - res[j*2+0][0]) * tick;
+			if (j != i)
+				f->prof[j].section = -1;
+		}
+		R_Prof_GPUResult(f->prof[i].section, total);
+	}
+	if (last > first)
+	{
+		if (whole < 0)
+			whole = R_Prof_Index("whole frame");
+		R_Prof_GPUResult(whole, (last-first)*tick);
+	}
+}
+
 //vk_presentskip: with vsync off, every frame is rendered into one of VK_SKIPIMAGES offscreen images and never presented
 //by the game itself. a presenter thread, on its own queue, copies the newest finished frame to a swapchain image and
 //presents it whenever the presentation engine gives it one. so the only thing that ever blocks on the screen (on
@@ -4389,6 +4524,7 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	qboolean skip;
 	int skipimage = -1;
 	uint64_t skipseq = 0;
+	int prof_wait;
 	RSpeedLocals();
 
 	if (vk.frame)	//erk, we already have one...
@@ -4397,6 +4533,11 @@ qboolean VK_SCR_GrabBackBuffer(void)
 
 	RSpeedRemark();
 
+	{
+		prof_wait = R_Prof_Index("waiting for gpu");
+		if (r_profile.ival)
+			R_Prof_Begin(prof_wait);
+	}
 	VK_FencedCheck();
 
 	if (!vk.unusedframes)
@@ -4505,6 +4646,8 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	Sys_UnlockConditional(vk.submitcondition);
 
 	VkAssert(vkResetFences(vk.device, 1, &vk.frame->finishedfence));
+	VK_Prof_Collect(vk.frame);
+	R_PROF_END(prof_wait);
 
 	vk.frame->skippresent = skip;
 	vk.frame->skipimage = skipimage;
@@ -4537,6 +4680,8 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		inh.pipelineStatistics = 0;
 		vkBeginCommandBuffer(vk.rendertarg->cbuf, &begininf);
 	}
+	if (r_profile.ival)
+		VK_Prof_BeginCBuf(vk.rendertarg->cbuf, R_Prof_Index("screen+hud"));	//(and the scene, if nothing needs it drawn to a texture first)
 
 //	VK_DebugFramerate();
 
@@ -4815,6 +4960,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 	}
 
 //	vkCmdWriteTimestamp(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, querypool, vk.bufferidx*2+1);
+	VK_Prof_EndCBuf(vk.rendertarg->cbuf);
 	vkEndCommandBuffer(vk.rendertarg->cbuf);
 
 	VKBE_FlushDynamicBuffers();
@@ -6228,6 +6374,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		}
 	}
 
+	vk.profbits = 0;	//set below, once we know the queue
 	//figure out which of the device's queue's we're going to use
 	{
 		uint32_t queue_count, i;
@@ -6488,6 +6635,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 			Con_Printf(CON_WARNING"vk_presentskip: needs Vulkan 1.2 (device offers %u.%u), disabled.\n", VK_VERSION_MAJOR(vk.apiversion), VK_VERSION_MINOR(vk.apiversion));
 #endif
 
+		vk.profbits = queueprops[vk.queuefam[0]].timestampValidBits;
 		free(queueprops);
 
 		devinf.pQueueCreateInfos = queueinf;

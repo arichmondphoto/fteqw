@@ -109,6 +109,7 @@ void Cbuf_InsertText (const char *text, int level, qboolean addnl);
 // commands.
 
 char *Cbuf_GetNext(int level, qboolean ignoresemicolon);
+qboolean Cbuf_IsEmpty(int level);	//nothing left to run at that level
 
 void Cbuf_Execute (void);
 // Pulls off \n terminated lines of text from the command buffer and sends

@@ -2975,6 +2975,7 @@ void Surf_DrawWorld (void)
 {
 	//surfvis vs entvis - the key difference is that surfvis is surfaces while entvis is volume. though surfvis should be frustum culled also for lighting. entvis doesn't care.
 	qbyte *surfvis, *entvis;
+	static int prof_vis = -1;
 	int areas[2];
 	RSpeedLocals();
 
@@ -2997,6 +2998,7 @@ void Surf_DrawWorld (void)
 		r_refdef.areabitsknown = true;
 	}
 
+	R_PROF_MARK(prof_vis, "world visibility");
 	currentmodel = cl.worldmodel;
 	currententity = &r_worldentity;
 
@@ -3233,6 +3235,7 @@ void Surf_DrawWorld (void)
 
 				TRACE(("dbg: calling BE_DrawWorld\n"));
 				r_refdef.scenevis = surfvis;
+				R_PROF_END(prof_vis);
 				BE_DrawWorld(webostate->rbatches);
 
 				/*FIXME: move this away*/
@@ -3282,6 +3285,7 @@ void Surf_DrawWorld (void)
 
 		TRACE(("dbg: calling BE_DrawWorld\n"));
 		r_refdef.scenevis = surfvis;
+		R_PROF_END(prof_vis);
 		BE_DrawWorld(cl.worldmodel->batches);
 
 		Surf_PopChains(cl.worldmodel->batches);

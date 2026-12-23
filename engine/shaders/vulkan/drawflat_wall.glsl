@@ -3,6 +3,7 @@
 !!cvar3f r_wallcolor=0.25,0.25,0.5
 !!cvarb r_fog_exp2=true
 !!cvarb r_fog_linear=false
+!!samps volfog
 !!samps 1
 #include "sys/defs.h"
 

@@ -12,69 +12,80 @@ The short version; each item is described in its section below.
 1. **SSAO** (`r_ssao 1`/`2`): soft occlusion in corners, creases and under objects, in OpenGL and Vulkan.
 2. **Directional occlusion, SSDO** (`r_ssao 3`), with separate plain and directional controls and menu sliders.
 3. **Gloss maps load at any `gl_specular` above 0**, including the default `0.3`.
+4. **New bloom**, the same in OpenGL and Vulkan, and much cheaper.
+5. **Walls are lit the same in OpenGL and Vulkan**, using the maps' light directions.
+6. **Smooth shading on original models** (`mod_smoothnormals`).
+
+**Fog**
+
+7. **Lit fog** (`r_fog_lit 1`, Vulkan, off by default): torches, lamps, lava, rockets and explosions light the fog, blocked by walls.
+8. **Volumetric fog** (`r_fog_volumetric 1`, Vulkan, off by default): patchy, drifting fog that lies near the floor.
+9. **Transparent water and teleporters are fogged properly** in both renderers.
 
 **Particles and effects**
 
-4. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
-5. **The first particle set listed keeps its model trails and effects.**
-6. **"Modern FPS" in Options > Particles.**
-7. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
-8. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
-9. **Effect models and sprites move at the right speed** at any frame rate.
+10. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
+11. **The first particle set listed keeps its model trails and effects.**
+12. **"Modern FPS" in Options > Particles.**
+13. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
+14. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
+15. **Effect models and sprites move at the right speed** at any frame rate.
 
 **Gameplay compatibility**
 
-10. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
+16. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
 
 **Stability**
 
-11. **No crash when quitting right after starting.**
+17. **No crash when quitting right after starting.**
 
 **Vulkan rendering**
 
-12. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
-13. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
-14. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
-15. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
-16. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
-17. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-18. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
+18. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
+19. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
+20. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
+21. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
+22. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
+23. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
+24. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
 
 **OpenGL rendering**
 
-19. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
-20. **Lightmap updates upload only the changed rectangle.**
-21. **Moving brush models are no longer see-through** until you get close.
+25. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
+26. **Lightmap updates upload only the changed rectangle.**
+27. **Moving brush models are no longer see-through** until you get close.
 
 **Display and resolution**
 
-22. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
-23. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
-24. **The console reports the real rendering size.**
+28. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
+29. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
+30. **The console reports the real rendering size.**
+31. **FSR 1 upscaling** (`r_upscale 1`, off by default) for render scales below 1.
 
 **Linux (Wayland and EGL)**
 
-25. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
-26. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
-27. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
+32. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
+33. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
+34. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
 
 **macOS**
 
-28. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
-29. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
-30. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
-31. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
-32. **HTTPS works** through Apple's TLS.
-33. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+35. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
+36. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
+37. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
+38. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
+39. **HTTPS works** through Apple's TLS.
+40. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
 **Updates menu**
 
-34. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
+41. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
 
 **Builds**
 
-35. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-36. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
+42. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+43. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
+44. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
 
 ## Builds and downloads
 
@@ -99,6 +110,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
 **Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
 
 **Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)* Both default configs use `progs.dat` (`sv_progs`), the game code inside the original paks. *(2526668)*
+
+**Development app:** pushes to `experimental` build `FTE-Forked Dev.app`, on GitHub and on Codemagic. It has its own name, bundle id and icon, so it never mixes with the normal app. It's compiled with `FTE_DEVCONSOLE`, a developer console that only listens on the same computer, and comes with `tools/fte-mcp`, an MCP server for driving the game while testing. Neither is in normal or release builds. *(f9f7067, 2fce509, 3dc9434)*
 
 **CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
 
@@ -190,6 +203,34 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
     - The second blur pass gets its own settings, so it blurs vertically instead of repeating the horizontal pass. *(ee58128)*
     - The depth pass includes the view model and other models that cast no shadows, as Vulkan's does, so the world's occlusion no longer shows through the gun and those models darken their surroundings. OpenGL and Vulkan now look nearly the same at the same strength. *(09d18fe)*
 - **Gloss maps load whenever `gl_specular` is above 0.** The check rounded the value down, so at the default `0.3` `_gloss` textures were never loaded; they only appeared after setting `gl_specular 1`, and stayed until the next map. *(0cfeb2f)*
+- **SSAO fades out far away**, where its radius is only a pixel or so across, and its buffers never drop below 360 lines, so a low render scale doesn't make it coarse. *(cc56af4, c0ffc0a)*
+- **New bloom, the same in OpenGL and Vulkan.** Glows keep the colour of whatever is glowing, ease in around the brightness limit and fade out smoothly over several sizes. It works at a quarter of the resolution and below, so it costs much less. It also works with `vid_srgb`, as on Macs. The Bloom and Bloom Size sliders are `r_bloom` and `r_bloom_size`, which is now saved; `r_bloom_downsize` and `r_bloom_initialscale` are gone. *(38345ac, 105955a, 87044dc)*
+- **Walls are lit the same in OpenGL and Vulkan.** *(45c6bc8)*
+  - Vulkan never loaded the maps' light directions (`.lux`), so normal maps on walls didn't respond to the map's lights and `r_ssao 3` wasn't directional there. It now does, with `r_deluxemapping` as in OpenGL.
+  - OpenGL drew walls twice as bright as it should whenever light directions were loaded.
+- **Smooth shading on original-format models, `mod_smoothnormals`** (on by default). The surface directions stored in `.mdl` files are very rough, so they're worked out again from the model's shape, staying close to the originals. In the menu it's **Smooth Model Shading**; it takes effect after a `vid_reload`. *(d70e5b9)*
+
+## Rendering: fog
+
+Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fog colour and density. OpenGL keeps standard fog.
+
+- **Lit fog, `r_fog_lit 1`.** The map's lights shine into the fog and are blocked by walls, doors and lifts. Works with standard or volumetric fog. *(4570486, 2ea0683, 73d18de, 57d4400, cc56af4, 74185a9, d02c9c2)*
+  - Up to 64 map lights and 4 moving ones (`r_fog_lit_dlights`: muzzle flashes, rockets, explosions) light the fog at once.
+  - Torches, lamps and plain invisible lights have separate brightnesses: `r_fog_lit_flame`, `r_fog_lit_fixture` and `r_fog_lit_fill`. A `_fogscale` key on a light in the map's entities overrides them. Plain lights glow evenly, so they don't look like orbs hanging in the air. *(866f92f, 2292111)*
+  - Lava lights the fog above it (`r_fog_lava_strength`, `_colour`, `_height`). Slime can too (`r_fog_slime_strength`, off by default). *(1b75ac8)*
+  - Overall settings: `r_fog_lit_strength`, `r_fog_lit_dlight_strength`, `r_fog_lit_scatter` (more glow when looking towards a light), `r_fog_lit_clamp` and `r_fog_lit_smoothing`.
+- **Volumetric fog, `r_fog_volumetric 1`.** Fog varies in thickness, drifts, and lies near the floor of each room. *(1723e56, 28f1e07, e4f40fa, e5ab279, 270e53c, c42d2c1)*
+  - Settings: `r_fog_volumetric_midpoint`, `_height` and `_floor` shape it with height above the floor; `_noise`, `_size` and `_wind` control the patches.
+  - A lift that rises out of the fog carries you above it. *(5ddff9d)*
+  - There's no fog in water, slime or lava, with lit or volumetric fog on. *(43e9e32)*
+- **Transparent water and teleporters are fogged properly**, in OpenGL and Vulkan. OpenGL faded them out instead, and Vulkan applied their transparency twice. *(faedd65)*
+- **Default water transparency** (`r_wateralpha`) in the settings shipped with the Mac, Linux and Windows builds is now 0.65. *(43e9e32)*
+
+## Rendering: upscaling and profiling
+
+- **FSR 1 upscaling, `r_upscale 1`** (off by default), in OpenGL and Vulkan. When `r_renderscale` is below 1, the view is scaled up with AMD FSR 1 instead of a plain stretch, and the HUD is still drawn at full resolution. `r_upscale_sharpness` (0-1) sets the sharpening, and 0 skips it. All three are in Rendering Options. *(c0ffc0a)*
+- **Combining post-processing effects in Vulkan** (FXAA with bloom, for example) no longer drops the picture to 320×200 in between. *(c0ffc0a)*
+- **Frame profiler, `r_profile`.** Times each part of the frame on the CPU and GPU in both renderers. `r_profile_report` prints averages and worst cases. *(fc56992)*
 
 ## Particles and effects
 

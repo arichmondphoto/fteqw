@@ -1,4 +1,5 @@
 !!permu FOG
+!!samps volfog
 !!samps 1
 !!argf MASK=0
 !!cvarb r_fog_exp2=true

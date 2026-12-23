@@ -7254,6 +7254,13 @@ double Host_Frame (double time)
 	host_frametime = (realtime-spare - oldrealtime)*cl.gamespeed;
 	oldrealtime = realtime-spare;
 
+#if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
+	{	//dev builds only: the localhost developer console (tools/fte-mcp). once per real frame.
+		void DevCon_Frame(void);
+		DevCon_Frame();
+	}
+#endif
+
 	if (host_speeds.ival)
 		time0 = Sys_DoubleTime ();	//end-of-idle
 
@@ -7417,8 +7424,13 @@ double Host_Frame (double time)
 				RSpeedMark();
 				vid.ime_allow = false;
 				vrui.enabled |= cl_vrui_force.ival || (vrflags&VRF_UIACTIVE);
-				if (SCR_UpdateScreen())
-					fps_count += 1+max(0, cl_fakeframes.ival);
+				R_Prof_Frame();
+				{
+					R_PROF_BEGIN(prof_draw, "drawing (all)");
+					if (SCR_UpdateScreen())
+						fps_count += 1+max(0, cl_fakeframes.ival);
+					R_PROF_END(prof_draw);
+				}
 				if (R2D_Flush)
 					Sys_Error("update didn't flush 2d cache\n");
 				RSpeedEnd(RSPEED_TOTALREFRESH);
@@ -8106,4 +8118,8 @@ void Host_Shutdown(void)
 void SV_EndRedirect (void)
 {
 }
+#endif
+
+#if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
+#include "cl_devconsole.c"	//dev builds only
 #endif
