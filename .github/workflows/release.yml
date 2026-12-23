@@ -153,25 +153,7 @@ jobs:
           mkdir -p "out/$D"
           SDL2_LIB=/tmp/sdl2dmg/SDL2.framework/Versions/A/SDL2 sh dist/macos/make_app.sh "$BIN" "out/$D" "$VERSION"
           hdiutil detach /tmp/sdl2dmg
-          cat > "out/$D/README.txt" <<EOF
-          FTE-Forked $VERSION for macOS (Apple Silicon, macOS 11 or later)
-
-          FTE-Forked.app has both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
-
-          Installing:
-          1. Move FTE-Forked.app to your Applications folder.
-          2. The app isn't notarised, so clear the download quarantine first (in Terminal):
-               xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
-          3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
-             FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package Contents).
-             Copy the files, not the whole id1 folder, which would replace the settings that come with the app.
-             Opening the app without the pak files opens Contents/Resources for you.
-
-          Settings and saves are kept in the app's id1 folder, so copy them across along with the pak files
-          when you replace the app with a newer release.
-
-          The Updates menu offers the QHD high-definition packs: https://github.com/arichmondphoto/qhd/releases
-          EOF
+          sed "s/@VERSION@/$VERSION/g" dist/macos/README.txt > "out/$D/README.txt"
           # ditto keeps the app's executable bits and signatures, which a plain zip of an upload would lose.
           cd out && ditto -c -k --sequesterRsrc --keepParent "$D" "$D.zip" && rm -rf "$D" && ls -l
 

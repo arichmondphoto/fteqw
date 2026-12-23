@@ -111,6 +111,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 **Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)* Both default configs use `progs.dat` (`sv_progs`), the game code inside the original paks. *(2526668)*
 
+**Mac builds:** GitHub is often short of Macs, so each push builds only the Mac app it needs (the dev app on `experimental`, the normal one on `master`), and both are built on Codemagic as well. Codemagic can also make a release's Mac zip, by starting its "FTE-Forked (macOS)" build by hand with the version.
+
 **Development app:** pushes to `experimental` build `FTE-Forked Dev.app`, on GitHub and on Codemagic. It has its own name, bundle id and icon, so it never mixes with the normal app. It's compiled with `FTE_DEVCONSOLE`, a developer console that only listens on the same computer, and comes with `tools/fte-mcp`, an MCP server for driving the game while testing. Neither is in normal or release builds. *(f9f7067, 2fce509, 3dc9434)*
 
 **CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
