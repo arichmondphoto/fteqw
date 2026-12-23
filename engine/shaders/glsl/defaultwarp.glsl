@@ -40,7 +40,8 @@ void main ()
 #endif
 
 #ifdef ALPHA
-	gl_FragColor = fog4blend(vec4(ts, float(ALPHA)) * e_colourident);
+	//(fog tints the surface but leaves its transparency alone: whatever's behind it has its own fog.)
+	gl_FragColor = vec4(fog3(ts * e_colourident.rgb), float(ALPHA) * e_colourident.a);
 #else
 	gl_FragColor = fog4(vec4(ts, 1.0) * e_colourident);
 #endif
