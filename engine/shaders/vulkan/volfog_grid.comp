@@ -30,6 +30,8 @@ layout(std140, set = 0, binding = 1) uniform lightblock
 	vec4 prevslice;		//near, 1/log2(far/near), z = brightness of moving lights in the fog, w = the most light any spot can get (0 = no limit)
 	vec4 floorregion;	//volumetric: world-space min corner of the floor map, w = how much to use it (0 = there isn't one yet, fading up to 1)
 	vec4 floorinfo;		//x = first cell of the live half, y = unused, z = height above the floor of standard thickness, w = most thickness
+	vec4 lava;			//the light lava gives off, w = 1/how far up it (and slime) reaches
+	vec4 slime;			//the light slime gives off, w = lava or slime light is on
 	foglight light[MAXLIGHTS];
 } lights;
 layout(set = 0, binding = 2) uniform sampler2DArrayShadow shadowmaps;
@@ -77,17 +79,21 @@ float floorcell(ivec3 c)
 //how high pos is above the floor below it (from the floor map, blended between cells), how much to trust that (fading out past the map's edges),
 //and how much of pos is in a liquid (water, slime, lava: no fog there).
 #define FLOORMAP_LIQUID 1e7	//keep in sync with vk_backend.c
+#define FLOORMAP_KIND 131072.0	//keep in sync with vk_backend.c
+vec3 glow;	//set along with the thickness: the light at pos from lava and slime below it.
 float abovefloor(vec3 pos, out float trust, out float liquid)
 {
 	vec3 c = (pos - lights.floorregion.xyz) / FLOORMAP_CELL - 0.5;
 	vec3 dims = vec3(FLOORMAP_W, FLOORMAP_W, FLOORMAP_D);
 	vec3 outside = max(-c, c - (dims - 1.0));
+	glow = vec3(0.0);
 	trust = 1.0 - clamp(max(outside.x, max(outside.y, outside.z)) / 4.0, 0.0, 1.0);
 	c = clamp(c, vec3(0.0), dims - 1.001);
 	ivec3 i = ivec3(floor(c));
 	vec3 f = c - vec3(i);
 	//blend only cells with a floor: cells inside walls and ceilings have none, and blending them in would make fog pile up against every wall.
 	float fz = 0.0, wsum = 0.0, lsum = 0.0, osum = 0.0;
+	vec2 kinds = vec2(0.0);	//how much of what's below is lava, and slime
 	for (int n = 0; n < 8; n++)
 	{
 		ivec3 o = ivec3(n&1, (n>>1)&1, (n>>2)&1);
@@ -103,6 +109,10 @@ float abovefloor(vec3 pos, out float trust, out float liquid)
 				lsum += w;
 			continue;
 		}
+		float kind = floor(v/FLOORMAP_KIND + 0.5);
+		v -= kind*FLOORMAP_KIND;
+		float slime = floor(kind/6.0 + 0.01);
+		kinds += vec2(kind - slime*6.0, slime) * (w/5.0);
 		fz += v*w;
 		wsum += w;
 	}
@@ -113,17 +123,21 @@ float abovefloor(vec3 pos, out float trust, out float liquid)
 		trust = 0.0;
 		return 0.0;
 	}
-	return pos.z - fz/wsum;
+	float above = pos.z - fz/wsum;
+	glow = (lights.lava.rgb*kinds.x + lights.slime.rgb*kinds.y) * (exp(-max(above, 0.0)*lights.lava.w) * trust / wsum);
+	return above;
 }
 //how much thicker (or thinner) than standard fog the fog is at pos. no fog at all in liquids.
 float density(vec3 pos, bool volumetric)
 {
+	glow = vec3(0.0);
 	if (lights.floorregion.w <= 0.0)
 		return 1.0;	//no floor map yet
 	float trust, liquid;
 	float above = abovefloor(pos, trust, liquid);
 	trust *= lights.floorregion.w;
 	liquid *= lights.floorregion.w;
+	glow *= lights.floorregion.w;
 	if (!volumetric)
 		return 1.0 - liquid;
 	//pooled on the floor: standard thickness at the midpoint height above the floor below, thicker lower down (up to the cap), thinning out higher up.
@@ -258,7 +272,7 @@ void main()
 	//the fog takes on the colour of the light passing through it, tinted by its own colour (normalised, so dark fog still shows the light).
 	vec3 albedo = p.fogcolour.rgb;	//lit fog is tinted by the fog colour as it is, so it's as bright as the map's fog colour (scaled by r_fog_lit_strength)
 	float strength = lights.header.y;
-	bool lit = lights.header.x > 0.0;
+	bool lit = lights.header.x > 0.0 || lights.slime.w > 0.0;
 	vec3 toeye = -normalize(ray);
 	int numlights = int(lights.header.x);
 	int nummaplights = int(lights.header.w);
@@ -304,7 +318,8 @@ void main()
 		if (lit)
 		{
 			vec3 before;
-			maplight = lighting(pos, toeye, 0, nummaplights, before);
+			maplight = lighting(pos, toeye, 0, nummaplights, before) + glow;
+			before += glow;	//(steady)
 			if (usehist)
 			{	//lights that flicker or switch change last frame's light by the same amount, so they stay crisp instead of being smeared by the smoothing.
 				vec3 change = clamp((maplight + 0.0001) / (before + 0.0001), 0.0, 4.0);

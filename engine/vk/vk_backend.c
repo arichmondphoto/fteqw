@@ -7027,6 +7027,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 #define FLOORMAP_CELLXY		64		//quake units per cell across: 8192*8192 around the player, so its edge is lost in the distance
 #define FLOORMAP_LIQUID		1e7f	//a cell under water, slime or lava: stored as FLOORMAP_LIQUID + the liquid's surface height. keep in sync with volfog_grid.comp
 #define FLOORMAP_NONE		1e30f	//a solid cell that isn't just under a floor. keep in sync with volfog_grid.comp
+#define FLOORMAP_KIND		131072.0f	//floors that are the surface of lava or slime have this * (fifths of the cell that's over lava + 6 * fifths over slime) added to their height. keep in sync with volfog_grid.comp
 #define FLOORMAP_CELLZ		32		//and vertically (1536 units): fine enough for layers of fog
 #define FLOORMAP_CELLS		(FLOORMAP_W*FLOORMAP_W*FLOORMAP_D)
 #define FOGMOVERS_MAX		256		//lifts, doors etc
@@ -7049,6 +7050,8 @@ struct foglights_gpu
 	vec4_t prevslice;		//near, 1/log2(far/near), moving lights' strength, brightness limit
 	vec4_t floorregion;		//volumetric: world-space min corner of the floor map, w = how much to use it
 	vec4_t floorinfo;		//x = first cell of the live half of the floor buffer, y = cell size, z = height above the floor of standard thickness, w = most thickness
+	vec4_t lava;			//the light it gives off, 1/how far up it reaches
+	vec4_t slime;			//the light it gives off
 	struct foglight_gpu light[FOGLIGHTS_MAX];
 };
 static struct
@@ -7471,9 +7474,9 @@ static qboolean VKBE_FloorMap_Create(void)
 
 //fills one column of the floor map: for each cell, the height of the floor below it (solid cells take the floor they're part of).
 //one column of floor heights, traced down at a single point. solid[k] marks cells that point finds inside a wall or floor.
-//one column of floor heights, traced down at a single point. solid[k] marks cells that point finds inside a wall or floor.
 //liquids count as floor (fog lies on a pond, not at its bottom), and cells inside them are marked as liquid so they get no fog.
-static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min, float px, float py)
+//kind[k] says if the floor is lava (1) or slime (6).
+static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, qbyte *kind, const vec3_t min, float px, float py)
 {
 	model_t *mod = cl.worldmodel;
 	vec3_t p, end;
@@ -7484,7 +7487,9 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 	float cellz;
 	unsigned int c;
 	int m;
+	qbyte floorkind;
 
+	memset(kind, 0, sizeof(*kind)*FLOORMAP_D);
 	p[0] = px;
 	p[1] = py;
 	while (k >= 0)
@@ -7520,14 +7525,18 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 		{
 			vec3_t below;
 			VectorSet(below, p[0], p[1], floorz - 1);
-			surfz = (mod->funcs.PointContents(mod, NULL, below) & MASK_WATER)?floorz:-FLOORMAP_NONE;
+			c = mod->funcs.PointContents(mod, NULL, below);
+			surfz = (c & MASK_WATER)?floorz:-FLOORMAP_NONE;
+			floorkind = (c & FTECONTENTS_LAVA)?1:((c & FTECONTENTS_SLIME)?6:0);
 		}
 		col[k] = floorz;	//this cell always gets it, so we always move on.
+		kind[k] = floorkind;
 		solid[k] = false;
 		for (k--; k >= 0 && min[2] + (k+0.5)*FLOORMAP_CELLZ > floorz; k--)
 		{
 			col[k] = floorz;
 			solid[k] = false;
+			kind[k] = floorkind;
 		}
 	}
 
@@ -7549,7 +7558,10 @@ static void VKBE_FloorMap_ColumnAt(float *col, qboolean *solid, const vec3_t min
 				solid[k] = true;
 			}
 			else if (col[k] < top)	//(cells above some other floor or liquid higher up already have something higher)
+			{
 				col[k] = top;
+				kind[k] = 0;
+			}
 		}
 	}
 }
@@ -7561,15 +7573,17 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 	static const float ofs[5][2] = {{0,0}, {-0.375,-0.375}, {0.375,-0.375}, {-0.375,0.375}, {0.375,0.375}};
 	float col[5][FLOORMAP_D];
 	qboolean solid[5][FLOORMAP_D];
+	qbyte kind[5][FLOORMAP_D];
 	int i, k;
 	float cx = min[0] + (x+0.5)*FLOORMAP_CELLXY;
 	float cy = min[1] + (y+0.5)*FLOORMAP_CELLXY;
 	for (i = 0; i < 5; i++)
-		VKBE_FloorMap_ColumnAt(col[i], solid[i], min, cx + ofs[i][0]*FLOORMAP_CELLXY, cy + ofs[i][1]*FLOORMAP_CELLXY);
+		VKBE_FloorMap_ColumnAt(col[i], solid[i], kind[i], min, cx + ofs[i][0]*FLOORMAP_CELLXY, cy + ofs[i][1]*FLOORMAP_CELLXY);
 	for (k = 0; k < FLOORMAP_D; k++)
 	{
 		float best = col[0][k], liquid = -1;
 		qboolean found = !solid[0][k];
+		int open = 0, lava = 0, slime = 0;
 		for (i = 0; i < 5; i++)
 		{
 			if (solid[i][k])
@@ -7582,7 +7596,12 @@ static void VKBE_FloorMap_Column(float *out, const vec3_t min, int x, int y)
 			if (!found || col[i][k] > best)
 				best = col[i][k];
 			found = true;
+			open++;
+			lava += kind[i][k]==1;
+			slime += kind[i][k]==6;
 		}
+		if (lava || slime)	//(rounded to fifths)
+			best += FLOORMAP_KIND * ((lava*5+open/2)/open + 6*((slime*5+open/2)/open));
 		out[(k*FLOORMAP_W + y)*FLOORMAP_W + x] = (liquid >= 0)?liquid:best;
 	}
 }
@@ -8202,6 +8221,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 {
 	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_dlight_strength, r_fog_lit_scatter, r_fog_lit_clamp, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
+	extern cvar_t r_fog_lava_strength, r_fog_lava_colour, r_fog_lava_height, r_fog_slime_strength, r_fog_slime_colour;
 	struct volfog_push pc;
 	uint32_t lightoffset;
 	VkCommandBuffer cbuf;
@@ -8270,7 +8290,9 @@ static void VKBE_VolFog_GenerateGrid(void)
 		vec3_t moved;
 		float weight = bound(0, r_fog_lit_smoothing.value, 0.95);
 		double elapsed = realtime - volfog.lastgridtime;
-		qboolean lit = lights->header[0] > 0 || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
+		float lavalight = r_fog_lit.ival?max(0, r_fog_lava_strength.value):0;
+		float slimelight = r_fog_lit.ival?max(0, r_fog_slime_strength.value):0;
+		qboolean lit = lights->header[0] > 0 || lavalight || slimelight || r_fog_volumetric.ival;	//(volumetric smooths the fog's thickness the same way)
 
 		volfog.lastgridtime = realtime;
 		if (weight)	//the setting is for 60fps. blend more often = blend less each time.
@@ -8278,6 +8300,10 @@ static void VKBE_VolFog_GenerateGrid(void)
 
 		lights->header[1] = max(0, r_fog_lit_strength.value);
 		lights->header[2] = r_fog_lit_debug.ival;
+		VectorScale(r_fog_lava_colour.vec4, lavalight, lights->lava);
+		lights->lava[3] = 1/max(8, r_fog_lava_height.value);
+		VectorScale(r_fog_slime_colour.vec4, slimelight, lights->slime);
+		lights->slime[3] = (lavalight || slimelight)?1:0;
 
 		//smoothing: each frame samples the lighting at a different depth within each cell, and blends it with last frame's (reprojected).
 		//last frame's is no good if there wasn't one, the grid changed shape, or we teleported.

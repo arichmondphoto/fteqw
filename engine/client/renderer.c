@@ -698,6 +698,11 @@ cvar_t r_fog_lit_dlight_strength			= CVARFD ("r_fog_lit_dlight_strength", "2", C
 cvar_t r_fog_lit_flame						= CVARFD ("r_fog_lit_flame", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright torches and flames are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
 cvar_t r_fog_lit_fixture					= CVARFD ("r_fog_lit_fixture", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright lamps and other light fittings are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
 cvar_t r_fog_lit_fill						= CVARFD ("r_fog_lit_fill", "0.5", CVAR_ARCHIVE, "Experimental, Vulkan only. How bright plain lights with nothing visible at them (mostly there to brighten rooms) are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
+cvar_t r_fog_lava_strength					= CVARFD ("r_fog_lava_strength", "1", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly lava lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
+cvar_t r_fog_lava_colour					= CVARFD ("r_fog_lava_colour", "1 0.35 0.08", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of lava's light in lit fog (red green blue, 0-1).");
+cvar_t r_fog_lava_height					= CVARFD ("r_fog_lava_height", "96", CVAR_ARCHIVE, "Experimental, Vulkan only. How far lava's and slime's light reaches up into lit fog, in quake units.");
+cvar_t r_fog_slime_strength					= CVARFD ("r_fog_slime_strength", "0", CVAR_ARCHIVE, "Experimental, Vulkan only. How brightly slime lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
+cvar_t r_fog_slime_colour					= CVARFD ("r_fog_slime_colour", "0.25 0.6 0.1", CVAR_ARCHIVE, "Experimental, Vulkan only. The colour of slime's light in lit fog (red green blue, 0-1).");
 cvar_t r_fog_lit_scatter					= CVARFD ("r_fog_lit_scatter", "0.4", CVAR_ARCHIVE, "Experimental, Vulkan only. How much lit fog scatters light forwards, 0-0.9. Higher makes it glow more when you look towards a light, and less when you look away. 0 is the same from every direction.");
 cvar_t r_fog_lit_clamp						= CVARFD ("r_fog_lit_clamp", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. The most light any spot in lit fog can get (before the strength settings), so the fog right next to a light doesn't burn out. 0 is no limit.");
 cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "4", CVAR_ARCHIVE, "Experimental, Vulkan only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
@@ -1111,6 +1116,11 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit_flame, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_fixture, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_fill, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_colour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_height, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_slime_strength, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_slime_colour, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_scatter, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_clamp, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);
