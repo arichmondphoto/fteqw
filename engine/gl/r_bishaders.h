@@ -1817,7 +1817,7 @@ YOU SHOULD NOT EDIT THIS FILE BY HAND
 {QR_OPENGL, 110, "bloom_filter",
 "!!cvarv r_bloom_filter\n"
 "!!samps 1\n"
-//the start of the bloom: picks out what's bright enough to glow, and halves the size.
+//the start of the bloom: picks out what's bright enough to glow, and quarters the size (these reads cover 6*6 pixels, so nothing's missed).
 //(e_glowmod.st is the size of one of the source's pixels)
 
 "varying vec2 tc;\n"

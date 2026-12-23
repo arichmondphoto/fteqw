@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /*
 info about bloom algo:
-the parts of the screen that are bright enough to glow are picked out (keeping their colour) into a half-sized image.
+the parts of the screen that are bright enough to glow are picked out (keeping their colour) into a quarter-sized image.
 that's repeatedly halved in size, giving images that cover more and more of the screen per pixel.
 then, starting with the smallest, each is blurred as it's enlarged and mixed into the next size up. that gives a glow which is strong
 in the middle and fades out smoothly, however wide it is.
@@ -102,10 +102,12 @@ static void R_BloomShaders(void)
 //works out how many sizes are needed to spread the glow far enough. the last one may only be partly used, so the size can be changed smoothly.
 static int R_BloomLevels(int srcwidth, int srcheight, int *w, int *h, float *last)
 {
-	float want = log(max(2, r_bloom_size.value * srcwidth / 320.0)) / log(2);
+	float want = log(max(4, r_bloom_size.value * srcwidth / 320.0)) / log(2) - 1;	//(-1: the first is a quarter of the size)
 	int i, n = ceil(want);
 	n = bound(1, n, MAXLEVELS);
 	*last = (n > 1)?1 - (n - want):1;
+	srcwidth /= 2;
+	srcheight /= 2;
 	for (i = 0; i < n; i++)
 	{
 		srcwidth = max(1, srcwidth/2);
@@ -231,7 +233,7 @@ static texid_t R_BloomPass(const char *name, int w, int h, texid_t source, float
 		fmt = PTI_RGBA16F;
 	else
 		fmt = PTI_RGBA8;
-	targ = R2D_RT_Configure(name, w, h, fmt, RT_IMAGEFLAGS);
+	targ = R2D_RT_Configure(name, w, h, fmt, RT_IMAGEFLAGS|((fmt == PTI_RGBA8)?0:IF_NOSRGB));	//(float formats are always linear. asking for srgb ones fails)
 	GLBE_FBO_Update(&fbo_bloom, 0, &targ, 1, r_nulltex, 0, 0, 0);
 	GLBE_FBO_Sources(source, r_nulltex);
 	qglViewport (0, 0, w, h);

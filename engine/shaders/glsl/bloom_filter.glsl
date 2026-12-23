@@ -1,6 +1,6 @@
 !!cvarv r_bloom_filter
 !!samps 1
-//the start of the bloom: picks out what's bright enough to glow, and halves the size.
+//the start of the bloom: picks out what's bright enough to glow, and quarters the size (these reads cover 6*6 pixels, so nothing's missed).
 //(e_glowmod.st is the size of one of the source's pixels)
 
 varying vec2 tc;
