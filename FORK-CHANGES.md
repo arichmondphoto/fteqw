@@ -95,7 +95,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macos-arm64-moltenvk` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Releases** *(2526668, 219a77a, e386dad)*:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
@@ -132,7 +132,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
     - `copy_pak0_and_pak1_here.txt`, saying what to add.
   - **Where settings and saves go:** in the app's `id1` folder, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
   - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the pak files, your configs and your saves across.
-- **Vulkan through MoltenVK**, in the `macos-arm64-moltenvk` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
+- **Vulkan through MoltenVK**, in the `macOS-arm64` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
 - **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
