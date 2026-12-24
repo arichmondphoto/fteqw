@@ -57,7 +57,7 @@ A mod's folder can have its own `config.cfg`, `fte.cfg` and `autoexec.cfg`. If i
 
 ## Servers
 
-A dedicated server also runs `server.cfg`, which is the place for its name, rules and password.
+A dedicated server runs `server.cfg` instead of the files above, if there is one. That's the place for its name, rules and password.
 
 ## Other files the game makes
 
