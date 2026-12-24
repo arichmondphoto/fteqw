@@ -270,6 +270,7 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
 
 - **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan, normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and see-through water. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d)*
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
+  - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colours, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
   - Everywhere: Vulkan, fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.

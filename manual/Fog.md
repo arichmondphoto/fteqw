@@ -28,7 +28,7 @@ A player is 56 units tall.
 | Setting | Default | What it does |
 |---|---|---|
 | `r_fog_lit_strength` | 2 | How bright the map's lights are in the fog |
-| `r_fog_lit_dlight_strength` | 2 | How bright rockets, explosions and muzzle flashes are |
+| `r_fog_lit_dlight_strength` | 8 | How bright rockets, explosions and muzzle flashes are |
 | `r_fog_lit_scatter` | 0.8 | Higher glows more when you look towards a light |
 | `r_fog_lava_strength` | 1 (QHD: 5) | How much lava lights the fog above it |
 | `r_fog_lit_dlights` | 4 | How many moving lights count. Fewer is faster. |
