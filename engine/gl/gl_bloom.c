@@ -168,7 +168,7 @@ static struct vk_rendertarg vk_rt_bloomdown[MAXLEVELS], vk_rt_bloomup[MAXLEVELS]
 static texid_t vk_bloomtex;
 static void VK_R_BloomPass(struct vk_rendertarg *targ, int w, int h, texid_t source, float weight, shader_t *shader)
 {
-	targ->rpassflags = RP_FP16|RP_TILEDEPTH;	//8 bits aren't enough for wide faint glows.
+	targ->rpassflags = RP_FP16;	//8 bits aren't enough for wide faint glows.
 	VKBE_RT_Gen(targ, NULL, w, h, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(targ);
 	vk.sourcecolour = source;

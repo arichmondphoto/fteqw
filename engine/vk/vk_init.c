@@ -1712,25 +1712,6 @@ qboolean VK_AllocateBindImageMemory(vk_image_t *image, qboolean dedicated)
 	return false;	//out of memory?
 }
 
-qboolean VK_AllocateBindTileMemory(vk_image_t *image)
-{
-	VkMemoryRequirements reqs;
-	VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-	vkGetImageMemoryRequirements(vk.device, image->image, &reqs);
-	mai.allocationSize = max(1, reqs.size);
-	mai.memoryTypeIndex = vk_find_memory_try(reqs.memoryTypeBits, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT);
-	if (mai.memoryTypeIndex != ~0u && vkAllocateMemory(vk.device, &mai, vkallocationcb, &image->mem.memory) == VK_SUCCESS)
-	{
-		image->mem.pool = NULL;
-		image->mem.offset = 0;
-		image->mem.size = mai.allocationSize;
-		DebugSetName(VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)image->mem.memory, "VK_AllocateBindTileMemory");
-		VkAssert(vkBindImageMemory(vk.device, image->image, image->mem.memory, image->mem.offset));
-		return true;
-	}
-	return VK_AllocateBindImageMemory(image, true);	//desktop gpus don't have any. it's just a regular image there.
-}
-
 
 static qboolean VK_IsDepthEncoding(uploadfmt_t encoding)
 {
@@ -3253,7 +3234,6 @@ void VK_R_RenderEye(texid_t image, const pxrect_t *viewport, const vec4_t fovove
 	VK_SetupViewPortProjection(false, eyematrix, fovoverride, projmatrix);
 
 	rt = &postproc[postproc_buf++%countof(postproc)];
-	rt->rpassflags &= ~(RP_DISCARD|RP_TILEDEPTH);
 	rt->rpassflags |= RP_VR;
 	VKBE_RT_Gen(rt, image?image->vkimage:NULL, 320, 200, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(rt);
@@ -3306,7 +3286,7 @@ static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, q
 		return rtscreen;
 	}
 	rt = &postproc[postproc_buf++%countof(postproc)];
-	rt->rpassflags = RP_DISCARD;	//(shares its images with the scene, so they can't be transient)
+	rt->rpassflags = 0;
 	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(rt);
 	rect->x = 0;
@@ -3507,7 +3487,7 @@ void	VK_R_RenderView				(void)
 		r_refdef.pxrect.x = 0;
 		r_refdef.pxrect.y = 0;
 		rt = &postproc[postproc_buf++%countof(postproc)];
-		rt->rpassflags = VK_DiscardDepth();
+		rt->rpassflags = 0;
 		if (vk.multisamplebits!=VK_SAMPLE_COUNT_1_BIT)
 			rt->rpassflags |= RP_MULTISAMPLE;
 		if (r_refdef.flags&RDF_SCENEGAMMA)	//if we're doing scenegamma here, use an fp16 target for extra precision
@@ -4753,7 +4733,6 @@ qboolean VK_SCR_GrabBackBuffer(void)
 
 	{
 		int rp = vk.frame->backbuf->rpassflags;
-		int discard = VK_DiscardDepth();
 		VkClearValue	clearvalues[3];
 		extern cvar_t r_clear;
 		VkRenderPassBeginInfo rpbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -4779,9 +4758,9 @@ qboolean VK_SCR_GrabBackBuffer(void)
 			rpbi.clearValueCount = 2;
 
 		if (r_clear.ival || vk.frame->backbuf->firstuse)
-			rpbi.renderPass = VK_GetRenderPass(RP_FULLCLEAR|rp|discard);
+			rpbi.renderPass = VK_GetRenderPass(RP_FULLCLEAR|rp);
 		else
-			rpbi.renderPass = VK_GetRenderPass(RP_DEPTHCLEAR|rp|discard);
+			rpbi.renderPass = VK_GetRenderPass(RP_DEPTHCLEAR|rp);
 		rpbi.framebuffer = vk.frame->backbuf->framebuffer;
 		rpbi.renderArea.offset.x = 0;
 		rpbi.renderArea.offset.y = 0;
@@ -4797,7 +4776,6 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		rpbi.pClearValues = NULL;
 		rpbi.renderPass = VK_GetRenderPass(RP_RESUME|rp);
 		vk.rendertarg->restartinfo = rpbi;
-		vk.rendertarg->discards = !!discard;
 		vk.rendertarg->depthcleared = true;
 	}
 	vk.frame->backbuf->firstuse = false;
@@ -5179,29 +5157,8 @@ static void VK_DestroyRenderPasses(void)
 		}
 	}
 }
-//depth is only worth writing to memory if the pass gets interrupted and resumed (to copy $currentrender, or to draw a realtime light's shadowmap).
-//that's not known when the pass begins, so guess from what happened recently.
-static double vk_keepdepthtime;
-int VK_DiscardDepth(void)
-{
-	return (realtime < vk_keepdepthtime)?0:RP_DISCARD;
-}
-//call before ending a pass that's going to be resumed. returns false if it'd lose its depth, in which case the caller should do without for this one frame.
-//the passes of the next few seconds will store theirs.
-qboolean VK_InterruptPass(struct vk_rendertarg *rt, qboolean canskip)
-{
-	vk_keepdepthtime = realtime + 5;
-	if (!rt->discards)
-		return true;
-	if (canskip)
-		return false;
-	rt->discards = false;		//the resumed pass does store it
-	rt->depthcleared = false;	//but it has junk in it.
-	return true;
-}
 VkRenderPass VK_GetRenderPass(int pass)
 {
-	VkAttachmentStoreOp keep;
 	int numattachments;
 	unsigned int nummrt, m;
 	static	VkAttachmentReference color_reference;
@@ -5227,11 +5184,8 @@ VkRenderPass VK_GetRenderPass(int pass)
 		nummrt = 0;
 	}
 
-	if ((pass&3)==RP_RESUME || (pass&3)==RP_DEPTHONLY)
-		pass &= ~RP_DISCARD;	//might get resumed again, or is only drawn for its depth.
 	if (vk.renderpass[pass] != VK_NULL_HANDLE)
 		return vk.renderpass[pass];	//already built
-	keep = (pass & (RP_DISCARD|RP_TILEDEPTH))?VK_ATTACHMENT_STORE_OP_DONT_CARE:VK_ATTACHMENT_STORE_OP_STORE;
 
 	numattachments = 0;
 	if ((pass&3)==RP_DEPTHONLY)
@@ -5260,7 +5214,7 @@ VkRenderPass VK_GetRenderPass(int pass)
 			attachments[color_reference.attachment].format = vk.backbufformat;
 		attachments[color_reference.attachment].samples = (pass & RP_MULTISAMPLE)?vk.multisamplebits:VK_SAMPLE_COUNT_1_BIT;
 //		attachments[color_reference.attachment].loadOp = pass?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-		attachments[color_reference.attachment].storeOp = (resolve_reference.attachment != ~(uint32_t)0)?keep:VK_ATTACHMENT_STORE_OP_STORE;	//with msaa, the resolved image is the one that matters.
+		attachments[color_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		attachments[color_reference.attachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		attachments[color_reference.attachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -5272,7 +5226,7 @@ VkRenderPass VK_GetRenderPass(int pass)
 		attachments[depth_reference.attachment].format = vk.depthformat;
 		attachments[depth_reference.attachment].samples = (pass & RP_MULTISAMPLE)?vk.multisamplebits:VK_SAMPLE_COUNT_1_BIT;
 //		attachments[depth_reference.attachment].loadOp = pass?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_CLEAR;
-		attachments[depth_reference.attachment].storeOp = keep;
+		attachments[depth_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE;//VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		attachments[depth_reference.attachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		attachments[depth_reference.attachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		attachments[depth_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -5340,8 +5294,7 @@ VkRenderPass VK_GetRenderPass(int pass)
 	if ((pass & RP_SAMPLED) && !(pass & RP_MULTISAMPLE) && color_reference.attachment != ~(uint32_t)0)
 	{	//leave our offscreen colour and depth buffers ready to be sampled (they were previously sampled while still in attachment layouts, which is invalid).
 		attachments[color_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		if (!(pass & RP_TILEDEPTH))
-			attachments[depth_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		attachments[depth_reference.attachment].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 		if ((pass&3) == RP_RESUME)
 		{
 			attachments[color_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

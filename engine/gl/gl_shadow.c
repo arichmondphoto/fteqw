@@ -2655,10 +2655,6 @@ qboolean Sh_GenShadowMap (dlight_t *l, int lighttype, vec3_t axis[3], qbyte *lvi
 	//if nothing is visible, then there's no point generating any shadowmaps at all...
 	if (!sidevisible)
 		return false;
-#ifdef VKQUAKE
-	if (qrenderer == QR_VULKAN && !VKBE_CanShadowmap())
-		return false;
-#endif
 
 	memcpy(oprojs, r_refdef.m_projection_std, sizeof(oprojs));
 	memcpy(oprojv, r_refdef.m_projection_view, sizeof(oprojv));
