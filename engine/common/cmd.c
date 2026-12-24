@@ -723,6 +723,13 @@ static const char *replacementq1binds =
 //	"bind		F11	+zoom\n"
 	"bind		F12	screenshot\n"
 
+	"bind		PAUSE		pause\n"
+	"bind		/			impulse 10\n"
+	"bind		GP_LSHOULDER	impulse 12\n"
+	"bind		GP_RSHOULDER	impulse 10\n"
+	"bind		GP_LTRIGGER		+jump\n"
+	"bind		GP_RTRIGGER		+attack\n"
+
 	"bind		volup		\"if $volume < 0.9 then inc volume 0.1 else if $volume < 1.0 then set volume 1\"\n"
 	"bind		voldown		\"inc volume -0.1; if $volume < 0 then set volume 0\"\n"
 	;

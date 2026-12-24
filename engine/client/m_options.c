@@ -975,6 +975,9 @@ const char *presetexec[] =
 	"seta r_graphics 1;"
 	"seta r_renderscale 1;"
 	"seta gl_texture_anisotropic_filtering 0;"
+	"seta r_fog_volumetric 0;"	//these are only turned on by the qhd preset, and aren't cheap.
+	"seta r_fog_lit 0;"
+	"seta r_ssao 0;"
 	// end '286'
 
 	, // fast options (for deathmatch)
@@ -1101,14 +1104,154 @@ const char *presetexec[] =
 	//end 'realtime'
 };
 
+//settings that depend on the system.
+#ifdef __APPLE__
+	#define PLATFORM_STARTUP						\
+		"set vid_desktopsettings 1\n"				\
+		"set vid_conautoscale 4\n"					\
+		"set vid_hardwaregamma 1\n"				\
+		"set r_renderscale 0.75\n"					\
+		"set vk_presentskip 1\n"	//gets past the compositor's framerate limit.
+	#define PLATFORM_QHD							\
+		"seta vid_hardwaregamma 1\n"				\
+		"seta r_renderscale 0.75\n"				\
+		"seta vk_presentskip 1\n"
+#else
+	#define PLATFORM_STARTUP						\
+		"set vid_desktopsettings 0\n"				\
+		"set vid_width 1920\n"						\
+		"set vid_height 1080\n"					\
+		"set vid_conautoscale 0\n"					\
+		"set vid_hardwaregamma 2\n"				\
+		"set r_renderscale 1\n"					\
+		"set vk_presentskip 0\n"
+	#define PLATFORM_QHD							\
+		"seta vid_hardwaregamma 2\n"				\
+		"seta r_renderscale 1\n"					\
+		"seta vk_presentskip 0\n"
+#endif
+
 struct
 {
 	const char *name;
-	qboolean dorestart;
+	int dorestart;	//1: reload content+renderer. 2: also switch renderer, then check that the qhd packages are there.
 	const char *desc;
 	const char *settings;
 } builtinpresets[] =
 {
+	{	"startup", false,
+		"FTE-Forked's defaults, from before any saved settings.",
+		//run by the game's built-in config (see QCFG in fs.c) before default.cfg and the user's fte.cfg, so anything saved wins.
+		//they become the cvars' defaults too, so 'Reset to defaults' comes back to them.
+		//only things that work without any packages belong here. the rest of the look is the qhd preset.
+		"set vid_renderer vk\n"
+		"set vid_fullscreen 1\n"
+		"set vid_bpp 32\n"
+		"set vid_srgb 1\n"
+		"set cl_maxfps 0\n"
+		"set cl_netfps 20000\n"	//the server limits it.
+		"set rate 300000\n"
+		"set drate 30000000\n"
+		"set s_khz 48\n"
+		"set sv_progs progs.dat\n"
+		"set sb_showgamedir 1\n"
+		"set sb_showmap 1\n"
+		"set sb_hidenetquake 1\n"
+		"set sb_hidefull 1\n"
+		"set cfg_save_auto 1\n"
+		"set fov 110\n"
+		"set cl_bob 0\n"
+		"set r_particledesc faithful\n"
+		PLATFORM_STARTUP
+	},
+	{	"qhd", 2,
+		"The full QHD look. For use with the QHD packages only.",
+		//everything the other presets change is set here too, so it looks the same whichever one was used before.
+		"seta m_preset_chosen 1\n"
+		"seta vid_renderer vk\n"
+		//view
+		"seta fov 110\n"
+		"seta cl_gunz -3\n"
+		"seta cl_bob 0\n"
+		"seta cl_bobmodel 0\n"
+		"seta cl_rollangle 2.0\n"
+		"seta v_gunkick 0\n"
+		"seta v_viewmodel_quake 0\n"
+		"seta cl_sbar 0\n"
+		"seta cl_demoreel 0\n"
+		"seta cl_gibfilter 0\n"
+		"seta cl_deadbodyfilter 0\n"
+		"seta r_graphics 1\n"
+		//textures and models
+		"seta gl_load24bit 1\n"
+		"seta r_replacemodels \"md3 md2 md5mesh\"\n"
+		"seta gl_texturemode GL_LINEAR_MIPMAP_LINEAR\n"
+		"seta gl_texturemode2d GL_LINEAR\n"
+		"seta gl_texture_anisotropic_filtering 16\n"
+		"seta d_mipcap 0 1000\n"
+		"seta gl_specular 0.3\n"
+		"seta gl_simpleitems 0\n"
+		"seta gl_affinemodels 0\n"
+		"seta gl_overbright_models 1\n"
+		"seta mod_smoothnormals 1\n"
+		"seta r_glsl_offsetmapping 0\n"
+		"seta r_softwarebanding 0\n"
+		"seta r_drawflat 0\n"
+		"seta r_lightmap 0\n"
+		"seta r_nolerp 0\n"
+		"seta r_noframegrouplerp 0\n"
+		"seta r_lerpmuzzlehack 1\n"
+		"seta cl_nolerp 0\n"
+		//lighting
+		"seta r_loadlit 1\n"
+		"seta r_deluxemapping 2\n"
+		"seta r_nolightdir 0\n"
+		"seta r_dynamic 0\n"
+		"seta gl_flashblend 1\n"
+		"seta r_explosionlight 0\n"
+		"seta r_shadow_realtime_dlight 1\n"
+		"seta r_shadow_realtime_dlight_shadows 1\n"
+		"seta r_shadow_realtime_world 0\n"
+		"seta r_lightstylesmooth 0\n"
+		"seta r_lightstylespeed 10\n"
+		"seta r_coronas 0\n"
+		"seta r_shadows 0\n"
+		"seta r_bloom 1\n"
+		"seta r_ssao 3\n"
+		"seta r_ssao_scale 0.5\n"
+		"seta r_ssao_radius 64\n"
+		"seta r_ssao_strength 3\n"
+		"seta r_ssdo_radius 24\n"
+		"seta r_ssdo_strength 1\n"
+		"seta r_ssdo_plain_radius 24\n"
+		"seta r_ssdo_plain_strength 0.4\n"
+		//fog (vulkan only. other renderers keep standard fog)
+		"seta r_fog_volumetric 1\n"
+		"seta r_fog_lit 1\n"
+		"seta r_fog_cullentities 1\n"
+		//liquids and sky
+		"seta r_wateralpha 0.65\n"
+		"seta r_slimealpha 0.75\n"
+		"seta r_lavaalpha 0.75\n"
+		"seta r_telealpha 0.5\n"
+		"seta r_waterstyle 1\n"
+		"seta r_slimestyle 1\n"
+		"seta r_lavastyle 2\n"
+		"seta r_waterwarp 0\n"
+		"seta v_contentblend 0.1\n"
+		"seta gl_polyblend 1\n"
+		"seta r_fastsky 0\n"
+		//particles and effects
+		"seta r_particlesystem script\n"
+		"seta r_particledesc \"qhd_modernfps high\"\n"
+		"seta r_part_density 1\n"
+		"seta r_part_rain 1\n"
+		"seta r_drawflame 1\n"
+		"seta gl_blendsprites 0\n"
+		"seta cl_expsprite 0\n"
+		"seta r_stains 1\n"
+		PLATFORM_QHD
+	},
 	{	"hdr", true,
 		"Don't let colour depth stop you!",
 
@@ -1266,7 +1409,10 @@ static void ApplyPreset (int presetnum, qboolean doreload)
 
 static int M_Menu_Preset_GetActive(void)
 {
-	extern cvar_t r_drawflat;
+	extern cvar_t r_drawflat, r_particledesc, r_ssao, r_waterstyle;
+
+	if (r_ssao.ival == 3 && !strncmp(r_particledesc.string, "qhd_", 4))
+		return -1;	//qhd, which is above the others.
 
 	//bottoms up!
 #ifdef RTLIGHTS
@@ -1274,7 +1420,7 @@ static int M_Menu_Preset_GetActive(void)
 		return 6;	//realtime
 	else
 #endif
-		if (r_deluxemapping_cvar.ival)
+		if (r_deluxemapping_cvar.ival && r_waterstyle.ival > 1)	//(deluxemapping is on by default)
 		return 5;	//nice
 	else if (gl_load24bit.ival)
 		return 4;	//normal
@@ -1382,7 +1528,7 @@ void M_Menu_Preset_f (void)
 	extern cvar_t cfg_save_auto;
 	emenu_t *menu;
 	int y;
-	menuoption_t *presetoption[7];
+	menuoption_t *presetoption[7], *qhdoption = NULL;
 	extern cvar_t r_nolerp, r_loadlits;
 #ifdef HAVE_SERVER
 	extern cvar_t sv_nqplayerphysics;
@@ -1411,6 +1557,7 @@ void M_Menu_Preset_f (void)
 	{
 		MB_REDTEXT("Please Choose Preset", true),
 		MB_TEXT("^Ue080^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue082", true),
+		MB_CONSOLECMDRETURN("^7qhd (needs QHD packs)",	"fps_preset qhd\n",			"The full QHD look. For use with the QHD packages only: install them from Updates and Packages first. Uses Vulkan.", qhdoption),
 		MB_CONSOLECMDRETURN("^7simple  (untextured)",	"fps_preset 286\n",			"Lacks textures, particles, pretty much everything.", presetoption[0]),
 			MB_CHECKBOXCVAR("anim snapping", r_nolerp, 0),
 		MB_CONSOLECMDRETURN("^7fast (qw deathmatch)",	"fps_preset fast\n",		"Fullscreen effects off to give consistant framerates", presetoption[1]),
@@ -1443,31 +1590,15 @@ void M_Menu_Preset_f (void)
 	};
 	static menuresel_t resel;
 	int item;
-	extern cvar_t r_drawflat;
+	menuoption_t *active;
 	menu = M_Options_Title(&y, 0);
 	MC_AddBulk(menu, &resel, bulk, 16, 216, y);
 	menu->selecteditem = menu->options;
-	//bottoms up!
-#ifdef RTLIGHTS
-	if (r_shadow_realtime_world.ival)
-		item = 6;	//realtime
-	else
-#endif
-		if (r_deluxemapping_cvar.ival)
-		item = 5;	//nice
-	else if (gl_load24bit.ival)
-		item = 4;	//normal
-	else if (r_softwarebanding_cvar.ival)
-		item = 3;	//vanilla
-	else if (cl_sbar.ival == 2)
-		item = 2;	//spasm
-	else if (!r_drawflat.ival)
-		item = 1;	//fast
-	else
-		item = 0;	//simple
-	if (presetoption[item])
+	item = M_Menu_Preset_GetActive();
+	active = (item<0)?qhdoption:presetoption[item];
+	if (active)
 	{
-		menu->selecteditem = presetoption[item];
+		menu->selecteditem = active;
 		menu->cursoritem->common.posy = menu->selecteditem->common.posy + (menu->selecteditem->common.height-menu->cursoritem->common.height)/2;
 	}
 
@@ -1476,6 +1607,50 @@ void M_Menu_Preset_f (void)
 	menu->predraw = M_Menu_Preset_Predraw;
 
 	Cbuf_InsertText("\ndemos idle\n", RESTRICT_LOCAL, false);
+}
+
+static void M_QHDPackages_Callback(void *ctx, promptbutton_t opt)
+{
+	if (opt == PROMPT_YES)
+		Cbuf_AddText("menu_download\n", RESTRICT_LOCAL);
+}
+//run once the qhd preset has finished restarting everything.
+static void M_Preset_CheckQHD(void)
+{
+	static const struct
+	{
+		const char *title;
+		const char *file;
+	} packs[] =
+	{	//a file from each package that the preset's look relies on.
+		{"QHD Textures",	"textures/wall16_7.png"},
+		{"QHD Normal Maps",	"textures/metal5_1_norm.png"},
+		{"QHD Model Skins",	"progs/tarbaby.mdl_0.png"},
+		{"QHD Particles",	"particles/qhd_modernfps.cfg"},
+		{"QHD Entities",	"maps/dm2.ent"},
+		{"Vispatches",		"maps/dm1.vis"},
+	};
+	extern cvar_t vid_renderer;
+	char missing[256];
+	size_t i;
+
+	if (qrenderer == QR_OPENGL)
+	{	//couldn't start vulkan, so we're back on the old renderer. don't try it again on every launch.
+		Con_Printf(CON_WARNING"Vulkan isn't available, so the QHD preset is using OpenGL. Lit and volumetric fog need Vulkan.\n");
+		Cvar_ForceSet(&vid_renderer, "gl");
+	}
+
+	*missing = 0;
+	for (i = 0; i < countof(packs); i++)
+	{
+		if (!COM_FCheckExists(packs[i].file))
+		{
+			Q_strncatz(missing, packs[i].title, sizeof(missing));
+			Q_strncatz(missing, "\n", sizeof(missing));
+		}
+	}
+	if (*missing)
+		Menu_Prompt(M_QHDPackages_Callback, NULL, va("The QHD preset is for use with\nthe QHD packages. Not installed:\n\n%s", missing), "Get them", NULL, "Later", true);
 }
 
 void FPS_Preset_f (void)
@@ -1495,6 +1670,11 @@ void FPS_Preset_f (void)
 	{
 		arg += 8;
 		doreload = false;
+		if (!strcmp(arg, "qhdcheck"))
+		{
+			M_Preset_CheckQHD();
+			return;
+		}
 	}
 	else
 	{
@@ -1521,7 +1701,9 @@ void FPS_Preset_f (void)
 	{
 		if (!stricmp(builtinpresets[i].name, arg))
 		{
-			if (doreload && builtinpresets[i].dorestart)
+			if (builtinpresets[i].dorestart == 2)
+				Cbuf_InsertText("\nfs_restart\nvid_restart\nfps_preset builtin_qhdcheck\n", RESTRICT_LOCAL, false);
+			else if (doreload && builtinpresets[i].dorestart)
 				Cbuf_InsertText("\nfs_restart\nvid_reload\n", RESTRICT_LOCAL, false);
 			Cbuf_InsertText(builtinpresets[i].settings, RESTRICT_LOCAL, false);
 			return;

@@ -170,7 +170,7 @@ jobs:
           It includes both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
             Vulkan: setrenderer vk
             OpenGL: setrenderer gl
-          To start in Vulkan: open /Applications/FTE-Forked.app --args +vid_renderer vk
+          To start in Vulkan: open /Applications/FTE-Forked.app --args +set vid_renderer vk
 
           Installing:
           1. Unzip it and move FTE-Forked.app to your Applications folder.
@@ -211,27 +211,20 @@ jobs:
           (use the regular fteqw-linux64 build for those).
 
           Includes both renderers:
-            ./fteqw64-znver4 +vid_renderer vk     (Vulkan)
-            ./fteqw64-znver4 +vid_renderer gl     (OpenGL)
+            ./fteqw64-znver4 +set vid_renderer vk     (Vulkan)
+            ./fteqw64-znver4 +set vid_renderer gl     (OpenGL)
           On a Wayland desktop both run natively on Wayland (no XWayland); on X11 they use X11.
           To force one: vid_renderer wlvk / wlgl (Wayland) or xvk / egl (X11).
 
           chmod +x fteqw64-znver4 first if your unzip tool dropped the executable bit.
 
-          id1/fte.cfg holds the default settings. Unzipping over an existing install replaces your own
-          fte.cfg with it, so leave that file out if you want to keep your settings.
+          Your settings are saved in id1/fte.cfg. Unzipping a newer build over this one keeps them.
 
           fteqw64-znver4-debug is the same build with debug symbols. If the game crashes, run that one under gdb
           so the backtrace has function names:
-            gdb -batch -ex run -ex bt --args ./fteqw64-znver4-debug +vid_renderer vk
+            gdb -batch -ex run -ex bt --args ./fteqw64-znver4-debug +set vid_renderer vk
           EOF
           ls -la
-
-      - name: Add the default Linux settings
-        if: matrix.fte_target == 'linux64'
-        run: |
-          mkdir -p engine/release/id1
-          install -m 644 dist/linux/fte.cfg engine/release/id1/fte.cfg
 
       - name: Get version
         id: version
@@ -243,7 +236,6 @@ jobs:
           name: fteqw-${{ matrix.name }}-${{ steps.version.outputs.short_sha }}
           path: |
             engine/release/fte*
-            engine/release/id1/fte.cfg
             !engine/release/*.db
           compression-level: 9
 

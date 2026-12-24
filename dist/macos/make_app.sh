@@ -45,18 +45,16 @@ if [ -n "$EXTRA_BIN" ]; then
 	cp "$EXTRA_BIN" "$APP/Contents/MacOS/"
 	chmod 755 "$APP/Contents/MacOS/$(basename "$EXTRA_BIN")"
 fi
-# default settings, in id1 where the engine reads and saves its config.
+# id1 is where the game data goes, and where the engine saves its config. the default settings are built into the engine.
 mkdir -p "$APP/Contents/Resources/id1"
-cp "$HERE/fte.cfg" "$APP/Contents/Resources/id1/fte.cfg"
-chmod 644 "$APP/Contents/Resources/id1/fte.cfg"
-# QuakeWorld gamecode (built from the GPL Quake source release), for hosting QuakeWorld-rules games (fte.cfg itself uses progs.dat).
+# QuakeWorld gamecode (built from the GPL Quake source release), for hosting QuakeWorld-rules games (the default is progs.dat).
 cp "$HERE/qwprogs.dat" "$APP/Contents/Resources/id1/qwprogs.dat"
 chmod 644 "$APP/Contents/Resources/id1/qwprogs.dat"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cat > "$APP/Contents/Resources/id1/copy_pak0_and_pak1_here.txt" <<'EOF'
 Copy pak0.pak and pak1.pak from the id1 folder of your Quake install (Steam, GOG or CD)
 into this folder. Copy the files themselves rather than the whole id1 folder: replacing
-this folder would delete the settings and game files that come with the app.
+this folder would delete your settings and the game files that come with the app.
 
 The file names must be lower case: pak0.pak and pak1.pak.
 EOF
@@ -68,7 +66,7 @@ FTE-Forked.app keeps its game data inside the app:
   3. Right-click FTE-Forked.app, choose Show Package Contents, open Contents/Resources/id1,
      and copy pak0.pak and pak1.pak from your Quake install's id1 folder into it.
      Copy the files, not the whole id1 folder: replacing the app's id1 folder would
-     delete the settings and game files that come with it. (If you open the app
+     delete your settings and the game files that come with it. (If you open the app
      without the pak files, it opens Contents/Resources for you.)
 
 Do step 2 before step 3: macOS checks a downloaded app's contents on first launch,
