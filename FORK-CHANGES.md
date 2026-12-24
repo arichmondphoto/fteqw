@@ -73,7 +73,7 @@ The short version; each item is described in its section below.
 35. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
 36. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
 37. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
-38. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
+38. **Vulkan via MoltenVK, and a native Metal renderer** (`vid_renderer metal`), switchable in game; the only Mac build.
 39. **HTTPS works** through Apple's TLS.
 40. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
@@ -101,12 +101,12 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with OpenGL **and** Vulkan (via a bundled MoltenVK), switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with Vulkan (via a bundled MoltenVK), Metal and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Releases** *(2526668, 219a77a, e386dad)*:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
 - Three zips, each with a `README.txt` explaining how to install:
-  - **macOS:** `FTE-Forked.app` (Apple Silicon, OpenGL and Vulkan through MoltenVK).
+  - **macOS:** `FTE-Forked.app` (Apple Silicon, with Vulkan through MoltenVK, Metal and OpenGL).
   - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), an `id1` folder for the pak files, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
   - **Windows 64:** `fte-forked64.exe` and an `id1` folder for the pak files.
 - Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `CFLAGS`).
@@ -141,6 +141,11 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **Vulkan through MoltenVK**, in the `macOS-arm64` build. It's the default. `vid_renderer gl` then `vid_restart` switches to OpenGL. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
+- **Native Metal renderer.** Choose **Metal** in Options > Video Options > Renderer, or `vid_renderer metal` then `vid_restart`. It talks to macOS directly, without MoltenVK. Vulkan is still the default. *(3ecd0b7, f792434, 6d4defb)*
+  - It has everything the Vulkan renderer has, including lit and volumetric fog, ambient occlusion, bloom and present skipping, because it shares that renderer's code. `engine/metal/mtl_vulkan.m` supplies the Vulkan functions that the game uses, written for Metal.
+  - On a MacBook with an M5, with the QHD preset's effects and VSync off, it ran DM3 at 388 fps against Vulkan's 349 in a hallway, and 368 against 351 over the water.
+  - The shaders are converted ahead of time by `tools/metal-shaders/build.sh`, which has to be run again after changing a Vulkan shader. Mods that bring their own Vulkan shaders need the Vulkan renderer.
+  - Small passes are sent to the GPU together.
 - **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
 - **Typing in menu text boxes works** with SDL builds, for example the player name and the frame limiter fields. *(7df4e22)*
 - **The menu mouse cursor lines up on Retina displays.** SDL reports the mouse position in points, and it's now converted to pixels. *(98f986c)*

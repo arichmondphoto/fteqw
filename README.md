@@ -18,11 +18,11 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 - Mods can draw to textures, as they can in OpenGL
 - Fixes for crashes, renderer switching and incorrect rendering
 
-**Fog** (Vulkan)
+**Fog** (Vulkan and Metal)
 - Lit fog: torches, lamps, lava, rockets and explosions light the fog, and walls block the light
 - Volumetric fog: patchy, drifting and thicker near the floor
 
-**Lighting** (Vulkan and OpenGL)
+**Lighting** (every renderer)
 - A new bloom system that replaces FTEQW's old one. Glows keep their own color and fade smoothly, for much less work.
 - Ambient occlusion, including a directional mode (SSDO) that only blocks light from the covered side
 - Smoother shading on Quake's original models
@@ -34,6 +34,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 
 **Platforms**
 - A self-contained Mac app for Apple Silicon
+- A native Metal renderer for Macs, 5 to 11% faster than Vulkan in a test on an M5. It's new, so Vulkan is still the default.
 - Native Wayland on Linux, in both renderers
 
 **Easier to set up**
