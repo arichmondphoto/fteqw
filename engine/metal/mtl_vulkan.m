@@ -966,10 +966,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateShaderModule(VkDevice dev, const
 	uint64_t h = MTL_HashSPIRV(info->pCode, info->codeSize);
 	FTEShader *s = [FTEShader new];
 	size_t i;
-	//temporary, for comparing the 16-bit versions with the others. they come last, so they win.
-	bool usehalf = Cvar_Get("mtl_half", "1", 0, "Developer")->ival;
 	for (i = 0; i < countof(mtl_shadersrc); i++)
-		if (mtl_shadersrc[i].hash == h && (usehalf || !strstr(mtl_shadersrc[i].name, ".half")))
+		if (mtl_shadersrc[i].hash == h)
 			s->src = &mtl_shadersrc[i];
 	*out = NEWHANDLE(VkShaderModule, s);
 	return VK_SUCCESS;	//(if it's missing then we complain when it gets used)

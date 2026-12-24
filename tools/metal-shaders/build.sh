@@ -17,4 +17,4 @@ if [ ! -f "$T/b/libspirv-cross-msl.a" ]; then
 fi
 "${CXX:-c++}" -std=c++11 -O1 -o "$T/convert" -I"$T/SPIRV-Cross" convert.cpp "$T/b/libspirv-cross-msl.a" "$T/b/libspirv-cross-glsl.a" "$T/b/libspirv-cross-core.a"
 [ -z "$1" ] || { mkdir -p "$1"; set -- -d "$1"; }
-"$T/convert" ../../engine/metal/mtl_shaders.h "$@" ../../engine/shaders/vulkanblobs/*.fvb half/*.metal
+"$T/convert" ../../engine/metal/mtl_shaders.h "$@" ../../engine/shaders/vulkanblobs/*.fvb
