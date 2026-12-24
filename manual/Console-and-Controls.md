@@ -37,4 +37,4 @@ Press Tab to complete a name. Some settings only change after `vid_restart`.
 
 Settings save by themselves. That's **Options > Auto-save Settings**, or `cfg_save_auto`. To save now, type `cfg_save`.
 
-Commands in `id1/autoexec.cfg` run every time the game starts, after your saved settings.
+Commands in `id1/autoexec.cfg` run every time the game starts, after your saved settings. See [Config files](Config-Files).

@@ -8,11 +8,12 @@
 | No fog | Install QHD Entities. Lit and volumetric fog need Vulkan. |
 | Fog options are greyed out | Switch to Vulkan. |
 | Can't see through water | Install Vispatches and set `r_wateralpha 0.65`. |
+| It opens in a window, or you walk instead of run | An old `config.cfg` from another engine. See [Config files](Config-Files). |
 | A setting won't stick | Use `seta`, such as `seta cl_gunz -3`. |
 | Everything's too dark or bright | Adjust **Gamma** in Video Options. |
 | Slow | See [Performance](Performance). |
 | Settings are in a mess | **Options > Reset to defaults** |
 
-**To start fresh,** quit and rename `id1/fte.cfg` (and `fte/fte.cfg`, if you have one). The game makes a new one.
+**To start fresh,** see [Config files](Config-Files#starting-fresh).
 
 **To report a problem,** type `condump log.txt` straight after it happens. Send that file from the `fte` folder, a screenshot (F12), and what the `version` command says.

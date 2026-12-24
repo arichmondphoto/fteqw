@@ -15,6 +15,7 @@ FTE-Forked is a fork of the FTE Quake engine for macOS, Linux and Windows. This 
 
 **Playing**
 - [Console and controls](Console-and-Controls)
+- [Config files](Config-Files)
 - [Playing online](Playing-Online)
 - [Troubleshooting](Troubleshooting)
 

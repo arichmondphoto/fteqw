@@ -8,6 +8,7 @@
 - [Fog](Fog)
 - [Performance](Performance)
 - [Console and controls](Console-and-Controls)
+- [Config files](Config-Files)
 - [Playing online](Playing-Online)
 - [Troubleshooting](Troubleshooting)
 
