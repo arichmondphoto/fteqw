@@ -1,6 +1,6 @@
 # FTE-Forked
 
-A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked is a fork of the [FTEQW](https://fteqw.org) engine with a reworked Vulkan renderer, light-filled fog, new lighting and a proper Mac app.
+A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked is a fork of the [FTEQW](https://fteqw.org) engine with a reworked Vulkan renderer, a native Metal one for Macs, light-filled fog, new lighting and a proper Mac app.
 
 ![The original game compared with FTE-Forked and the QHD packs](documentation/images/qhd-fog-before-after.gif)
 
@@ -11,12 +11,16 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 ## What's new in this fork
 
 **Vulkan renderer**
-- Now the default on every platform, including Macs, where it runs on Metal through MoltenVK
+- The default on Linux and Windows
 - Lighting and color that match OpenGL, including light direction on walls, flickering lights and sRGB
 - Present skipping, which gets past the frame rate limit macOS puts on games (321 fps against 202 in a test on a MacBook Air)
 - Cheaper moving lights and fewer trips to the graphics driver
 - Mods can draw to textures, as they can in OpenGL
 - Fixes for crashes, renderer switching and incorrect rendering
+
+**Metal renderer** (Mac)
+- Built for this fork and the default on Macs, 5 to 11% faster than Vulkan in a test on an M5
+- Draws everything the Vulkan renderer does, without MoltenVK in between
 
 **Fog** (Vulkan and Metal)
 - Lit fog: torches, lamps, lava, rockets and explosions light the fog, and walls block the light
@@ -34,7 +38,6 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 
 **Platforms**
 - A self-contained Mac app for Apple Silicon
-- A native Metal renderer for Macs, 5 to 11% faster than Vulkan in a test on an M5. It's new, so Vulkan is still the default.
 - Native Wayland on Linux, in both renderers
 
 **Easier to set up**

@@ -1,6 +1,7 @@
 FTE-Forked @VERSION@ for macOS (Apple Silicon, macOS 11 or later)
 
-FTE-Forked.app has both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
+FTE-Forked.app has three renderers: Metal (the default), Vulkan running on Metal through the bundled MoltenVK,
+and OpenGL. Change it in Options > Video Options > Renderer.
 
 Installing:
 1. Move FTE-Forked.app to your Applications folder.

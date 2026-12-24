@@ -15,7 +15,7 @@
 
 ## The QHD preset
 
-It switches to Vulkan and turns on:
+It switches to Vulkan, or Metal on a Mac, and turns on:
 - high-definition textures, normal maps and skins
 - Modern FPS particles
 - [bloom, directional occlusion and per-pixel lighting](Lighting)
@@ -25,7 +25,7 @@ It switches to Vulkan and turns on:
 
 It's a complete setup, so it looks and plays the same whatever settings you had before. It leaves your name, colors, keys and sound device alone. If you change something afterwards, such as mouse speed, your change is kept until you choose the preset again.
 
-If a needed pack is missing, the game lists it and offers to take you to Updates. If Vulkan isn't available, the preset uses OpenGL, with standard fog.
+If a needed pack is missing, the game lists it and offers to take you to Updates. If neither is available, the preset uses OpenGL, with standard fog.
 
 The Mac version differs slightly: it runs at your desktop's size, draws the 3D view at 75% and uses [present skipping](Renderers#present-skipping). On Linux and Windows, the preset leaves your resolution alone.
 

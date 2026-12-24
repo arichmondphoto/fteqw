@@ -172,7 +172,8 @@ jobs:
         run: |
           cat <<EOF > engine/release/fte_macos.txt
           FTE-Forked.app (fteqw-macOS-arm64.app.zip), Apple Silicon, macOS 11 or later, no homebrew needed.
-          It includes both renderers: OpenGL, and Vulkan running on Metal through the bundled MoltenVK.
+          It includes three renderers: Metal (the default), Vulkan through the bundled MoltenVK, and OpenGL.
+            Metal:  setrenderer metal
             Vulkan: setrenderer vk
             OpenGL: setrenderer gl
           To start in Vulkan: open /Applications/FTE-Forked.app --args +set vid_renderer vk

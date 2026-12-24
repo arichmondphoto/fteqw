@@ -1,6 +1,6 @@
 # Lighting
 
-These work in both Vulkan and OpenGL. The QHD preset sets them all.
+These work in every renderer. The QHD preset sets them all.
 
 ## Bloom
 

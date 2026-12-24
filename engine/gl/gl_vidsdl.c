@@ -1116,6 +1116,19 @@ static qboolean VKVID_EnumerateDevices(void *usercontext, void(*callback)(void *
     ret = VK_EnumerateDevices(usercontext, callback, "Vulkan-SDL-", vkGetInstanceProcAddr);
     return ret;
 }
+#ifdef METAL_SDL
+//on macs, metal is what an unset vid_renderer gets. vulkan is the first thing to try if that won't start, then opengl (which is 1).
+static int VKVID_GetPriority(void)
+{
+	return 2;
+}
+static int MTLVID_GetPriority(void)
+{
+	return 3;
+}
+#else
+#define VKVID_GetPriority NULL
+#endif
 rendererinfo_t vkrendererinfo =
 {
 	"Vulkan-SDL",
@@ -1172,7 +1185,7 @@ rendererinfo_t vkrendererinfo =
 
 	"no more",
 
-	NULL,	//GetPriority
+	VKVID_GetPriority,
 	SDLVID_EnumerateVideoModes,
 	VKVID_EnumerateDevices,
 	NULL,	//MayRefresh
@@ -1234,7 +1247,7 @@ rendererinfo_t metalrendererinfo =
 
 	"no more",
 
-	NULL,	//GetPriority
+	MTLVID_GetPriority,
 	SDLVID_EnumerateVideoModes,
 	MTLVID_EnumerateDevices,
 	NULL,	//MayRefresh

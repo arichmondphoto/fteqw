@@ -5,8 +5,8 @@ Fog comes from the map. The original maps have none, so install **QHD Entities**
 | Fog | Needs | How to turn it on |
 |---|---|---|
 | **Standard** | Any renderer | On whenever the map has fog |
-| **Volumetric**: patchy, drifting, thicker near the floor | Vulkan | `r_fog_volumetric 1` |
-| **Lit**: torches, lamps, lava, rockets and explosions light the fog, blocked by walls | Vulkan | `r_fog_lit 1` |
+| **Volumetric**: patchy, drifting, thicker near the floor | Vulkan, Metal | `r_fog_volumetric 1` |
+| **Lit**: torches, lamps, lava, rockets and explosions light the fog, blocked by walls | Vulkan, Metal | `r_fog_lit 1` |
 
 They're in **Video Options > Lighting Options** as **Fog Mode** and **Lit Fog**, and are greyed out in OpenGL. The QHD preset turns both on. The other presets leave them off.
 

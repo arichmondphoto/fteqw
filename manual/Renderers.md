@@ -2,14 +2,15 @@
 
 The game can draw with **Vulkan** or **OpenGL**, and on Macs also with **Metal**. They're made to look the same, except that OpenGL has no lit or volumetric fog.
 
-| | Vulkan (default) | Metal | OpenGL |
+| | Metal | Vulkan | OpenGL |
 |---|---|---|---|
-| Runs on | macOS, Linux, Windows | macOS | macOS, Linux, Windows |
+| Runs on | macOS | macOS, Linux, Windows | macOS, Linux, Windows |
+| Default on | macOS | Linux, Windows | |
 | Bloom, ambient occlusion, normal maps | Yes | Yes | Yes |
 | Standard fog | Yes | Yes | Yes |
 | Lit and volumetric fog | Yes | Yes | No |
 | Present skipping | Yes | Yes | No |
-| Mods with their own Vulkan shaders | Yes | No | No |
+| Mods with their own Vulkan shaders | No | Yes | No |
 
 **To switch:** choose one in **Options > Video Options > Renderer**, then **Apply Settings**. Or in the console:
 
@@ -30,7 +31,9 @@ On Windows, add `+set vid_renderer gl` to the end of the shortcut's target.
 
 ## Metal
 
-On a Mac, Vulkan runs through a translator called MoltenVK. The Metal renderer does without it and talks to the Mac's graphics directly. It's new and still being tested, so Vulkan is the default.
+On a Mac, Vulkan runs through a translator called MoltenVK. The Metal renderer does without it and talks to the Mac's graphics directly. It was 5 to 11% faster in a test on an M5, and is the default.
+
+If you've played before, the game keeps the renderer in your saved settings. To change it, choose **Metal** in the menu as above. If something looks wrong in Metal, try Vulkan.
 
 ## Present skipping
 

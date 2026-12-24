@@ -1106,13 +1106,16 @@ const char *presetexec[] =
 
 //settings that depend on the system.
 #ifdef __APPLE__
+	#define PLATFORM_RENDERERNAME "Metal"
 	#define PLATFORM_STARTUP						\
+		"set vid_renderer metal\n"					\
 		"set vid_desktopsettings 1\n"				\
 		"set vid_conautoscale 4\n"					\
 		"set vid_hardwaregamma 1\n"				\
 		"set r_renderscale 0.75\n"					\
 		"set vk_presentskip 1\n"	//gets past the compositor's framerate limit.
 	#define PLATFORM_QHD							\
+		"seta vid_renderer metal\n"				\
 		"seta vid_desktopsettings 1\n"			\
 		"seta vid_width 0\n"						\
 		"seta vid_height 0\n"						\
@@ -1121,7 +1124,9 @@ const char *presetexec[] =
 		"seta r_renderscale 0.75\n"				\
 		"seta vk_presentskip 1\n"
 #else
+	#define PLATFORM_RENDERERNAME "Vulkan"
 	#define PLATFORM_STARTUP						\
+		"set vid_renderer vk\n"					\
 		"set vid_desktopsettings 0\n"				\
 		"set vid_width 1920\n"						\
 		"set vid_height 1080\n"					\
@@ -1130,6 +1135,7 @@ const char *presetexec[] =
 		"set r_renderscale 1\n"					\
 		"set vk_presentskip 0\n"
 	#define PLATFORM_QHD	/*(the resolution is left alone)*/	\
+		"seta vid_renderer vk\n"					\
 		"seta vid_conautoscale 0\n"				\
 		"seta vid_hardwaregamma 2\n"				\
 		"seta r_renderscale 1\n"					\
@@ -1149,7 +1155,6 @@ struct
 		//run by the game's built-in config (see QCFG in fs.c) before default.cfg and the user's fte.cfg, so anything saved wins.
 		//they become the cvars' defaults too, so 'Reset to defaults' comes back to them.
 		//only things that work without any packages belong here. the rest of the look is the qhd preset.
-		"set vid_renderer vk\n"
 		"set vid_fullscreen 1\n"
 		"set vid_bpp 32\n"
 		"set vid_srgb 1\n"
@@ -1174,7 +1179,6 @@ struct
 		//(eg: a config.cfg from another engine, with its own movement speeds, window size and gamma).
 		//left out: names, colours, keys, audio devices, voice chat, downloads, and anything for servers.
 		"seta m_preset_chosen 1\n"
-		"seta vid_renderer vk\n"
 		//view, status bar and menus
 		"seta cl_bob 0\n"
 		"seta cl_bobmodel 0\n"
@@ -1738,7 +1742,7 @@ void M_Menu_Preset_f (void)
 	{
 		MB_REDTEXT("Please Choose Preset", true),
 		MB_TEXT("^Ue080^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue082", true),
-		MB_CONSOLECMDRETURN("^7qhd (needs QHD packs)",	"fps_preset qhd\n",			"The full QHD look. For use with the QHD packages only: install them from Updates and Packages first. Uses Vulkan. Also sets things like mouse speed and sound levels.", qhdoption),
+		MB_CONSOLECMDRETURN("^7qhd (needs QHD packs)",	"fps_preset qhd\n",			"The full QHD look. For use with the QHD packages only: install them from Updates and Packages first. Uses "PLATFORM_RENDERERNAME". Also sets things like mouse speed and sound levels.", qhdoption),
 		MB_CONSOLECMDRETURN("^7simple  (untextured)",	"fps_preset 286\n",			"Lacks textures, particles, pretty much everything.", presetoption[0]),
 			MB_CHECKBOXCVAR("anim snapping", r_nolerp, 0),
 		MB_CONSOLECMDRETURN("^7fast (qw deathmatch)",	"fps_preset fast\n",		"Fullscreen effects off to give consistant framerates", presetoption[1]),
@@ -1816,8 +1820,8 @@ static void M_Preset_CheckQHD(void)
 	size_t i;
 
 	if (qrenderer == QR_OPENGL)
-	{	//couldn't start vulkan, so we're back on the old renderer. don't try it again on every launch.
-		Con_Printf(CON_WARNING"Vulkan isn't available, so the QHD preset is using OpenGL. Lit and volumetric fog need Vulkan.\n");
+	{	//couldn't start vulkan or metal, so we're back on the old renderer. don't try it again on every launch.
+		Con_Printf(CON_WARNING PLATFORM_RENDERERNAME" isn't available, so the QHD preset is using OpenGL, which has no lit or volumetric fog.\n");
 		Cvar_ForceSet(&vid_renderer, "gl");
 	}
 
@@ -2525,8 +2529,8 @@ void M_Menu_Lighting_f (void)
 			MB_SLIDER("  AO Resolution", r_ssao_scale, 0.25, 1, 0.25, "Resolution of the occlusion buffers relative to the screen. 0.5 is a good balance, 1 is sharpest."),
 #endif
 #ifdef VKQUAKE
-			MB_COMBOCVARRETURN("Fog Mode", r_fog_volumetric, fogmodeopts, fogmodevalues, fogitems[0], "Experimental, Vulkan only. Standard is the map's normal fog. Volumetric makes the fog's thickness vary through the space (thicker low down, drifting slowly). Greyed out with other renderers, which always use standard fog."),
-			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan only. Lights shine into the fog in their own colour, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
+			MB_COMBOCVARRETURN("Fog Mode", r_fog_volumetric, fogmodeopts, fogmodevalues, fogitems[0], "Experimental, Vulkan and Metal only. Standard is the map's normal fog. Volumetric makes the fog's thickness vary through the space (thicker low down, drifting slowly). Greyed out with other renderers, which always use standard fog."),
+			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan and Metal only. Lights shine into the fog in their own colour, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
 			MB_SLIDERRETURN("  Lit Fog Strength", r_fog_lit_strength, 0, 10, 0.5, "How brightly lights show up in lit fog.", fogitems[2]),
 			MB_SLIDERRETURN("  Moving Lights", r_fog_lit_dlights, 0, 4, 1, "How many moving lights (muzzle flashes, rockets, explosions) light the fog. Each one costs a shadowmap every frame.", fogitems[3]),
 #endif

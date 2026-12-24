@@ -73,7 +73,7 @@ The short version; each item is described in its section below.
 35. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
 36. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
 37. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
-38. **Vulkan via MoltenVK, and a native Metal renderer** (`vid_renderer metal`), switchable in game; the only Mac build.
+38. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
 39. **HTTPS works** through Apple's TLS.
 40. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
@@ -101,12 +101,12 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with Vulkan (via a bundled MoltenVK), Metal and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with Metal (the default), Vulkan (via a bundled MoltenVK) and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Releases** *(2526668, 219a77a, e386dad)*:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
 - Three zips, each with a `README.txt` explaining how to install:
-  - **macOS:** `FTE-Forked.app` (Apple Silicon, with Vulkan through MoltenVK, Metal and OpenGL).
+  - **macOS:** `FTE-Forked.app` (Apple Silicon, with Metal, Vulkan through MoltenVK, and OpenGL).
   - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), an `id1` folder for the pak files, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
   - **Windows 64:** `fte-forked64.exe` and an `id1` folder for the pak files.
 - Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `CFLAGS`).
@@ -138,10 +138,10 @@ The GitHub Actions builds (`make-*` jobs) produce:
     - `copy_pak0_and_pak1_here.txt`, saying what to add. The default settings are built into the game.
   - **Where settings and saves go:** settings in the app's `id1` folder, saved games and screenshots in the `fte` folder next to it, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
   - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the contents of the old app's `id1` and `fte` folders across. Copy those out before replacing the old app.
-- **Vulkan through MoltenVK**, in the `macOS-arm64` build. It's the default. `vid_renderer gl` then `vid_restart` switches to OpenGL. *(1d08a74, 93d8ae4, 9eeb8fe)*
+- **Vulkan through MoltenVK**, in the `macOS-arm64` build. It was the default before the Metal renderer. `vid_renderer vk` or `vid_renderer gl` then `vid_restart` switches to it or OpenGL. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
-- **Native Metal renderer.** Choose **Metal** in Options > Video Options > Renderer, or `vid_renderer metal` then `vid_restart`. It talks to macOS directly, without MoltenVK. Vulkan is still the default. *(3ecd0b7, f792434, 6d4defb)*
+- **Native Metal renderer**, the default on Macs. It talks to macOS directly, without MoltenVK. If it can't start, the game tries Vulkan, then OpenGL. A renderer that's already saved in your settings is kept: to change it, choose **Metal** in Options > Video Options > Renderer, or type `vid_renderer metal` then `vid_restart`. *(3ecd0b7, f792434, 6d4defb)*
   - It has everything the Vulkan renderer has, including lit and volumetric fog, ambient occlusion, bloom and present skipping, because it shares that renderer's code. `engine/metal/mtl_vulkan.m` supplies the Vulkan functions that the game uses, written for Metal.
   - On a MacBook with an M5, with the QHD preset's effects and VSync off, it ran DM3 at 388 fps against Vulkan's 349 in a hallway, and 368 against 351 over the water.
   - The shaders are converted ahead of time by `tools/metal-shaders/build.sh`, which has to be run again after changing a Vulkan shader. Mods that bring their own Vulkan shaders need the Vulkan renderer.
@@ -273,12 +273,12 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
 
 ## Settings, presets and manual
 
-- **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan, normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and see-through water. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d)*
+- **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan (Metal on Macs), normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and see-through water. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d)*
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
   - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colours, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
-  - Everywhere: Vulkan, fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
+  - Everywhere: Vulkan (Metal on Macs), fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
   - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
 - **`sv_progs` is blank by default**, so the game picks `progs.dat` or a mod's `qwprogs.dat` itself. The Mac app no longer includes a `qwprogs.dat`. *(f5e0d75)*
 - **Every setting and command now has a description**, shown in the console and by `apropos`. About 540 settings and 376 commands had none. *(1828344 and later)*
