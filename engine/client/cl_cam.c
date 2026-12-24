@@ -1364,12 +1364,12 @@ void CL_InitCam(void)
 //	Cvar_Register (&cl_camera_maxyaw, cl_spectatorgroup);
 //	Cvar_Register (&cl_selfcam, cl_spectatorgroup);
 
-	Cmd_AddCommand("autotrack", Cam_AutoTrack_f);	//reset it, if they jumped or something.
-	Cmd_AddCommand("track", Cam_Track_f);
-	Cmd_AddCommand("track1", Cam_Track1_f);
-	Cmd_AddCommand("track2", Cam_Track2_f);
-	Cmd_AddCommand("track3", Cam_Track3_f);
-	Cmd_AddCommand("track4", Cam_Track4_f);
+	Cmd_AddCommandD("autotrack", Cam_AutoTrack_f, "Choose who to follow automatically as a spectator: auto, high (the top player), killer, mod, user or off.");	//reset it, if they jumped or something.
+	Cmd_AddCommandD("track", Cam_Track_f, "Spectate a player: track <userid|name|off>. With several names, each split-screen view follows one.");
+	Cmd_AddCommandD("track1", Cam_Track1_f, "Pick who the first split-screen view spectates: track1 <userid|name|off>.");
+	Cmd_AddCommandD("track2", Cam_Track2_f, "Pick who the second split-screen view spectates: track2 <userid|name|off>.");
+	Cmd_AddCommandD("track3", Cam_Track3_f, "Pick who the third split-screen view spectates: track3 <userid|name|off>.");
+	Cmd_AddCommandD("track4", Cam_Track4_f, "Pick who the fourth split-screen view spectates: track4 <userid|name|off>.");
 }
 
 

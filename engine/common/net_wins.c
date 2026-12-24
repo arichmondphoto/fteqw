@@ -10516,7 +10516,7 @@ void NET_Init (void)
 
 #if defined(HAVE_SSL)
 #ifdef _DEBUG
-	Cmd_AddCommand("tls_provider_test", TLS_Provider_Test_f);
+	Cmd_AddCommandD("tls_provider_test", TLS_Provider_Test_f, "Developers: test the encryption libraries.");
 #endif
 	Cvar_Register(&tls_provider, "networking");
 	Cvar_Register(&tls_ignorecertificateerrors, "networking");
@@ -10547,11 +10547,11 @@ void NET_Init (void)
 
 
 #ifdef HAVE_SERVER
-	Cmd_AddCommand("sv_addport", SVNET_AddPort_f);
+	Cmd_AddCommandD("sv_addport", SVNET_AddPort_f, "When hosting, listen on another address: sv_addport <address> [name]. On its own, lists them.");
 #endif
 #ifdef HAVE_CLIENT
 	Cvar_Register(&cl_delay_packets, "networking");
-	Cmd_AddCommand("cl_addport", NET_ClientPort_f);
+	Cmd_AddCommandD("cl_addport", NET_ClientPort_f, "List the network ports your game is using.");
 #endif
 
 //	Cvar_Register (&net_upnpigp, "networking");

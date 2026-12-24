@@ -9215,12 +9215,12 @@ void Terr_Init(void)
 	Cvar_Register(&mod_terrain_networked, "Terrain");
 	Cvar_Register(&mod_terrain_defaulttexture, "Terrain");
 	Cvar_Register(&mod_terrain_savever, "Terrain");
-	Cmd_AddCommand("mod_terrain_save", Mod_Terrain_Save_f);
-	Cmd_AddCommand("mod_terrain_reload", Mod_Terrain_Reload_f);
+	Cmd_AddCommandD("mod_terrain_save", Mod_Terrain_Save_f, "Map makers: save changes to a terrain map: mod_terrain_save [name].");
+	Cmd_AddCommandD("mod_terrain_reload", Mod_Terrain_Reload_f, "Map makers: reload a terrain map: mod_terrain_reload [name].");
 #ifdef HAVE_CLIENT
 //	Cmd_AddCommandD("mod_terrain_export", Mod_Terrain_Export_f, "Export a raw heightmap");
 //	Cmd_AddCommandD("mod_terrain_import", Mod_Terrain_Import_f, "Import a raw heightmap");
-	Cmd_AddCommand("mod_terrain_create", Mod_Terrain_Create_f);
+	Cmd_AddCommandD("mod_terrain_create", Mod_Terrain_Create_f, "Map makers: make a new terrain map: mod_terrain_create <name> [options].");
 	Cmd_AddCommandD("mod_terrain_convert", Mod_Terrain_Convert_f, "mod_terrain_convert [mapname] [texkill]\nConvert a terrain to the current format. If texkill is specified, only tiles with the named texture will be converted, and tiles with that texture will be stripped. This is a slow operation.");
 
 	Cvar_Register(&mod_terrain_sundir, "Terrain");

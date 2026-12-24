@@ -110,8 +110,8 @@ static cvar_t	joy_anglesens[3] =
 static cvar_t	joy_movesens[3] =
 {
 	CVARD("joyforwardsensitivity", "1.0", "How fast the gamepad moves you forwards."),
-	CVAR("joysidesensitivity", "1.0"),
-	CVAR("joyupsensitivity", "1.0")
+	CVARD("joysidesensitivity", "1.0", "How fast the gamepad moves you sideways."),
+	CVARD("joyupsensitivity", "1.0", "How fast the gamepad moves you up and down.")
 };
 //comments on threshholds comes from microsoft's xinput docs.
 static cvar_t	joy_anglethreshold[3] =
@@ -124,8 +124,8 @@ static cvar_t	joy_anglethreshold[3] =
 static cvar_t	joy_movethreshold[3] =
 {
 	CVARD("joyforwardthreshold", "0.17", "How far the gamepad's stick has to move forwards or back before it counts, from 0 to 1."),//7849/32767 (left thumb)
-	CVAR("joysidethreshold", "0.17"),	//7849/32767 (left thumb)
-	CVAR("joyupthreshold", "0.118"),	//30/255	 (trigger)
+	CVARD("joysidethreshold", "0.17", "The gamepad's dead zone for moving sideways: how much of the stick's movement to ignore, from 0 to 1."),	//7849/32767 (left thumb)
+	CVARD("joyupthreshold", "0.118", "The gamepad's dead zone for moving up and down: how much of the movement to ignore, from 0 to 1."),	//30/255	 (trigger)
 };
 
 static cvar_t joy_exponent = CVARD("joyexponent", "1", "Scales joystick/controller sensitivity non-linearly to increase precision in the center.\nA value of 1 is linear.");
@@ -392,7 +392,7 @@ void IN_Init(void)
 	Cvar_Register (&joy_radialdeadzone, "input controls");
 	Cvar_Register (&in_skipplayerone, "input controls");
 
-	Cmd_AddCommand ("in_deviceids", IN_DeviceIDs_f);
+	Cmd_AddCommandD ("in_deviceids", IN_DeviceIDs_f, "List input devices, or choose which player one controls: in_deviceids <type> <new id> <device name>.");
 
 	INS_Init();
 }

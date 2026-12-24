@@ -9,13 +9,13 @@ static void QDECL Log_Name_Callback (struct cvar_s *var, char *oldvalue);
 // cvars
 #define CONLOGGROUP "Console logging"
 cvar_t		log_enable[LOG_TYPES]	= {	CVARFD("log_enable", "0", CVAR_NOTFROMSERVER, "Save everything in the console to a file. See log_name."),
-										CVARF("log_enable_players", "0", CVAR_NOTFROMSERVER),
-										CVARF("log_enable_rcon", "1", CVAR_NOTFROMSERVER)
+										CVARFD("log_enable_players", "0", CVAR_NOTFROMSERVER, "Save who joins and leaves the server to a file. See log_name_players."),
+										CVARFD("log_enable_rcon", "1", CVAR_NOTFROMSERVER, "Save the rcon commands sent to the server to a file. See log_name_rcon.")
 								};
 cvar_t		log_name[LOG_TYPES] = { CVARFCD("log_name", "qconsole", CVAR_NOTFROMSERVER, Log_Name_Callback, "The console log's file name, without .log."),
-									CVARFC("log_name_players", "players", CVAR_NOTFROMSERVER, Log_Name_Callback),
-									CVARFC("log_name_rcon", "rcon", CVAR_NOTFROMSERVER, Log_Name_Callback)};
-cvar_t		log_dir_var = CVARAFC("log_dir", "", "sv_logdir", CVAR_NOTFROMSERVER, Log_Dir_Callback);
+									CVARFCD("log_name_players", "players", CVAR_NOTFROMSERVER, Log_Name_Callback, "The player log's file name, without .log."),
+									CVARFCD("log_name_rcon", "rcon", CVAR_NOTFROMSERVER, Log_Name_Callback, "The rcon log's file name, without .log.")};
+cvar_t		log_dir_var = CVARAFCD("log_dir", "", "sv_logdir", CVAR_NOTFROMSERVER, Log_Dir_Callback, "The folder that logs are saved in. Blank is the mod folder. Start it with ./ for a folder next to the game.");
 cvar_t		log_readable = CVARFD("log_readable", "7", CVAR_NOTFROMSERVER, "Bitfield describing what to convert/strip. If 0, exact byte representation will be used.\n&1: Dequakify text.\n&2: Strip special markup.\n&4: Strip ansi control codes.");
 cvar_t		log_developer = CVARFD("log_developer", "0", CVAR_NOTFROMSERVER, "Enables logging of console prints when set to 1. Otherwise unimportant messages will not fill up your log files.");
 cvar_t		log_rotate_files = CVARFD("log_rotate_files", "0", CVAR_NOTFROMSERVER, "How many old console logs to keep. 0 keeps writing to one file.");
@@ -1042,8 +1042,8 @@ void Log_Init(void)
 
 #ifdef IPLOG
 	Cmd_AddCommandD("identify", IPLog_Identify_f, "Looks up a player's ip to see if they're using a different name");
-	Cmd_AddCommand("ipmerge", IPLog_Merge_f);
-	Cmd_AddCommand("ipdump", IPLog_Dump_f);
+	Cmd_AddCommandD("ipmerge", IPLog_Merge_f, "Add a saved log of player names and addresses to the current one: ipmerge <file>.");
+	Cmd_AddCommandD("ipdump", IPLog_Dump_f, "Save the log of player names and addresses: ipdump <file>.");
 	Cvar_Register (&iplog_autodump, CONLOGGROUP);
 #endif
 
@@ -1058,7 +1058,7 @@ void Log_Init(void)
 
 #if defined(HAVE_DTLS) && defined(HAVE_CLIENT)
 	ClearLink(&certlog);
-	Cmd_AddCommand("dtls_untrustall", CertLog_UntrustAll_f);
-	Cmd_AddCommand("dtls_importtrust", CertLog_Import_f);
+	Cmd_AddCommandD("dtls_untrustall", CertLog_UntrustAll_f, "Forget every trusted server certificate.");
+	Cmd_AddCommandD("dtls_importtrust", CertLog_Import_f, "Import the list of servers whose encryption certificates you trust: dtls_importtrust [file].");
 #endif
 }

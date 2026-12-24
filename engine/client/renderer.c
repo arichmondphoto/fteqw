@@ -392,7 +392,7 @@ cvar_t	gl_pbolightmaps						= CVARFD ("gl_pbolightmaps", "1", CVAR_RENDERERLATCH
 
 #if 1
 cvar_t r_tessellation						= CVARAFD  ("r_tessellation", "0", "gl_ati_truform", CVAR_SHADERSYSTEM, "Enables+controls the use of blinn tessellation on the fallback shader for meshes, equivelent to a shader with 'program defaultskin#TESS'. This will look stupid unless the meshes were actually designed for it and have suitable vertex normals.");
-cvar_t gl_ati_truform_type					= CVAR  ("gl_ati_truform_type", "1");
+cvar_t gl_ati_truform_type					= CVARD  ("gl_ati_truform_type", "1", "How curved models are shaded on very old ATI cards, in OpenGL. Has no effect on anything newer.");
 cvar_t r_tessellation_level					= CVARD  ("r_tessellation_level", "5", "How finely r_tessellation divides up models.");
 cvar_t gl_blend2d							= CVARD  ("gl_blend2d", "1", "Does nothing in this version.");
 cvar_t gl_blendsprites						= CVARFD  ("gl_blendsprites", "0", CVAR_SHADERSYSTEM, "Specifies how sprites are blended.\n0: Alpha tested.\n1: Premultiplied blend.\n2: Additive blend.");
@@ -723,7 +723,7 @@ cvar_t	gl_screenangle = CVARD("gl_screenangle", "0", "Turn the whole picture, in
 #endif
 
 #ifdef D3D9QUAKE
-cvar_t d3d9_hlsl							= CVAR("d3d_hlsl", "1");
+cvar_t d3d9_hlsl							= CVARD("d3d_hlsl", "1", "Use shaders. Direct3D 9 only.");
 #endif
 
 #if defined(D3DQUAKE)
@@ -961,24 +961,24 @@ void Renderer_Init(void)
 	qrenderer = QR_NONE;
 
 	r_blockvidrestart = true;
-	Cmd_AddCommand("setrenderer", R_SetRenderer_f);
-	Cmd_AddCommand("vid_restart", R_RestartRenderer_f);
-	Cmd_AddCommand("vid_reload", R_ReloadRenderer_f);
-	Cmd_AddCommand("vid_toggle", R_ToggleFullscreen_f);
+	Cmd_AddCommandD("setrenderer", R_SetRenderer_f, "Switch renderer at once: setrenderer gl or setrenderer vk. On its own, lists the ones you have.");
+	Cmd_AddCommandD("vid_restart", R_RestartRenderer_f, "Restart the graphics, so that changed video settings take effect.");
+	Cmd_AddCommandD("vid_reload", R_ReloadRenderer_f, "Reload textures and models, for settings that need it. Quicker than vid_restart.");
+	Cmd_AddCommandD("vid_toggle", R_ToggleFullscreen_f, "Switch between fullscreen and a window.");
 
 #ifdef RTLIGHTS
 	R_EditLights_RegisterCommands();
 #endif
 
-	Cmd_AddCommand("r_dumpshaders", Shader_WriteOutGenerics_f);
+	Cmd_AddCommandD("r_dumpshaders", Shader_WriteOutGenerics_f, "Save the built-in shaders as files you can edit.");
 	Cmd_AddCommandD("r_profile_report", R_Prof_Report_f, "Prints the average and worst CPU and GPU time of each part of the frame since the last report (needs r_profile 1).");
 	Cvar_Register(&r_profile, "Developer");
-	Cmd_AddCommand("r_remapshader", Shader_RemapShader_f);
-	Cmd_AddCommand("r_showshader", Shader_ShowShader_f);
+	Cmd_AddCommandD("r_remapshader", Shader_RemapShader_f, "Draw one material as another: r_remapshader <from> <to> [time offset]. Needs cheats.");
+	Cmd_AddCommandD("r_showshader", Shader_ShowShader_f, "Show how a texture or material is drawn: r_showshader <name>.");
 	Cmd_AddCommandD("r_shaderlist", Shader_ShaderList_f, "Prints out a list of the currently-loaded shaders.");
 
 #ifdef _DEBUG
-	Cmd_AddCommand("r_showbatches", R_ShowBatches_f);
+	Cmd_AddCommandD("r_showbatches", R_ShowBatches_f, "Developers: list what's drawn in the next frame.");
 #endif
 
 #ifdef SWQUAKE

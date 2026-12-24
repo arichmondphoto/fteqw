@@ -474,8 +474,8 @@ void CL_InitTEnts (void)
 	for (i = 0; i < sizeof(tentsfx)/sizeof(tentsfx[0]); i++)
 		*tentsfx[i].sfx = NULL;
 
-	Cmd_AddCommand("r_effect", CL_AssociateEffect_f);
-	Cmd_AddCommand("r_trail", CL_AssociateEffect_f);
+	Cmd_AddCommandD("r_effect", CL_AssociateEffect_f, "Attach a particle effect to a model: r_effect <model> <effect>. Used in particle files.");
+	Cmd_AddCommandD("r_trail", CL_AssociateEffect_f, "Attach a particle trail to a model: r_trail <model> <trail>. Used in particle files.");
 
 	Cvar_Register (&cl_expsprite, "Temporary entity control");
 	Cvar_Register (&cl_truelightning, "Temporary entity control");

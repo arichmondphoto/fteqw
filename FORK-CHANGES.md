@@ -91,7 +91,7 @@ The short version; each item is described in its section below.
 
 45. **QHD graphics preset**, for use with the QHD packs only.
 46. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
-47. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and descriptions for about 400 settings that had none.
+47. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and a description for every setting and command.
 
 ## Builds and downloads
 
@@ -275,7 +275,7 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
   - Everywhere: Vulkan, fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
   - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
 - **`sv_progs` is blank by default**, so the game picks `progs.dat` or a mod's `qwprogs.dat` itself. The Mac app no longer includes a `qwprogs.dat`. *(f5e0d75)*
-- **397 settings that had no description now have one**, shown in the console and by `apropos`. *(1828344)*
+- **Every setting and command now has a description**, shown in the console and by `apropos`. About 540 settings and 376 commands had none. *(1828344 and later)*
 - **The manual** is at https://github.com/arichmondphoto/fteqw/wiki. The guides are in the `manual` folder, and `.github/workflows/wiki.yml` publishes them from `experimental`. `tools/manual/make_index.py` makes the settings and commands pages from the code. *(1828344, 3035c77)*
 
 ## Known issues

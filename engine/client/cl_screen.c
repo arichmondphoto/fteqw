@@ -273,7 +273,7 @@ extern char cl_screengroup[];
 void CLSCR_Init(void)
 {
 	int i;
-	Cmd_AddCommand("cprint", SCR_CPrint_f);
+	Cmd_AddCommandD("cprint", SCR_CPrint_f, "Show a message in the middle of your own screen: cprint <message>.");
 
 	Cvar_Register(&con_stayhidden, cl_screengroup);
 	Cvar_Register(&scr_loadingrefresh, cl_screengroup);
@@ -3670,7 +3670,7 @@ void SCR_Init (void)
 	Cmd_AddCommandD ("screenshot_vr",SCR_ScreenShot_VR_f, "screenshot_vr <name> [width]\nTakes a spherical stereoscopic panorama image, for viewing with VR displays.");
 	Cmd_AddCommandD ("screenshot_cubemap",SCR_ScreenShot_Cubemap_f, "screenshot_cubemap <name> [size]\nTakes 6 screenshots forming a single cubemap.");
 	Cmd_AddCommandD ("envmap",SCR_ScreenShot_Envmap_f, "Legacy name for the screenshot_cubemap command.");	//legacy 
-	Cmd_AddCommand ("screenshot",SCR_ScreenShot_f);
+	Cmd_AddCommandD ("screenshot",SCR_ScreenShot_f, "Save a picture of the screen: screenshot [name].");
 
 	scr_net = R2D_SafePicFromWad ("net");
 	scr_turtle = R2D_SafePicFromWad ("turtle");

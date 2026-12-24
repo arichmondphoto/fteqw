@@ -1259,10 +1259,10 @@ void Plug_Initialise(qboolean fromgamedir)
 		Cvar_Register(&plug_sbar, "plugins");
 		Cvar_Register(&plug_loaddefault, "plugins");
 
-		Cmd_AddCommand("plug_closeall", Plug_CloseAll_f);
-		Cmd_AddCommand("plug_close", Plug_Close_f);
-		Cmd_AddCommand("plug_load", Plug_Load_f);
-		Cmd_AddCommand("plug_list", Plug_List_f);
+		Cmd_AddCommandD("plug_closeall", Plug_CloseAll_f, "Close every plugin.");
+		Cmd_AddCommandD("plug_close", Plug_Close_f, "Close a plugin: plug_close <name>.");
+		Cmd_AddCommandD("plug_load", Plug_Load_f, "Load a plugin: plug_load <name>.");
+		Cmd_AddCommandD("plug_list", Plug_List_f, "List the plugins.");
 
 		//set up internal plugins
 		plugfuncs = PlugBI_GetEngineInterface(plugcorefuncs_name, sizeof(*plugfuncs));

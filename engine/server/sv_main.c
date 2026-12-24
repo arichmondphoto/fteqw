@@ -186,7 +186,7 @@ cvar_t	deathmatch		= CVARFD("deathmatch",		"",	CVAR_SERVERINFO, "Players fight e
 #endif
 cvar_t	coop			= CVARFD("coop",			"" ,	CVAR_SERVERINFO, "Players work together through the single-player maps. Takes effect when a map loads.");
 cvar_t	skill			= CVARFD("skill",			"" ,	CVAR_SERVERINFO, "Difficulty. 0: easy, 1: normal, 2: hard, 3: nightmare. Takes effect when a map loads.");			// 0, 1, 2 or 3
-cvar_t	spawn			= CVARF("spawn",			"" ,	CVAR_SERVERINFO);
+cvar_t	spawn			= CVARFD("spawn",			"" ,	CVAR_SERVERINFO, "Shown in the server details. The engine does not use it, but some mods might.");
 cvar_t	watervis		= CVARFD("watervis",		"" ,	CVAR_SERVERINFO, "Tells players whether transparent water is allowed.");
 #pragma warningmsg("Remove this some time")
 cvar_t	allow_skybox	= CVARFD("allow_skybox",	"",		CVAR_SERVERINFO, "This setting says whether clients should skip writing skybox depth when rendering skyboxes/skydomes. Skipping depth writes is required for halflife, quake2, and quake3 compat, but q1 content generally requires depth masking. Empty uses format-specific defaults.");
@@ -203,7 +203,7 @@ cvar_t  dpcompat_stats = CVARD("dpcompat_stats", "0", "Send players' stats witho
 
 cvar_t	hostname = CVARF("hostname","unnamed", CVAR_SERVERINFO);
 
-cvar_t	secure = CVARF("secure", "", CVAR_SERVERINFO);
+cvar_t	secure = CVARFD("secure", "", CVAR_SERVERINFO, "Turn away every QuakeWorld player with a message about client validation. Leave it off.");
 
 extern cvar_t sv_nqplayerphysics;
 
@@ -5866,17 +5866,17 @@ void SV_InitLocal (void)
 	extern	cvar_t	pm_edgefriction;
 
 #ifdef VM_Q1	//cvars for pimping ourselves to ktx...
-	static cvar_t qws_name		= CVARF("qws_name",		DISTRIBUTION,			CVAR_NOSET );
-	static cvar_t qws_fullname	= CVARF("qws_fullname", FULLENGINENAME,			CVAR_NOSET );
-	static cvar_t qws_version	= CVARF("qws_version",	STRINGIFY(FTE_VER_MAJOR)"."STRINGIFY(FTE_VER_MINOR),CVAR_NOSET );
-	static cvar_t qws_buildnum	= CVARF("qws_buildnum",	STRINGIFY(SVNREVISION),	CVAR_NOSET );
+	static cvar_t qws_name		= CVARFD("qws_name",		DISTRIBUTION,			CVAR_NOSET, "The engine's short name, for mods. For information only.");
+	static cvar_t qws_fullname	= CVARFD("qws_fullname", FULLENGINENAME,			CVAR_NOSET, "The engine's full name, for mods. For information only.");
+	static cvar_t qws_version	= CVARFD("qws_version",	STRINGIFY(FTE_VER_MAJOR)"."STRINGIFY(FTE_VER_MINOR),CVAR_NOSET, "The engine's version, for mods. For information only.");
+	static cvar_t qws_buildnum	= CVARFD("qws_buildnum",	STRINGIFY(SVNREVISION),	CVAR_NOSET, "The engine's build number, for mods. For information only.");
 #ifdef FTE_TARGET_WEB
-	static cvar_t qws_platform	= CVARF("qws_platform",	PLATFORM,				CVAR_NOSET );
+	static cvar_t qws_platform	= CVARFD("qws_platform",	PLATFORM,				CVAR_NOSET, "The system the engine was built for, for mods. For information only.");
 #else
-	static cvar_t qws_platform	= CVARF("qws_platform",	PLATFORM "-" ARCH_CPU_POSTFIX,				CVAR_NOSET );
+	static cvar_t qws_platform	= CVARFD("qws_platform",	PLATFORM "-" ARCH_CPU_POSTFIX,				CVAR_NOSET, "The system the engine was built for, for mods. For information only.");
 #endif
-	static cvar_t qws_builddate	= CVARF("qws_builddate",STRINGIFY(SVNDATE),		CVAR_NOSET );
-	static cvar_t qws_homepage	= CVARF("qws_homepage",	ENGINEWEBSITE,		CVAR_NOSET );
+	static cvar_t qws_builddate	= CVARFD("qws_builddate",STRINGIFY(SVNDATE),		CVAR_NOSET, "When the engine was built, for mods. For information only.");
+	static cvar_t qws_homepage	= CVARFD("qws_homepage",	ENGINEWEBSITE,		CVAR_NOSET, "The engine's web page, for mods. For information only.");
 	Cvar_Register(&qws_name,		"Server Info");
 	Cvar_Register(&qws_fullname,	"Server Info");
 	Cvar_Register(&qws_version,		"Server Info");
@@ -6036,9 +6036,9 @@ void SV_InitLocal (void)
 	Cvar_Register (&sv_nailhack, cvargroup_servercontrol);
 	Cvar_Register (&sv_nopvs, cvargroup_servercontrol);
 
-	Cmd_AddCommand ("sv_impulse", SV_Impulse_f);
+	Cmd_AddCommandD ("sv_impulse", SV_Impulse_f, "When hosting, run an impulse as if a player had, for mods that use them for admin: sv_impulse <number>.");
 
-	Cmd_AddCommand ("openroute", SV_OpenRoute_f);
+	Cmd_AddCommandD ("openroute", SV_OpenRoute_f, "When hosting, send a message to an address, to help it connect through a router: openroute <address>.");
 
 #ifdef SAVEDGAMES
 #if !defined(NOBUILTINMENUS) && !defined(SERVERONLY)

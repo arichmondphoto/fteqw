@@ -3120,39 +3120,39 @@ void SV_MVDInit(void)
 
 	//names that conflict with the client and thus only exist in dedicated servers (and thus shouldn't be used by mods that want mvds).
 #ifdef SERVERONLY
-	Cmd_AddCommand ("record",			SV_MVD_Record_f);
+	Cmd_AddCommandD ("record",			SV_MVD_Record_f, "Record a demo of the game you are playing: record [name]. With a map too, starts that map and records it: record <name> <map>.");
 	Cmd_AddCommand ("stop",				SV_MVDStop_f);	//client version should still work for mvds too.
 #endif
 	//these don't currently conflict, but hey...
-	Cmd_AddCommand ("cancel",			SV_MVD_Cancel_f);
-	Cmd_AddCommand ("easyrecord",		SV_MVDEasyRecord_f);
-	Cmd_AddCommand ("demolist",			SV_MVDList_f);
-	Cmd_AddCommand ("rmdemo",			SV_MVDRemove_f);
-	Cmd_AddCommand ("rmdemonum",		SV_MVDRemoveNum_f);
+	Cmd_AddCommandD ("cancel",			SV_MVD_Cancel_f, "When hosting, stop recording the multi-view demo and delete it.");
+	Cmd_AddCommandD ("easyrecord",		SV_MVDEasyRecord_f, "When hosting, record a multi-view demo, named after the players and map: easyrecord [name].");
+	Cmd_AddCommandD ("demolist",			SV_MVDList_f, "When hosting, list the server's multi-view demos.");
+	Cmd_AddCommandD ("rmdemo",			SV_MVDRemove_f, "When hosting, delete a demo: rmdemo <name>. *word deletes those with the word in their name, and * deletes them all.");
+	Cmd_AddCommandD ("rmdemonum",		SV_MVDRemoveNum_f, "When hosting, delete a demo by its number in mvdlist: rmdemonum <number>.");
 
 	//serverside only names that won't conflict (matching mvdsv)
-	Cmd_AddCommand ("sv_demorecord",	SV_MVD_Record_f);
-	Cmd_AddCommand ("sv_demostop",		SV_MVDStop_f);
-	Cmd_AddCommand ("sv_democancel",	SV_MVD_Cancel_f);
-	Cmd_AddCommand ("sv_demoeasyrecord",SV_MVDEasyRecord_f);
-	Cmd_AddCommand ("sv_demolist",		SV_MVDList_f);
-	Cmd_AddCommand ("sv_demoremove",	SV_MVDRemove_f);
-	Cmd_AddCommand ("sv_demonumremove",	SV_MVDRemoveNum_f);
+	Cmd_AddCommandD ("sv_demorecord",	SV_MVD_Record_f, "When hosting, record a multi-view demo: sv_demorecord <name>.");
+	Cmd_AddCommandD ("sv_demostop",		SV_MVDStop_f, "When hosting, stop recording the multi-view demo and keep it.");
+	Cmd_AddCommandD ("sv_democancel",	SV_MVD_Cancel_f, "When hosting, stop recording the multi-view demo and delete it.");
+	Cmd_AddCommandD ("sv_demoeasyrecord",SV_MVDEasyRecord_f, "When hosting, record a multi-view demo, named after the players and map: sv_demoeasyrecord [name].");
+	Cmd_AddCommandD ("sv_demolist",		SV_MVDList_f, "When hosting, list the server's multi-view demos.");
+	Cmd_AddCommandD ("sv_demoremove",	SV_MVDRemove_f, "When hosting, delete a demo: sv_demoremove <name>. *word deletes those with the word in their name, and * deletes them all.");
+	Cmd_AddCommandD ("sv_demonumremove",	SV_MVDRemoveNum_f, "When hosting, delete a demo by its number in mvdlist: sv_demonumremove <number>.");
 
 	//old fte names to avoid conflicts.
-	Cmd_AddCommand ("mvdrecord",		SV_MVD_Record_f);
-	Cmd_AddCommand ("mvdstop",			SV_MVDStop_f);
-	Cmd_AddCommand ("mvdcancel",		SV_MVD_Cancel_f);
-	Cmd_AddCommand ("mvdlist",			SV_MVDList_f);
+	Cmd_AddCommandD ("mvdrecord",		SV_MVD_Record_f, "When hosting, record a multi-view demo: mvdrecord <name>.");
+	Cmd_AddCommandD ("mvdstop",			SV_MVDStop_f, "When hosting, stop recording the multi-view demo and keep it.");
+	Cmd_AddCommandD ("mvdcancel",		SV_MVD_Cancel_f, "When hosting, stop recording the multi-view demo and delete it.");
+	Cmd_AddCommandD ("mvdlist",			SV_MVDList_f, "When hosting, list the server's multi-view demos.");
 #ifdef SERVER_DEMO_PLAYBACK
-	Cmd_AddCommand ("mvdplaynum",		SV_MVDPlayNum_f);
+	Cmd_AddCommandD ("mvdplaynum",		SV_MVDPlayNum_f, "When hosting, play a multi-view demo by its number in mvdlist: mvdplaynum <number>.");
 #endif
 
-	Cmd_AddCommand ("sv_demoinfoadd",	SV_MVDInfoAdd_f);
-	Cmd_AddCommand ("sv_demoinforemove",SV_MVDInfoRemove_f);
-	Cmd_AddCommand ("sv_demoinfo",		SV_MVDInfo_f);
+	Cmd_AddCommandD ("sv_demoinfoadd",	SV_MVDInfoAdd_f, "When hosting, add notes to a demo: sv_demoinfoadd <number> <text>. * is the one being recorded.");
+	Cmd_AddCommandD ("sv_demoinforemove",SV_MVDInfoRemove_f, "When hosting, delete a demo's notes: sv_demoinforemove <number>. * is the one being recorded.");
+	Cmd_AddCommandD ("sv_demoinfo",		SV_MVDInfo_f, "When hosting, show the notes saved with a demo: sv_demoinfo <number>. * is the one being recorded.");
 
-	Cmd_AddCommand ("qtvreverse",		SV_MVD_QTVReverse_f);
+	Cmd_AddCommandD ("qtvreverse",		SV_MVD_QTVReverse_f, "When hosting, connect out to a QuakeTV server so that it can show your game: qtvreverse <address>.");
 	Cvar_Register(&qtv_maxstreams, "MVD Streaming");
 	Cvar_Register(&qtv_password, "MVD Streaming");
 }

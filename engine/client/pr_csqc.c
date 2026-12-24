@@ -72,9 +72,9 @@ static cvar_t	cl_csqc_nodeprecate = CVARAD("cl_csqc_nodeprecate", "0", "dpcompat
 cvar_t  cl_nocsqc = CVARD("cl_nocsqc", "0", "Don't run mods' client code (csqc).");
 cvar_t  pr_csqc_coreonerror = CVARD("pr_csqc_coreonerror", "1", "Save a crash report when a mod's client code (csqc) fails.");
 #if defined(NOBUILTINMENUS) && !defined(MENU_DAT)
-cvar_t  pr_csqc_formenus = CVARF("pr_csqc_formenus", "1", CVAR_NOSET);
+cvar_t  pr_csqc_formenus = CVARFD("pr_csqc_formenus", "1", CVAR_NOSET, "Let a mod's client code draw the screen when you aren't in a game.");
 #else
-cvar_t  pr_csqc_formenus = CVAR("pr_csqc_formenus", "0");
+cvar_t  pr_csqc_formenus = CVARD("pr_csqc_formenus", "0", "Let a mod's client code draw the screen when you aren't in a game.");
 #endif
 static cvar_t	dpcompat_csqcinputeventtypes = CVARD("dpcompat_csqcinputeventtypes", "999999", "Specifies the first csqc input event that the mod does not recognise. This should never have been a thing, but some mods are simply too buggy.");
 extern cvar_t dpcompat_stats;
@@ -8642,13 +8642,13 @@ void PR_CSProfile_f(void)
 static void CSQC_GameCommand_f(void);
 void CSQC_RegisterCvarsAndThings(void)
 {
-	Cmd_AddCommand("coredump_csqc", CSQC_CoreDump);
-	Cmd_AddCommand ("extensionlist_csqc", PR_CSExtensionList_f);
+	Cmd_AddCommandD("coredump_csqc", CSQC_CoreDump, "Mod makers: save the state of the client code to csqccore.txt.");
+	Cmd_AddCommandD ("extensionlist_csqc", PR_CSExtensionList_f, "Mod makers: list the extensions client code can use.");
 	Cmd_AddCommandD("cl_cmd", CSQC_GameCommand_f, "Calls the csqc's GameCommand function");
-	Cmd_AddCommand("breakpoint_csqc", CSQC_Breakpoint_f);
-	Cmd_AddCommand ("watchpoint_csqc", CSQC_WatchPoint_f);
+	Cmd_AddCommandD("breakpoint_csqc", CSQC_Breakpoint_f, "Mod makers: stop when a line of client code runs: breakpoint_csqc <file> <line>.");
+	Cmd_AddCommandD ("watchpoint_csqc", CSQC_WatchPoint_f, "Mod makers: stop when a client code variable changes: watchpoint_csqc <variable>.");
 	Cmd_AddCommandD("poke_csqc", CSQC_Poke_f, "Allows you to inspect/debug ");
-	Cmd_AddCommand ("profile_csqc", PR_CSProfile_f);
+	Cmd_AddCommandD ("profile_csqc", PR_CSProfile_f, "Mod makers: show which client functions take the most time.");
 
 	Cvar_Register(&pr_csqc_formenus, CSQCPROGSGROUP);
 	Cvar_Register(&pr_csqc_memsize, CSQCPROGSGROUP);

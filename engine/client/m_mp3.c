@@ -5145,10 +5145,10 @@ void Media_Init(void)
 {
 #ifdef HAVE_JUKEBOX
 	int i;
-	Cmd_AddCommand("music_fforward", Media_FForward_f);
-	Cmd_AddCommand("music_rewind", Media_Rewind_f);
-	Cmd_AddCommand("music_next", Media_Next_f);
-	Cmd_AddCommand("media_next", Media_Next_f);
+	Cmd_AddCommandD("music_fforward", Media_FForward_f, "Skip forward in the music: music_fforward [seconds]. 15 if you don't say.");
+	Cmd_AddCommandD("music_rewind", Media_Rewind_f, "Go back in the music: music_rewind [seconds]. 15 if you don't say.");
+	Cmd_AddCommandD("music_next", Media_Next_f, "Skip to the next track in the music playlist.");
+	Cmd_AddCommandD("media_next", Media_Next_f, "Skip to the next track in the music playlist.");
 
 	Cvar_Register(&music_playlist_index, "compat");
 	for (i = 0; i < 6; i++)
@@ -5165,16 +5165,16 @@ void Media_Init(void)
 	Cvar_Register(&media_shuffle,	"Media player things");
 	Cvar_Register(&media_repeat,	"Media player things");
 	#if !defined(NOMEDIAMENU) && !defined(NOBUILTINMENUS)
-		Cmd_AddCommand ("media_add", M_Media_Add_f);
-		Cmd_AddCommand ("media_remove", M_Media_Remove_f);
-		Cmd_AddCommand ("menu_media", M_Menu_Media_f);
+		Cmd_AddCommandD ("media_add", M_Media_Add_f, "Add a track to the music playlist: media_add <track>.");
+		Cmd_AddCommandD ("media_remove", M_Media_Remove_f, "Take a track off the music playlist: media_remove <track>.");
+		Cmd_AddCommandD ("menu_media", M_Menu_Media_f, "Open the music player.");
 	#endif
 #endif
 	Cvar_Register(&music_fade,	"Media player things");
 
 #ifdef HAVE_SPEECHTOTEXT
-	Cmd_AddCommand("tts", TTS_Say_f);
-	Cmd_AddCommand("stt", STT_Init_f);
+	Cmd_AddCommandD("tts", TTS_Say_f, "Read some text aloud: tts <text>. Windows only.");
+	Cmd_AddCommandD("stt", STT_Init_f, "Turn speech-to-text on or off. Windows only.");
 	Cvar_Register(&tts_mode, "Gimmicks");
 #endif
 #ifdef AVAIL_MP3_ACM
@@ -5183,7 +5183,7 @@ void Media_Init(void)
 
 
 #ifdef HAVE_CDPLAYER
-	Cmd_AddCommand("cd", CD_f);
+	Cmd_AddCommandD("cd", CD_f, "Control the CD music: cd play|loop|stop|on|off|remap|reset|close.");
 	cdenabled = false;
 	if (COM_CheckParm("-nocdaudio"))
 		cdenabled = false;
@@ -5218,12 +5218,12 @@ void Media_Init(void)
 #endif
 
 #ifdef HAVE_MEDIA_DECODER
-	Cmd_AddCommand("playclip", Media_PlayVideoWindowed_f);
-	Cmd_AddCommand("playvideo", Media_PlayFilm_f);
-	Cmd_AddCommand("playfilm", Media_PlayFilm_f);
-	Cmd_AddCommand("cinematic", Media_PlayFilm_f);	//q3: name <1:hold, 2:loop>
+	Cmd_AddCommandD("playclip", Media_PlayVideoWindowed_f, "Play a video in a window: playclip <file>.");
+	Cmd_AddCommandD("playvideo", Media_PlayFilm_f, "Play one or more videos: playvideo <file> [file...].");
+	Cmd_AddCommandD("playfilm", Media_PlayFilm_f, "Play one or more videos: playfilm <file> [file...].");
+	Cmd_AddCommandD("cinematic", Media_PlayFilm_f, "Play a video from the video folder: cinematic <file>.");	//q3: name <1:hold, 2:loop>
 #endif
 
-	Cmd_AddCommand("music", Media_NamedTrack_f);
-	Cmd_AddCommand("stopmusic", Media_StopTrack_f);
+	Cmd_AddCommandD("music", Media_NamedTrack_f, "Play a music track: music <track> [track to loop afterwards].");
+	Cmd_AddCommandD("stopmusic", Media_StopTrack_f, "Stop the music.");
 }

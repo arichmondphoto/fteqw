@@ -112,8 +112,8 @@ void PF_Common_RegisterCvars(void)
 #endif
 
 #ifdef RAGDOLL
-	Cmd_AddCommand("skel_info", skel_info_f);
-	Cmd_AddCommand("skel_generateragdoll", skel_generateragdoll_f);
+	Cmd_AddCommandD("skel_info", skel_info_f, "Developers: list the skeletons and ragdolls in use.");
+	Cmd_AddCommandD("skel_generateragdoll", skel_generateragdoll_f, "Mod makers: make a starting ragdoll file for a model: skel_generateragdoll <model>.");
 #endif
 
 	WPhys_Init();

@@ -1309,7 +1309,7 @@ void Editor_ProgsKilled(pubprogfuncs_t *dead)
 
 void Editor_Init(void)
 {
-	Cmd_AddCommand("edit", Con_TextEditor_f);
+	Cmd_AddCommandD("edit", Con_TextEditor_f, "Open a text file in the game's editor: edit <file>[:line].");
 
 	Cvar_Register(&editstripcr, "Text editor");
 	Cvar_Register(&editaddcr, "Text editor");

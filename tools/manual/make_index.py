@@ -50,14 +50,28 @@ NAMES = (
 # settings that are declared in a list rather than one by one
 LISTS = (
 	(r'^joy', 'Joystick variables', None),
+	(r'^v[2-5]_', 'View variables', None),
 	(r'^sv_motd', 'server control variables', None),
 	(r'^log_', 'Console logging', None),
 	(r'^net_\w*master\d', 'networking', 'A server list to get servers from for the server browser. Blank uses the built-in ones.'),
-	(r'^tp_name_', 'Teamplay', 'The word team chat uses for this.'),
-	(r'^loc_name_', 'Teamplay', 'The word team chat uses for this item\'s place on the map.'),
-	(r'^tp_need_', 'Teamplay', 'You need this, for team chat, when you have less than this much.'),
-	(r'^(tp_|cl_(fake|enemyskin|teamskin|parse|triggers)|enemycolor|teamcolor)', 'Teamplay', None),
+	(r'^(tp_|loc_name_|cl_(fake|enemyskin|teamskin|parse|triggers)|enemycolor|teamcolor)', 'Teamplay', None),
 )
+
+# settings that the game makes as it runs, so the code has no declaration to read. (page, name, default, description)
+EXTRA = [
+	('Settings-Screen', 'hud_miniscores_show', '1', 'Show the small list of scores beside the status bar in deathmatch.'),
+	('Settings-Screen', 'hud_tracking_show', '1', 'Show who you are following, as a spectator.'),
+	('Settings-Screen', 'vidx_grabkeyboard', '0', 'Keep keys such as Alt+Tab for the game. Linux with X11 and OpenGL only.'),
+	('Settings-Screen', 'x11_allow_wmfullscreen', '1', 'Ask the desktop for fullscreen the normal way. Set to 0 if that goes wrong. Linux with X11 only.'),
+	('Settings-Screen', 'x11_allow_vmode', '1', 'Allow the older way of changing the screen\'s resolution. Linux with X11 only.'),
+	('Settings-Screen', 'x11_allow_xrandr', '1', 'Allow the newer way of changing the screen\'s resolution. Linux with X11 only.'),
+	('Settings-Controls', 'x11_allow_xi2', '1', 'Use raw mouse movement. Linux with X11 only.'),
+	('Settings-Controls', 'x11_allow_xim', '1', 'Allow typing accents and other languages. Linux with X11 only.'),
+	('Settings-Graphics', 'r_glsl_pcf', '5', 'How soft the edges of realtime shadows are. Higher takes more samples.'),
+	('Settings-Sound', 'music_playlist_list0', '', 'The tracks in the first playlist. Playlists 0 to 5 each have one. See music_playlist_index.'),
+	('Settings-Sound', 'music_playlist_sampleposition0', '-1', 'Where the first playlist carries on from. -1 always starts again. Playlists 0 to 5 each have one.'),
+	('Settings-Server', 'addon0', '', 'Extra game code to load alongside the mod\'s own. There are 16, from addon0 to addon15.'),
+]
 
 def strip_comments(t):
 	out = []; i = 0
@@ -133,11 +147,11 @@ def read():
 				files[f + '/' + os.path.basename(p)] = strip_comments(open(p, encoding='latin1').read().replace('\r', '').replace('\\\n', ' '))
 	for t in files.values():
 		for m in re.finditer(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.+)$', t, re.M):
-			if m[2].lstrip().startswith('"') or re.match(r'\d+\s*$', m[2]): DEFINES.setdefault(m[1], m[2].strip())
+			if re.match(r'(\(const char \*\)\s*)?"', m[2].lstrip()) or re.match(r'\d+\s*$', m[2]): DEFINES.setdefault(m[1], re.sub(r'^\(const char \*\)\s*', '', m[2].strip()))
 		for m in re.finditer(r'\bchar\s*\*?\s*(\w+)\s*(?:\[\])?\s*=\s*("[^"\n]*")\s*;', t): DEFINES.setdefault(m[1], m[2])
 	cvars, byvar, groups = {}, collections.defaultdict(list), {}
 	for f, t in files.items():
-		for m in re.finditer(r'\bcvar_t\s+(\w+)\s*(?:\[\w*\])?\s*=\s*\{?\s*(CVAR[A-Z]*)\s*\(', t):
+		for m in re.finditer(r'\bcvar_t\s+(\w+)\s*(?:\[\w*\])?\s*=\s*\{?\s*(?:#ifdef[^\n]*\n\s*)?(CVAR[A-Z]*)\s*\(', t):
 			args, end = split_args(t, m.end())
 			a = dict(zip(macro_args(m[2]), args)); name = text(a['name'])
 			if not name: continue
@@ -151,7 +165,7 @@ def read():
 			if not fam or n.lower() in groups or (m[1].startswith('CVAR') and m[2][0] != '"'): continue
 			args, _ = split_args(t, t.index('(', m.start()) + 1)
 			if len(args) < 2 or '#' in m[2]: continue
-			a = dict(zip(macro_args(m[1]), args)) if m[1].startswith('CVAR') else {'value': args[1]}
+			a = dict(zip(macro_args(m[1]), args)) if m[1].startswith('CVAR') else {'value': args[1], 'desc': args[-1]}
 			if n.lower() in cvars and cvars[n.lower()]['var']: continue
 			cvars[n.lower()] = {'name': n, 'value': text(a['value']) or '', 'alt': text(a.get('alt', '')), 'flags': a.get('flags', ''), 'desc': text(a.get('desc', '')) or fam[2], 'file': f, 'var': None}
 			groups[n.lower()] = fam[1]
@@ -161,6 +175,16 @@ def read():
 			for n in byvar.get(m[1], ()):
 				if n not in groups or cvars[n]['file'] == f: groups[n] = g or ''
 	for n, c in cvars.items(): c['group'] = groups.get(n)
+	# the ones plugins make
+	for p in sorted(glob.glob(os.path.join(ENGINE, '..', 'plugins', 'models', '*.c'))):
+		t = strip_comments(open(p, encoding='latin1').read().replace('\r', ''))
+		for m in re.finditer(r'->GetNVFDG\s*\(', t):
+			a, _ = split_args(t, m.end()); n = text(a[0])
+			if n and n.lower() not in cvars: cvars[n.lower()] = {'name': n, 'value': text(a[1]) or '', 'alt': None, 'flags': a[2], 'desc': text(a[3]), 'file': 'plugins', 'var': None, 'group': text(a[4]) or ''}
+	for c in cvars.values():
+		c['value'] = c['value'].replace('PORT_DEFAULTSERVER', '27500').replace('PORT_ICEBROKER', '27950')
+	for page, n, v, d in EXTRA:
+		cvars.setdefault(n, {'name': n, 'value': v, 'alt': None, 'flags': '', 'desc': d, 'file': 'made as the game runs', 'var': None, 'group': page, 'page': page})
 	# FTE-Forked's own starting values
 	t = files['client/m_options.c']
 	def sets(s): return dict((k.lower(), v.strip('"')) for k, v in re.findall(r'\bset (\w+) ((?:"[^"]*")|\S+)', text(s) or ''))
@@ -175,12 +199,13 @@ def read():
 	for f, t in files.items():
 		for m in re.finditer(r'\bCmd_AddCommand(A?D?)\s*\(', t):
 			args, _ = split_args(t, m.end()); name = text(args[0])
-			if not name or not re.match(r'^[\w+\-]+$', name): continue
+			if not name or args[0][0] != '"' or not re.match(r'^[\w+\-]+$', name): continue
 			d = text(args[-1]) if m[1].endswith('D') else None
 			if d or name.lower() not in cmds: cmds[name.lower()] = (name, d, f)
 	return cvars, cmds
 
 def page_for(c):
+	if 'page' in c: return c['page']
 	for test, rules in ((c['name'].lower(), NAMES), (c['group'].lower() or 'other', RULES)):
 		for p, page in rules:
 			if re.search(p, test): return page

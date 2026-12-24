@@ -434,10 +434,10 @@ qboolean SV_ReadMVD (void)
 
 void SV_Demo_Init(void)
 {
-	Cmd_AddCommand("playmvd", SV_LoadClientDemo_f);
-	Cmd_AddCommand("mvdplay", SV_LoadClientDemo_f);
-	Cmd_AddCommand("svplay", SV_PlayDemo_f);
-	Cmd_AddCommand("svrecord", SV_RecordDemo_f);
+	Cmd_AddCommandD("playmvd", SV_LoadClientDemo_f, "When hosting, play a multi-view demo to everyone on the server: playmvd <name>.");
+	Cmd_AddCommandD("mvdplay", SV_LoadClientDemo_f, "When hosting, play a multi-view demo to everyone on the server: mvdplay <name>.");
+	Cmd_AddCommandD("svplay", SV_PlayDemo_f, "When hosting, play a server demo.");
+	Cmd_AddCommandD("svrecord", SV_RecordDemo_f, "When hosting, record a server demo.");
 }
 
 #endif //SERVER_DEMO_PLAYBACK

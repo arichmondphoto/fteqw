@@ -2882,9 +2882,9 @@ void Key_Init (void)
 // register our functions
 //
 	Cmd_AddCommandAD ("bind",Key_Bind_f, Key_Bind_c, "Changes the action associated with each keyboard button. Use eg \"bind ctrl+shift+alt+k kill\" for special modifiers (should be used only after more basic modifiers).");
-	Cmd_AddCommand ("in_bind",Key_Bind_f);
-	Cmd_AddCommand ("bindlevel",Key_Bind_f);
-	Cmd_AddCommandAD ("unbind",Key_Unbind_f, Key_Bind_c, NULL);
+	Cmd_AddCommandD ("in_bind",Key_Bind_f, "Bind a key in one of the alternative key sets that mods can use: in_bind <set> <key> <command>.");
+	Cmd_AddCommandD ("bindlevel",Key_Bind_f, "Bind a key with a limit on what the command is allowed to do: bindlevel <key> <level> <command>.");
+	Cmd_AddCommandAD ("unbind",Key_Unbind_f, Key_Bind_c, "Clear a key: unbind <key>.");
 	Cmd_AddCommandD ("unbindall",Key_Unbindall_f, "A dangerous command that forgets ALL your key settings. For use only in default.cfg.");
 
 	Cvar_Register (&con_echochat, "Console variables");

@@ -447,7 +447,7 @@ void GLR_DeInit (void)
 
 void GLR_Init (void)
 {	
-	Cmd_AddCommand ("timerefresh", GLR_TimeRefresh_f);
+	Cmd_AddCommandD ("timerefresh", GLR_TimeRefresh_f, "Spin the view around and time how fast it draws.");
 
 //	Cmd_AddCommand ("makewad", R_MakeTexWad_f);
 }

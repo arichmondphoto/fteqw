@@ -4070,12 +4070,12 @@ void Net_Master_Init(void)
 	for (i = 0; net_masterlist[i].cv.name; i++)
 		Cvar_Register(&net_masterlist[i].cv, "master servers");
 #if defined(HAVE_SERVER) && defined(HAVE_LEGACY)
-	Cmd_AddCommand ("setmaster", SV_SetMaster_f);
+	Cmd_AddCommandD ("setmaster", SV_SetMaster_f, "When hosting, choose the QuakeWorld server lists to appear on: setmaster <address...>, or 'add <address>', 'default', 'clear' or 'none'.");
 #endif
 
 #ifdef Q3CLIENT
-	Cmd_AddCommand ("localservers", NetQ3_LocalServers_f);
-	Cmd_AddCommand ("globalservers", NetQ3_GlobalServers_f);
+	Cmd_AddCommandD ("localservers", NetQ3_LocalServers_f, "Look for Quake 3 servers on your local network.");
+	Cmd_AddCommandD ("globalservers", NetQ3_GlobalServers_f, "Ask a Quake 3 server list for servers: globalservers <list number> <protocol> [keywords].");
 #endif
 }
 

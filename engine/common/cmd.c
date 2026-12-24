@@ -4454,28 +4454,28 @@ void Cmd_Init (void)
 //
 // register our commands
 //
-	Cmd_AddCommandAD ("cfg_save",Cmd_WriteConfig_f, Cmd_Exec_c, NULL);
-	Cmd_AddCommandAD ("cfg_save_ifmodified",Cmd_WriteConfig_f, Cmd_Exec_c, NULL);
-	Cmd_AddCommandAD ("saveconfig",Cmd_WriteConfig_f, Cmd_Exec_c, NULL);	//for dpcompat
+	Cmd_AddCommandAD ("cfg_save",Cmd_WriteConfig_f, Cmd_Exec_c, "Save your settings now: cfg_save [name]. With a name, saves a separate copy in the configs folder.");
+	Cmd_AddCommandAD ("cfg_save_ifmodified",Cmd_WriteConfig_f, Cmd_Exec_c, "Save your settings, only if one has changed.");
+	Cmd_AddCommandAD ("saveconfig",Cmd_WriteConfig_f, Cmd_Exec_c, "Save your settings to a file: saveconfig [file].");	//for dpcompat
 
-	Cmd_AddCommandAD ("cfg_load",Cmd_Exec_f, Cmd_Exec_c, NULL);
-	Cmd_AddCommand ("cfg_reset",Cmd_Reset_f);	//ezquake
-	Cmd_AddCommand ("resetcfg",Cmd_Reset_f);	//QS
+	Cmd_AddCommandAD ("cfg_load",Cmd_Exec_f, Cmd_Exec_c, "Load settings saved with cfg_save: cfg_load <name>.");
+	Cmd_AddCommandD ("cfg_reset",Cmd_Reset_f, "Put every setting back to its default.");	//ezquake
+	Cmd_AddCommandD ("resetcfg",Cmd_Reset_f, "Put every setting back to its default.");	//QS
 
-	Cmd_AddCommandAD ("exec",Cmd_Exec_f, Cmd_Exec_c, NULL);
-	Cmd_AddCommand ("echo",Cmd_Echo_f);
-	Cmd_AddCommand ("alias",Cmd_Alias_f);
-	Cmd_AddCommand ("newalias",Cmd_Alias_f);
-	Cmd_AddCommand ("wait", Cmd_Wait_f);
+	Cmd_AddCommandAD ("exec",Cmd_Exec_f, Cmd_Exec_c, "Run the commands in a file: exec <file>.");
+	Cmd_AddCommandD ("echo",Cmd_Echo_f, "Print some text in the console: echo <text>.");
+	Cmd_AddCommandD ("alias",Cmd_Alias_f, "Give a name to a set of commands: alias <name> \"<command; command>\".");
+	Cmd_AddCommandD ("newalias",Cmd_Alias_f, "Give a name to a set of commands: newalias <name> \"<command; command>\".");
+	Cmd_AddCommandD ("wait", Cmd_Wait_f, "Wait for the next frame before running the rest of the line.");
 #ifdef HAVE_CLIENT
-	Cmd_AddCommand ("cmd", Cmd_ForwardToServer_f);
-	Cmd_AddCommand ("condump", Cmd_Condump_f);
-	Cmd_AddCommandAD ("aliasedit", Cmd_AliasEdit_f, Key_Alias_c, NULL);
+	Cmd_AddCommandD ("cmd", Cmd_ForwardToServer_f, "Send a command to the server: cmd <command>.");
+	Cmd_AddCommandD ("condump", Cmd_Condump_f, "Save the console's text to a file: condump [file].");
+	Cmd_AddCommandAD ("aliasedit", Cmd_AliasEdit_f, Key_Alias_c, "Put an alias in the console's input line, so you can change it: aliasedit <name>.");
 #endif
-	Cmd_AddCommand ("restrict", Cmd_RestrictCommand_f);
-	Cmd_AddCommandAD ("aliaslevel", Cmd_AliasLevel_f, Key_Alias_c, NULL);
+	Cmd_AddCommandD ("restrict", Cmd_RestrictCommand_f, "Show or set the access level needed to use a command or setting: restrict <name> [level].");
+	Cmd_AddCommandAD ("aliaslevel", Cmd_AliasLevel_f, Key_Alias_c, "Show or set the access level needed to use an alias: aliaslevel <name> [level].");
 
-	Cmd_AddCommandAD ("showalias", Cmd_ShowAlias_f, Key_Alias_c, NULL);
+	Cmd_AddCommandAD ("showalias", Cmd_ShowAlias_f, Key_Alias_c, "Show what an alias does: showalias <name>.");
 
 	Cmd_AddCommandAD ("toggle", Cmd_toggle_f, Cmd_Set_c, "Toggles a cvar between two values\ntoggle CVARNAME [newval [altval]]");
 	Cmd_AddCommandAD ("set", Cmd_set_f, Cmd_Set_c, "Changes the current value of the named cvar, creating it if it doesn't yet exist.");
@@ -4490,13 +4490,13 @@ void Cmd_Init (void)
 	Cmd_AddCommandAD ("inc", Cvar_Inc_f, Cmd_Set_c, "Adds a value to the named cvar. Use a negative value if you wish to decrease the cvar's value.");
 	Cmd_AddCommandD ("if", Cmd_if_f, "For conditionally executing console commands.");
 
-	Cmd_AddCommand ("cmdlist", Cmd_List_f);
-	Cmd_AddCommand ("aliaslist", Cmd_AliasList_f);
+	Cmd_AddCommandD ("cmdlist", Cmd_List_f, "List the commands: cmdlist [pattern], such as cmdlist menu_*.");
+	Cmd_AddCommandD ("aliaslist", Cmd_AliasList_f, "List your aliases.");
 	Cmd_AddCommandD ("macrolist", Cmd_MacroList_f, "Lists all available $macro expansions.");
 	Cmd_AddCommandD ("cvarlist", Cvar_List_f, "Lists all cvars. eg, 'cvarlist -cvd *' can be used to list all cvars with a value other than the mod's default.");
 	Cmd_AddCommandD ("cvarreset", Cvar_Reset_f, "Resets the named cvar to its default value.");
 	Cmd_AddCommandD ("cvarwatch", Cvar_Watch_f, "Prints a notification when the named cvar is changed. Also displays the start/end of configs. Alternatively, use '-watch foo' on the commandline.");
-	Cmd_AddCommand ("cvar_lockdefaults", Cvar_LockDefaults_f);
+	Cmd_AddCommandD ("cvar_lockdefaults", Cvar_LockDefaults_f, "Make the current settings the defaults. Used by default.cfg.");
 	Cmd_AddCommandD ("cvar_purgedefaults", Cvar_PurgeDefaults_f, "Resets all cvar defaults to back to the engine's default. Does not change their active value.");
 	Cmd_AddCommandD ("cvar_resettodefaults_nosaveonly", Cvar_ResetAll_f, "Resets all unsaved cvars to the mod's default value.");
 	Cmd_AddCommandD ("cvar_resettodefaults_saveonly", Cvar_ResetAll_f, "Resets all saved cvars to the mod's default value (without changing unsaved cvars).");

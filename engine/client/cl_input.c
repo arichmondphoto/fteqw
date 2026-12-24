@@ -3222,9 +3222,9 @@ void CL_InitInput (void)
 #define inputnetworkcvargroup "client networking options"
 	cl.splitclients = 1;
 
-	Cmd_AddCommand("rotate", IN_Rotate_f);
-	Cmd_AddCommand("in_restart", IN_Restart);
-	Cmd_AddCommand("sendcvar", CL_SendCvar_f);
+	Cmd_AddCommandD("rotate", IN_Rotate_f, "Turn by this many degrees: rotate <degrees>.");
+	Cmd_AddCommandD("in_restart", IN_Restart, "Restart the mouse, keyboard and gamepad input.");
+	Cmd_AddCommandD("sendcvar", CL_SendCvar_f, "Send a setting's value to the server. Used by mods.");
 
 	Cvar_Register (&cl_fastaccel, inputnetworkcvargroup);
 	Cvar_Register (&in_xflip, inputnetworkcvargroup);
@@ -3266,53 +3266,53 @@ void CL_InitInput (void)
 	}
 
 	/*then alternative arged ones*/
-	Cmd_AddCommand ("p",			CL_SplitA_f);
-	Cmd_AddCommand ("+p",			CL_SplitA_f);
-	Cmd_AddCommand ("-p",			CL_SplitA_f);
+	Cmd_AddCommandD ("p",			CL_SplitA_f, "Run a command as one split-screen player: p <player> <command>.");
+	Cmd_AddCommandD ("+p",			CL_SplitA_f, "Hold a button as one split-screen player: +p <player> <button>, such as +p 2 forward.");
+	Cmd_AddCommandD ("-p",			CL_SplitA_f, "Let go of a button for one split-screen player.");
 	
-	Cmd_AddCommand ("+moveup",		IN_UpDown);
-	Cmd_AddCommand ("-moveup",		IN_UpUp);
-	Cmd_AddCommand ("+movedown",	IN_DownDown);
-	Cmd_AddCommand ("-movedown",	IN_DownUp);
-	Cmd_AddCommand ("+left",		IN_LeftDown);
-	Cmd_AddCommand ("-left",		IN_LeftUp);
-	Cmd_AddCommand ("+right",		IN_RightDown);
-	Cmd_AddCommand ("-right",		IN_RightUp);
-	Cmd_AddCommand ("+forward",		IN_ForwardDown);
-	Cmd_AddCommand ("-forward",		IN_ForwardUp);
-	Cmd_AddCommand ("+back",		IN_BackDown);
-	Cmd_AddCommand ("-back",		IN_BackUp);
-	Cmd_AddCommand ("+lookup",		IN_LookupDown);
-	Cmd_AddCommand ("-lookup",		IN_LookupUp);
-	Cmd_AddCommand ("+lookdown",	IN_LookdownDown);
-	Cmd_AddCommand ("-lookdown",	IN_LookdownUp);
-	Cmd_AddCommand ("+strafe",		IN_StrafeDown);
-	Cmd_AddCommand ("-strafe",		IN_StrafeUp);
-	Cmd_AddCommand ("+moveleft",	IN_MoveleftDown);
-	Cmd_AddCommand ("-moveleft",	IN_MoveleftUp);
-	Cmd_AddCommand ("+moveright",	IN_MoverightDown);
-	Cmd_AddCommand ("-moveright",	IN_MoverightUp);
-	Cmd_AddCommand ("+rollleft",	IN_RollLeftDown);
-	Cmd_AddCommand ("-rollleft",	IN_RollLeftUp);
-	Cmd_AddCommand ("+rollright",	IN_RollRightDown);
-	Cmd_AddCommand ("-rollright",	IN_RollRightUp);
-	Cmd_AddCommand ("+speed",		IN_SpeedDown);
-	Cmd_AddCommand ("-speed",		IN_SpeedUp);
-	Cmd_AddCommand ("+attack",		IN_AttackDown);
-	Cmd_AddCommand ("-attack",		IN_AttackUp);
-	Cmd_AddCommand ("+use",			IN_UseDown);
-	Cmd_AddCommand ("-use",			IN_UseUp);
-	Cmd_AddCommand ("+jump",		IN_JumpDown);
-	Cmd_AddCommand ("-jump",		IN_JumpUp);
+	Cmd_AddCommandD ("+moveup",		IN_UpDown, "Swim or fly up while held.");
+	Cmd_AddCommandD ("-moveup",		IN_UpUp, "Let go of +moveup. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+movedown",	IN_DownDown, "Swim or fly down while held.");
+	Cmd_AddCommandD ("-movedown",	IN_DownUp, "Let go of +movedown. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+left",		IN_LeftDown, "Turn left while held.");
+	Cmd_AddCommandD ("-left",		IN_LeftUp, "Let go of +left. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+right",		IN_RightDown, "Turn right while held.");
+	Cmd_AddCommandD ("-right",		IN_RightUp, "Let go of +right. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+forward",		IN_ForwardDown, "Move forwards while held.");
+	Cmd_AddCommandD ("-forward",		IN_ForwardUp, "Let go of +forward. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+back",		IN_BackDown, "Move backwards while held.");
+	Cmd_AddCommandD ("-back",		IN_BackUp, "Let go of +back. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+lookup",		IN_LookupDown, "Look up while held.");
+	Cmd_AddCommandD ("-lookup",		IN_LookupUp, "Let go of +lookup. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+lookdown",	IN_LookdownDown, "Look down while held.");
+	Cmd_AddCommandD ("-lookdown",	IN_LookdownUp, "Let go of +lookdown. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+strafe",		IN_StrafeDown, "While held, turning left and right steps sideways instead.");
+	Cmd_AddCommandD ("-strafe",		IN_StrafeUp, "Let go of +strafe. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+moveleft",	IN_MoveleftDown, "Step left while held.");
+	Cmd_AddCommandD ("-moveleft",	IN_MoveleftUp, "Let go of +moveleft. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+moveright",	IN_MoverightDown, "Step right while held.");
+	Cmd_AddCommandD ("-moveright",	IN_MoverightUp, "Let go of +moveright. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+rollleft",	IN_RollLeftDown, "Tilt the view left while held, if the game allows it.");
+	Cmd_AddCommandD ("-rollleft",	IN_RollLeftUp, "Let go of +rollleft. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+rollright",	IN_RollRightDown, "Tilt the view right while held, if the game allows it.");
+	Cmd_AddCommandD ("-rollright",	IN_RollRightUp, "Let go of +rollright. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+speed",		IN_SpeedDown, "Hold to swap between walking and running. See cl_run.");
+	Cmd_AddCommandD ("-speed",		IN_SpeedUp, "Let go of +speed. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+attack",		IN_AttackDown, "Fire while held.");
+	Cmd_AddCommandD ("-attack",		IN_AttackUp, "Let go of +attack. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+use",			IN_UseDown, "The use button. Original Quake doesn't use it, but some mods do.");
+	Cmd_AddCommandD ("-use",			IN_UseUp, "Let go of +use. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+jump",		IN_JumpDown, "Jump. Also swims up.");
+	Cmd_AddCommandD ("-jump",		IN_JumpUp, "Let go of +jump. Sent for you when the key is let go.");
 	Cmd_AddCommandD("impulse",		IN_Impulse, "Sends an impulse number to the server (read: weapon change).");
-	Cmd_AddCommand ("+klook",		IN_KLookDown);
-	Cmd_AddCommand ("-klook",		IN_KLookUp);
-	Cmd_AddCommand ("+mlook",		IN_MLookDown);
-	Cmd_AddCommand ("-mlook",		IN_MLookUp);
+	Cmd_AddCommandD ("+klook",		IN_KLookDown, "While held, the forward and back keys look up and down.");
+	Cmd_AddCommandD ("-klook",		IN_KLookUp, "Let go of +klook. Sent for you when the key is let go.");
+	Cmd_AddCommandD ("+mlook",		IN_MLookDown, "Look with the mouse while held. Only matters if freelook is off.");
+	Cmd_AddCommandD ("-mlook",		IN_MLookUp, "Let go of +mlook. Sent for you when the key is let go.");
 
 #ifdef QUAKESTATS
-	Cmd_AddCommand ("+weaponwheel",		IN_WWheelDown);
-	Cmd_AddCommand ("-weaponwheel",		IN_WWheelUp);
+	Cmd_AddCommandD ("+weaponwheel",		IN_WWheelDown, "Show the weapon wheel while held. Letting go picks the highlighted weapon.");
+	Cmd_AddCommandD ("-weaponwheel",		IN_WWheelUp, "Let go of +weaponwheel. Sent for you when the key is let go.");
 	Cmd_AddCommandD ("register_bestweapon",		IN_RegisterWeapon_f, "Normally set via a mod's default.cfg file");
 	Cmd_AddCommandD ("bestweapon",		IN_Impulse, "Works like 'impulse', for compat with other engines.");
 	Cvar_Register (&cl_weaponhide, inputnetworkcvargroup);

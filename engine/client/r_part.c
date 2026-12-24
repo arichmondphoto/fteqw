@@ -679,9 +679,9 @@ void P_InitParticleSystem(void)
 
 	//always registered to suck up stray r_part commands even when the scripted system is not active.
 #ifdef PSET_SCRIPT
-	Cmd_AddCommand("r_part", P_ParticleEffect_f);
+	Cmd_AddCommandD("r_part", P_ParticleEffect_f, "Define a particle effect. Used in particle files; see specs/particles.txt.");
 #endif
-	Cmd_AddCommand("r_partredirect", P_ParticleEffectAlias_f);
+	Cmd_AddCommandD("r_partredirect", P_ParticleEffectAlias_f, "Use one particle effect in place of another: r_partredirect <from> <to>. On its own, lists them.");
 
 	R_Clutter_Init();
 }

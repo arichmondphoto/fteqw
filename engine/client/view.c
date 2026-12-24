@@ -54,15 +54,15 @@ static struct
 	cvar_t scaley;
 	cvar_t yaw;
 } sideview[SIDEVIEWS] = {
-	{CVAR("v2_enabled", "2"),	CVAR("v2_x", "0"),		CVAR("v2_y", "0"),	CVAR("v2_scalex", "0.25"),	CVAR("v2_scaley", "0.25"), CVAR("v2_yaw", "180")},
+	{CVARD("v2_enabled", "2", "Show an extra small view of the game. 0: off, 1: always, 2: only when a mod uses it."),	CVARD("v2_x", "0", "How far across the screen the extra view starts, from 0 to 1."),		CVARD("v2_y", "0", "How far down the screen the extra view starts, from 0 to 1."),	CVARD("v2_scalex", "0.25", "The extra view's width, as a fraction of the screen."),	CVARD("v2_scaley", "0.25", "The extra view's height, as a fraction of the screen."), CVARD("v2_yaw", "180", "Which way the extra view faces, in degrees. 0 is ahead and 180 is behind you.")},
 #if SIDEVIEWS > 1
-	{CVAR("v3_enabled", "2"),	CVAR("v3_x", "0.25"),	CVAR("v3_y", "0"),	CVAR("v3_scalex", "0.25"),	CVAR("v3_scaley", "0.25"), CVAR("v3_yaw", "90")},
+	{CVARD("v3_enabled", "2", "Show an extra small view of the game. 1 is on. 0 and 2 are off."),	CVARD("v3_x", "0.25", "How far across the screen the extra view starts, from 0 to 1."),	CVARD("v3_y", "0", "How far down the screen the extra view starts, from 0 to 1."),	CVARD("v3_scalex", "0.25", "The extra view's width, as a fraction of the screen."),	CVARD("v3_scaley", "0.25", "The extra view's height, as a fraction of the screen."), CVARD("v3_yaw", "90", "Which way the extra view faces, in degrees. 0 is ahead and 180 is behind you.")},
 #endif
 #if SIDEVIEWS > 2
-	{CVAR("v4_enabled", "2"),	CVAR("v4_x", "0.5"),	CVAR("v4_y", "0"),	CVAR("v4_scalex", "0.25"),	CVAR("v4_scaley", "0.25"), CVAR("v4_yaw", "270")},
+	{CVARD("v4_enabled", "2", "Show an extra small view of the game. 1 is on. 0 and 2 are off."),	CVARD("v4_x", "0.5", "How far across the screen the extra view starts, from 0 to 1."),	CVARD("v4_y", "0", "How far down the screen the extra view starts, from 0 to 1."),	CVARD("v4_scalex", "0.25", "The extra view's width, as a fraction of the screen."),	CVARD("v4_scaley", "0.25", "The extra view's height, as a fraction of the screen."), CVARD("v4_yaw", "270", "Which way the extra view faces, in degrees. 0 is ahead and 180 is behind you.")},
 #endif
 #if SIDEVIEWS > 3
-	{CVAR("v5_enabled", "2"),	CVAR("v5_x", "0.75"),	CVAR("v5_y", "0"),	CVAR("v5_scalex", "0.25"),	CVAR("v5_scaley", "0.25"), CVAR("v5_yaw", "0")},
+	{CVARD("v5_enabled", "2", "Show an extra small view of the game. 1 is on. 0 and 2 are off."),	CVARD("v5_x", "0.75", "How far across the screen the extra view starts, from 0 to 1."),	CVARD("v5_y", "0", "How far down the screen the extra view starts, from 0 to 1."),	CVARD("v5_scalex", "0.25", "The extra view's width, as a fraction of the screen."),	CVARD("v5_scaley", "0.25", "The extra view's height, as a fraction of the screen."), CVARD("v5_yaw", "0", "Which way the extra view faces, in degrees. 0 is ahead and 180 is behind you.")},
 #endif
 };
 #endif
@@ -2742,11 +2742,11 @@ void V_Init (void)
 #ifdef SIDEVIEWS
 	int i;
 #endif
-	Cmd_AddCommand ("v_cshift", V_cshift_f);
-	Cmd_AddCommand ("bf", V_BonusFlash_f);
-	Cmd_AddCommand ("df", V_DarkFlash_f);
-	Cmd_AddCommand ("wf", V_WhiteFlash_f);
-	Cmd_AddCommand ("centerview", V_CenterView_f);
+	Cmd_AddCommandD ("v_cshift", V_cshift_f, "Tint the view: v_cshift <red> <green> <blue> <strength>, each from 0 to 255.");
+	Cmd_AddCommandD ("bf", V_BonusFlash_f, "A brief gold flash, as when you pick something up.");
+	Cmd_AddCommandD ("df", V_DarkFlash_f, "A brief dark flash.");
+	Cmd_AddCommandD ("wf", V_WhiteFlash_f, "A brief white flash.");
+	Cmd_AddCommandD ("centerview", V_CenterView_f, "Bring the view back to straight ahead smoothly.");
 
 	Cvar_Register (&v_centermove, VIEWVARS);
 	Cvar_Register (&v_centerspeed, VIEWVARS);

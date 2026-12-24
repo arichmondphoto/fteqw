@@ -84,7 +84,7 @@ cvar_t	com_protocolversion		= CVARAD("com_protocolversion", "3", NULL, "The prot
 cvar_t	com_parseutf8			= CVARD("com_parseutf8", "1", "Interpret console messages/playernames/etc as UTF-8. Requires special fonts. -1=iso 8859-1. 0=quakeascii(chat uses high chars). 1=utf8, revert to ascii on decode errors. 2=utf8 ignoring errors");	//1 parse. 2 parse, but stop parsing that string if a char was malformed.
 cvar_t	com_highlightcolor		= CVARD("com_highlightcolor", STRINGIFY(COLOR_RED), "ANSI colour to be used for highlighted text, used when com_parseutf8 is active.");
 cvar_t	com_gamedirnativecode	= CVARFD("com_gamedirnativecode", "0", CVAR_NOTFROMSERVER, FULLENGINENAME" blocks all downloads of files with a .dll or .so extension, however other engines (eg: ezquake and fodquake) do not - this omission can be used to trigger delayed eremote exploits in any engine (including "DISTRIBUTION") which is later run from the same gamedir.\nQuake2, Quake3(when debugging), and KTX typically run native gamecode from within gamedirs, so if you wish to run any of these games you will need to ensure this cvar is changed to 1, as well as ensure that you don't run unsafe clients.");
-cvar_t	sys_platform			= CVAR("sys_platform", PLATFORM);
+cvar_t	sys_platform			= CVARD("sys_platform", PLATFORM, "The system this version was built for. For information only.");
 cvar_t	host_mapname			= CVARAFD("mapname", "", "host_mapname", 0, "Cvar that holds the short name of the current map, for scripting type stuff");
 #ifdef HAVE_LEGACY
 cvar_t	ezcompat_markup			= CVARD("ezcompat_markup", "1", "Attempt compatibility with ezquake's text markup.0: disabled.\n1: Handle markup ampersand markup.\n2: Handle chevron markup (only in echo commands, for config compat, because its just too unreliable otherwise).");
@@ -6746,8 +6746,8 @@ static void COM_InitWorkerThread(void)
 	}
 	Cvar_Register(&worker_count, NULL);
 
-	Cmd_AddCommand ("worker_test", COM_WorkerTest_f);
-	Cmd_AddCommand ("worker_status", COM_WorkerStatus_f);
+	Cmd_AddCommandD ("worker_test", COM_WorkerTest_f, "Developers: test how quickly a background thread responds.");
+	Cmd_AddCommandD ("worker_status", COM_WorkerStatus_f, "Developers: show what the background loading threads are doing.");
 	Cvar_Register(&worker_flush, NULL);
 	Cvar_Register(&worker_sleeptime, NULL);
 	Cvar_ForceCallback(&worker_count);
@@ -6843,9 +6843,9 @@ void COM_Init (void)
 	Cmd_AddCommandD("version", COM_Version_f,	"Reports engine revision and optional compile-time settings.");	//prints the pak or whatever where this file can be found.
 
 #ifdef _DEBUG
-	Cmd_AddCommand ("loopme", COM_LoopMe_f);
-	Cmd_AddCommand ("crashme", COM_CrashMe_f);
-	Cmd_AddCommand ("errorme", COM_ErrorMe_f);
+	Cmd_AddCommandD ("loopme", COM_LoopMe_f, "Developers: freeze the game forever, to test hang detection.");
+	Cmd_AddCommandD ("crashme", COM_CrashMe_f, "Developers: crash the game on purpose, to test crash reports.");
+	Cmd_AddCommandD ("errorme", COM_ErrorMe_f, "Developers: quit with a fatal error, to test error handling.");
 #endif
 	COM_InitFilesystem ();
 

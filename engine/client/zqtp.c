@@ -74,94 +74,94 @@ static void QDECL TP_EnemyColor_CB (struct cvar_s *var, char *oldvalue);
 //cvar_t enemyforceskins = CVARD("enemyforceskins", "0", "0: Read the skin as-is.\n1: Use the player's name instead of their skin setting.\n2: Use their userid (probably too unreliable).3: Use a per-team player index.\n");
 //cvar_t teamforceskins = CVARD("enemyforceskins", "0", "0: Read the skin as-is.\n1: Use the player's name instead of their skin setting.\n2: Use their userid (probably too unreliable).3: Use a per-team player index.\n");
 #define TP_SKIN_CVARS	\
-	TP_CVARAC(cl_teamskin,		"", teamskin, TP_SkinCvar_Callback);	\
-	TP_CVARAC(cl_enemyskin,		"", enemyskin, TP_SkinCvar_Callback);	\
-	static TP_CVARC(enemycolor,		"off", TP_EnemyColor_CB);	\
-	static TP_CVARC(teamcolor,			"off", TP_TeamColor_CB);
+	TP_CVARAC(cl_teamskin,		"", teamskin, TP_SkinCvar_Callback, "Give all of your teammates this skin. Blank leaves theirs alone.");	\
+	TP_CVARAC(cl_enemyskin,		"", enemyskin, TP_SkinCvar_Callback, "Give all enemies this skin. Blank leaves theirs alone.");	\
+	static TP_CVARC(enemycolor,		"off", TP_EnemyColor_CB, "Give all enemies these colors, only on your screen: one for both shirt and pants, or one for each. off leaves theirs alone.");	\
+	static TP_CVARC(teamcolor,			"off", TP_TeamColor_CB, "Give your teammates these colors, only on your screen: one for both shirt and pants, or one for each. off leaves theirs alone.");
 #else
 #define TP_SKIN_CVARS
 #endif
 
 #ifdef QUAKESTATS
 #define TP_NAME_CVARS	\
-	static TP_CVAR(tp_name_none,			"");	\
-	static TP_CVAR(tp_name_axe,				"axe");	\
-	TP_CVAR(tp_name_sg,						"sg");	\
-	TP_CVAR(tp_name_ssg,					"ssg");	\
-	TP_CVAR(tp_name_ng,						"ng");	\
-	TP_CVAR(tp_name_sng,					"sng");	\
-	TP_CVAR(tp_name_gl,						"gl");	\
-	TP_CVAR(tp_name_rl,						"rl");	\
-	TP_CVAR(tp_name_lg,						"lg");	\
-	static TP_CVAR(tp_name_ra,				"ra");	\
-	static TP_CVAR(tp_name_ya,				"ya");	\
-	static TP_CVAR(tp_name_ga,				"ga");	\
-	static TP_CVAR(tp_name_quad,			"quad");	\
-	static TP_CVAR(tp_name_pent,			"pent");	\
-	static TP_CVAR(tp_name_ring,			"ring");	\
-	static TP_CVAR(tp_name_suit,			"suit");	\
-	static TP_CVAR(tp_name_shells,			"shells");	\
-	static TP_CVAR(tp_name_nails,			"nails");	\
-	static TP_CVAR(tp_name_rockets,			"rockets");	\
-	static TP_CVAR(tp_name_cells,			"cells");	\
-	static TP_CVAR(tp_name_mh,				"mega");	\
-	static TP_CVAR(tp_name_health,			"health");	\
-	static TP_CVAR(tp_name_backpack,		"pack");	\
-	static TP_CVAR(tp_name_flag,			"flag");	\
-	static TP_CVAR(tp_name_nothing,			"nothing");	\
-	static TP_CVAR(tp_name_at,				"at");	\
-	static TP_CVAR(tp_need_ra,				"50");	\
-	static TP_CVAR(tp_need_ya,				"50");	\
-	static TP_CVAR(tp_need_ga,				"50");	\
-	static TP_CVAR(tp_need_health,			"50");	\
-	static TP_CVAR(tp_need_weapon,			"35687");	\
-	static TP_CVAR(tp_need_rl,				"1");	\
-	static TP_CVAR(tp_need_rockets,			"5");	\
-	static TP_CVAR(tp_need_cells,			"20");	\
-	static TP_CVAR(tp_need_nails,			"40");	\
-	static TP_CVAR(tp_need_shells,			"10");	\
-	static TP_CVAR(tp_name_disp,			"dispenser");	\
-	static TP_CVAR(tp_name_sentry,			"sentry gun");	\
-	static TP_CVAR(tp_name_rune_1,			"resistance rune");	\
-	static TP_CVAR(tp_name_rune_2,			"strength rune");	\
-	static TP_CVAR(tp_name_rune_3,			"haste rune");	\
-	static TP_CVAR(tp_name_rune_4,			"regeneration rune");	\
+	static TP_CVAR(tp_name_none,			"", "Team chat's word for having none of something.");	\
+	static TP_CVAR(tp_name_axe,				"axe", "Team chat's word for the axe.");	\
+	TP_CVAR(tp_name_sg,						"sg", "Team chat's word for the shotgun.");	\
+	TP_CVAR(tp_name_ssg,					"ssg", "Team chat's word for the super shotgun.");	\
+	TP_CVAR(tp_name_ng,						"ng", "Team chat's word for the nailgun.");	\
+	TP_CVAR(tp_name_sng,					"sng", "Team chat's word for the super nailgun.");	\
+	TP_CVAR(tp_name_gl,						"gl", "Team chat's word for the grenade launcher.");	\
+	TP_CVAR(tp_name_rl,						"rl", "Team chat's word for the rocket launcher.");	\
+	TP_CVAR(tp_name_lg,						"lg", "Team chat's word for the lightning gun.");	\
+	static TP_CVAR(tp_name_ra,				"ra", "Team chat's word for red armor.");	\
+	static TP_CVAR(tp_name_ya,				"ya", "Team chat's word for yellow armor.");	\
+	static TP_CVAR(tp_name_ga,				"ga", "Team chat's word for green armor.");	\
+	static TP_CVAR(tp_name_quad,			"quad", "Team chat's word for Quad Damage.");	\
+	static TP_CVAR(tp_name_pent,			"pent", "Team chat's word for the Pentagram of Protection.");	\
+	static TP_CVAR(tp_name_ring,			"ring", "Team chat's word for the Ring of Shadows.");	\
+	static TP_CVAR(tp_name_suit,			"suit", "Team chat's word for the Biosuit.");	\
+	static TP_CVAR(tp_name_shells,			"shells", "Team chat's word for shells.");	\
+	static TP_CVAR(tp_name_nails,			"nails", "Team chat's word for nails.");	\
+	static TP_CVAR(tp_name_rockets,			"rockets", "Team chat's word for rockets.");	\
+	static TP_CVAR(tp_name_cells,			"cells", "Team chat's word for cells.");	\
+	static TP_CVAR(tp_name_mh,				"mega", "Team chat's word for the mega health.");	\
+	static TP_CVAR(tp_name_health,			"health", "Team chat's word for health.");	\
+	static TP_CVAR(tp_name_backpack,		"pack", "Team chat's word for a backpack.");	\
+	static TP_CVAR(tp_name_flag,			"flag", "Team chat's word for the flag.");	\
+	static TP_CVAR(tp_name_nothing,			"nothing", "Team chat's word for nothing.");	\
+	static TP_CVAR(tp_name_at,				"at", "Team chat's word for at, before a place.");	\
+	static TP_CVAR(tp_need_ra,				"50", "When you have red armor, team chat says you need armor below this much.");	\
+	static TP_CVAR(tp_need_ya,				"50", "When you have yellow armor, team chat says you need armor below this much.");	\
+	static TP_CVAR(tp_need_ga,				"50", "When you have green armor, team chat says you need armor below this much.");	\
+	static TP_CVAR(tp_need_health,			"50", "Team chat says you need health when you have less than this. 0 is off.");	\
+	static TP_CVAR(tp_need_weapon,			"35687", "Which weapons count as good enough, best first, before team chat says you need one. 1 is the axe and 8 is the lightning gun.");	\
+	static TP_CVAR(tp_need_rl,				"1", "Whether team chat says you need a rocket launcher when you have other weapons but not that.");	\
+	static TP_CVAR(tp_need_rockets,			"5", "Team chat says you need rockets when you have fewer than this for your best weapon.");	\
+	static TP_CVAR(tp_need_cells,			"20", "Team chat says you need cells when you have fewer than this for your best weapon.");	\
+	static TP_CVAR(tp_need_nails,			"40", "Team chat says you need nails when you have fewer than this for your best weapon.");	\
+	static TP_CVAR(tp_need_shells,			"10", "Team chat says you need shells when you have fewer than this for your best weapon.");	\
+	static TP_CVAR(tp_name_disp,			"dispenser", "Team chat's word for a dispenser, in Team Fortress.");	\
+	static TP_CVAR(tp_name_sentry,			"sentry gun", "Team chat's word for a sentry gun, in Team Fortress.");	\
+	static TP_CVAR(tp_name_rune_1,			"resistance rune", "Team chat's word for the resistance rune.");	\
+	static TP_CVAR(tp_name_rune_2,			"strength rune", "Team chat's word for the strength rune.");	\
+	static TP_CVAR(tp_name_rune_3,			"haste rune", "Team chat's word for the haste rune.");	\
+	static TP_CVAR(tp_name_rune_4,			"regeneration rune", "Team chat's word for the regeneration rune.");	\
 	\
-	static TP_CVAR(tp_name_status_red,		"$R");	\
-	static TP_CVAR(tp_name_status_green,	"$G");	\
-	static TP_CVAR(tp_name_status_yellow,	"$Y");	\
-	static TP_CVAR(tp_name_status_blue,		"$B");	\
+	static TP_CVAR(tp_name_status_red,		"$R", "Team chat's word for the red light, for enemies and being outnumbered.");	\
+	static TP_CVAR(tp_name_status_green,	"$G", "Team chat's word for the green light, for teammates and no enemies nearby.");	\
+	static TP_CVAR(tp_name_status_yellow,	"$Y", "Team chat's word for the yellow light, for powerups and a fair fight.");	\
+	static TP_CVAR(tp_name_status_blue,		"$B", "Team chat's word for the blue light, for items.");	\
 	\
-	static TP_CVAR(tp_name_armortype_ga,	"g");	\
-	static TP_CVAR(tp_name_armortype_ya,	"y");	\
-	static TP_CVAR(tp_name_armortype_ra,	"r");	\
-	static TP_CVAR(tp_name_armor,			"armor");	\
-	static TP_CVAR(tp_name_weapon,			"weapon");	\
-	static TP_CVAR(tp_weapon_order,			"78654321");	\
+	static TP_CVAR(tp_name_armortype_ga,	"g", "Team chat's word for the green armor type.");	\
+	static TP_CVAR(tp_name_armortype_ya,	"y", "Team chat's word for the yellow armor type.");	\
+	static TP_CVAR(tp_name_armortype_ra,	"r", "Team chat's word for the red armor type.");	\
+	static TP_CVAR(tp_name_armor,			"armor", "Team chat's word for armor.");	\
+	static TP_CVAR(tp_name_weapon,			"weapon", "Team chat's word for a weapon.");	\
+	static TP_CVAR(tp_weapon_order,			"78654321", "The order you like weapons in, best first, for team chat and picking your best weapon. 1 is the axe and 8 is the lightning gun.");	\
 	\
-  	static TP_CVAR(tp_name_quaded,			"quaded");	\
-	static TP_CVAR(tp_name_pented,			"pented");	\
-	static TP_CVAR(tp_name_separator,		"/");	\
+  	static TP_CVAR(tp_name_quaded,			"quaded", "Team chat's word for someone with Quad Damage.");	\
+	static TP_CVAR(tp_name_pented,			"pented", "Team chat's word for someone with the Pentagram.");	\
+	static TP_CVAR(tp_name_separator,		"/", "What team chat puts between items in a list.");	\
 	\
-	static TP_CVAR(tp_name_enemy,			"enemy");	\
-	static TP_CVAR(tp_name_teammate,		"");	\
-	static TP_CVAR(tp_name_eyes,			"eyes");	\
+	static TP_CVAR(tp_name_enemy,			"enemy", "Team chat's word for an enemy.");	\
+	static TP_CVAR(tp_name_teammate,		"", "Team chat's word for a teammate.");	\
+	static TP_CVAR(tp_name_eyes,			"eyes", "Team chat's word for an invisible player.");	\
 	\
-	static TP_CVAR(loc_name_separator,		"-");	\
-	static TP_CVAR(loc_name_ssg,			"ssg");	\
-	static TP_CVAR(loc_name_ng,				"ng");	\
-	static TP_CVAR(loc_name_sng,			"sng");	\
-	static TP_CVAR(loc_name_gl,				"gl");	\
-	static TP_CVAR(loc_name_rl,				"rl");	\
-	static TP_CVAR(loc_name_lg,				"lg");	\
-	static TP_CVAR(loc_name_ga,				"ga");	\
-	static TP_CVAR(loc_name_ya,				"ya");	\
-	static TP_CVAR(loc_name_ra,				"ra");	\
-	static TP_CVAR(loc_name_mh,				"mh");	\
-	static TP_CVAR(loc_name_quad,			"quad");	\
-	static TP_CVAR(loc_name_pent,			"pent");	\
-	static TP_CVAR(loc_name_ring,			"ring");	\
-	static TP_CVAR(loc_name_suit,			"suit");
+	static TP_CVAR(loc_name_separator,		"-", "What team chat puts between the parts of a place name.");	\
+	static TP_CVAR(loc_name_ssg,			"ssg", "Team chat's word for the super shotgun, in place names.");	\
+	static TP_CVAR(loc_name_ng,				"ng", "Team chat's word for the nailgun, in place names.");	\
+	static TP_CVAR(loc_name_sng,			"sng", "Team chat's word for the super nailgun, in place names.");	\
+	static TP_CVAR(loc_name_gl,				"gl", "Team chat's word for the grenade launcher, in place names.");	\
+	static TP_CVAR(loc_name_rl,				"rl", "Team chat's word for the rocket launcher, in place names.");	\
+	static TP_CVAR(loc_name_lg,				"lg", "Team chat's word for the lightning gun, in place names.");	\
+	static TP_CVAR(loc_name_ga,				"ga", "Team chat's word for green armor, in place names.");	\
+	static TP_CVAR(loc_name_ya,				"ya", "Team chat's word for yellow armor, in place names.");	\
+	static TP_CVAR(loc_name_ra,				"ra", "Team chat's word for red armor, in place names.");	\
+	static TP_CVAR(loc_name_mh,				"mh", "Team chat's word for the mega health, in place names.");	\
+	static TP_CVAR(loc_name_quad,			"quad", "Team chat's word for Quad Damage, in place names.");	\
+	static TP_CVAR(loc_name_pent,			"pent", "Team chat's word for the Pentagram of Protection, in place names.");	\
+	static TP_CVAR(loc_name_ring,			"ring", "Team chat's word for the Ring of Shadows, in place names.");	\
+	static TP_CVAR(loc_name_suit,			"suit", "Team chat's word for the Biosuit, in place names.");
 #else
 	#define TP_NAME_CVARS
 #endif
@@ -171,21 +171,21 @@ static void QDECL TP_EnemyColor_CB (struct cvar_s *var, char *oldvalue);
 #define TP_CVARS \
 	TP_SKIN_CVARS \
 	TP_NAME_CVARS \
-	static TP_CVAR(cl_fakename,		"");	\
-	TP_CVAR(cl_parseSay,		"1");	\
-	TP_CVAR(cl_parseFunChars,		"1");	\
-	TP_CVAR(cl_triggers,		"1");	\
-	static TP_CVAR(tp_autostatus,		"");	/* things which will not always change, but are useful */ \
-	TP_CVAR(tp_forceTriggers,		"0");	\
-	TP_CVAR(tp_loadlocs,		"1");	\
-	static TP_CVAR(tp_soundtrigger,		"~");	\
+	static TP_CVAR(cl_fakename,		"", "The name to show in front of your team messages, instead of your own.");	\
+	TP_CVAR(cl_parseSay,		"1", "Swap codes in your chat for details of the game, such as %l for where you are.");	\
+	TP_CVAR(cl_parseFunChars,		"1", "Swap codes in your chat for Quake's special characters, such as $x10.");	\
+	TP_CVAR(cl_triggers,		"1", "Run your aliases when things happen in the game, such as f_death when you die.");	\
+	static TP_CVAR(tp_autostatus,		"", "Text about how you're doing, sent to your team whenever it changes. Blank is off.");	/* things which will not always change, but are useful */ \
+	TP_CVAR(tp_forceTriggers,		"0", "Run team aliases, such as those for picking up items, even when you aren't in a team game.");	\
+	TP_CVAR(tp_loadlocs,		"1", "Load the map's file of place names (.loc), for team chat.");	\
+	static TP_CVAR(tp_soundtrigger,		"~", "Put this character and a sound's name at the end of a team message to play that sound.");	\
 	\
-	static TP_CVAR(tp_name_someplace,	"someplace")
+	static TP_CVAR(tp_name_someplace,	"someplace", "Team chat's word for an unknown place.")
 
 //create the globals for all the TP cvars.
-#define TP_CVAR(name,def) cvar_t	name = CVAR(#name, def)
-#define TP_CVARC(name,def,call) cvar_t name = CVARC(#name, def, call)
-#define TP_CVARAC(name,def,name2,call) cvar_t name = CVARAFC(#name, def, #name2, 0, call)
+#define TP_CVAR(name,def,desc) cvar_t	name = CVARD(#name, def, desc)
+#define TP_CVARC(name,def,call,desc) cvar_t name = CVARCD(#name, def, call, desc)
+#define TP_CVARAC(name,def,name2,call,desc) cvar_t name = CVARAFCD(#name, def, #name2, 0, call, desc)
 TP_CVARS;
 #undef TP_CVAR
 #undef TP_CVARC
@@ -3708,9 +3708,9 @@ void TP_Init (void)
 #define TEAMPLAYVARS	"Teamplay Variables"
 
 	//register all the TeamPlay cvars.
-#define TP_CVAR(name,def) Cvar_Register (&name,	TEAMPLAYVARS);
-#define TP_CVARC(name,def,callback) Cvar_Register (&name, TEAMPLAYVARS);
-#define TP_CVARAC(name,def,name2,callback) Cvar_Register (&name, TEAMPLAYVARS);
+#define TP_CVAR(name,def,desc) Cvar_Register (&name,	TEAMPLAYVARS);
+#define TP_CVARC(name,def,callback,desc) Cvar_Register (&name, TEAMPLAYVARS);
+#define TP_CVARAC(name,def,name2,callback,desc) Cvar_Register (&name, TEAMPLAYVARS);
 #define static
 	TP_CVARS;
 #undef static
@@ -3718,18 +3718,18 @@ void TP_Init (void)
 #undef TP_CVARC
 #undef TP_CVARAC
 
-	Cmd_AddCommand ("loadloc", TP_LoadLocFile_f);
-	Cmd_AddCommand ("filter", TP_MsgFilter_f);
-	Cmd_AddCommand ("msg_trigger", TP_MsgTrigger_f);
+	Cmd_AddCommandD ("loadloc", TP_LoadLocFile_f, "Load a file of place names for team chat: loadloc <file>.");
+	Cmd_AddCommandD ("filter", TP_MsgFilter_f, "Choose which tagged team messages to see: filter <#tag...>. Messages without a tag always show. 'filter clear' shows everything.");
+	Cmd_AddCommandD ("msg_trigger", TP_MsgTrigger_f, "Run an alias when a message appears in the console: msg_trigger <alias> \"<text>\" [-l <level>].");
 #ifdef QWSKINS
-	Cmd_AddCommand ("colourise", TP_Colourise_f);	//uk
-	Cmd_AddCommand ("colorize", TP_Colourise_f);	//us
+	Cmd_AddCommandD ("colourise", TP_Colourise_f, "Show a player in colors you choose, only on your screen: colourise <name> <shirt.pants> [skin]. With only a name, puts theirs back.");	//uk
+	Cmd_AddCommandD ("colorize", TP_Colourise_f, "Show a player in colors you choose, only on your screen: colorize <name> <shirt.pants> [skin]. With only a name, puts theirs back.");	//us
 	//Cmd_AddCommand ("colorise", TP_Colourise_f);	//piss off both.
 #endif
 #ifdef QUAKESTATS
-	Cmd_AddCommand ("tp_took", TP_Took_f);
-	Cmd_AddCommand ("tp_pickup", TP_Pickup_f);
-	Cmd_AddCommand ("tp_point", TP_Point_f);
+	Cmd_AddCommandD ("tp_took", TP_Took_f, "Choose which items team chat counts as taken. On its own, lists them.");
+	Cmd_AddCommandD ("tp_pickup", TP_Pickup_f, "Choose which items team chat counts when you pick them up. On its own, lists them.");
+	Cmd_AddCommandD ("tp_point", TP_Point_f, "Choose which items team chat can point at. On its own, lists them.");
 #endif
 
 	TP_InitMacros();

@@ -1451,9 +1451,9 @@ void PR_Route_Init (void)
 {
 #if defined(HAVE_CLIENT) && defined(CSQC_DAT)
 	Cvar_Register(&route_shownodes, NULL);
-	Cmd_AddCommand("route_visualise", Route_Visualise_f);
+	Cmd_AddCommandD("route_visualise", Route_Visualise_f, "Mod makers: show the path a bot would take to a position: route_visualise <x> <y> <z>.");
 #endif
-	Cmd_AddCommand("route_reload", Route_Reload_f);
+	Cmd_AddCommandD("route_reload", Route_Reload_f, "Mod makers: reload the bots' path files.");
 }
 
 //route_force

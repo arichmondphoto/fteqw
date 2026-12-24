@@ -651,15 +651,15 @@ void Ignore_Init(void)
 	Cvar_Register (&ignore_mode, IGNOREGROUP);
 	Cvar_Register (&ignore_opponents, IGNOREGROUP);
 
-	Cmd_AddCommand ("cl_voip_mute", VIgnore_f);
-	Cmd_AddCommand ("cl_voip_unmute", VUnignore_f);
-	Cmd_AddCommand ("ignore", Ignore_f);
-	Cmd_AddCommand ("ignorelist", IgnoreList_f);			
-	Cmd_AddCommand ("unignore", Unignore_f);				
-	Cmd_AddCommand ("ignore_team", Ignoreteam_f);		
-	Cmd_AddCommand ("unignore_team", Unignoreteam_f);	
-	Cmd_AddCommand ("unignoreAll", UnignoreAll_f);			
-	Cmd_AddCommand ("unignoreAll_team", UnignoreteamAll_f);	
-	Cmd_AddCommand ("unignore_id", Unignore_ID_f);		
-	Cmd_AddCommand ("ignore_id", Ignore_ID_f);			
+	Cmd_AddCommandD ("cl_voip_mute", VIgnore_f, "Stop hearing a player's voice chat: cl_voip_mute <userid|name>.");
+	Cmd_AddCommandD ("cl_voip_unmute", VUnignore_f, "Hear a muted player's voice chat again: cl_voip_unmute <userid|name>.");
+	Cmd_AddCommandD ("ignore", Ignore_f, "Hide a player's chat: ignore <userid|name>. On its own, lists who is ignored.");
+	Cmd_AddCommandD ("ignorelist", IgnoreList_f, "List the players and teams you're ignoring.");			
+	Cmd_AddCommandD ("unignore", Unignore_f, "Show a player's chat again: unignore <userid|name>.");				
+	Cmd_AddCommandD ("ignore_team", Ignoreteam_f, "Hide a whole team's chat: ignore_team <team>.");		
+	Cmd_AddCommandD ("unignore_team", Unignoreteam_f, "Show a team's chat again: unignore_team <team>.");	
+	Cmd_AddCommandD ("unignoreAll", UnignoreAll_f, "Stop ignoring every player.");			
+	Cmd_AddCommandD ("unignoreAll_team", UnignoreteamAll_f, "Stop ignoring every team.");	
+	Cmd_AddCommandD ("unignore_id", Unignore_ID_f, "Show a player's chat again, by number: unignore_id <userid>.");		
+	Cmd_AddCommandD ("ignore_id", Ignore_ID_f, "Hide a player's chat, by number: ignore_id <userid>. The users command lists the numbers.");			
 }

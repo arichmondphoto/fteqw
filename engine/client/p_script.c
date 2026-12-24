@@ -3487,19 +3487,19 @@ static qboolean PScript_InitParticles (void)
 	memset(trailstates, 0, r_numtrailstates * sizeof(trailstate_t));
 	ts_cycle = 0;
 
-	Cmd_AddCommand("pointfile", P_ReadPointFile_f);	//load the leak info produced from qbsp into the particle system to show a line. :)
+	Cmd_AddCommandD("pointfile", P_ReadPointFile_f, "Map makers: show the leak a map compiler found, using the map's .pts file.");	//load the leak info produced from qbsp into the particle system to show a line. :)
 
 	pe_script_enabled = true;
 
 #ifdef HAVE_LEGACY
-	Cmd_AddCommand("r_exportbuiltinparticles", P_ExportBuiltinSet_f);
+	Cmd_AddCommandD("r_exportbuiltinparticles", P_ExportBuiltinSet_f, "Save a built-in particle set to a file you can edit: r_exportbuiltinparticles <faithful|spikeset|tsshaft|minimal|highfps>.");
 	Cmd_AddCommandD("r_converteffectinfo", P_ConvertEffectInfo_f, "Attempt to convert particle effects made for a certain other engine.");
-	Cmd_AddCommand("r_exportalleffects", P_ExportAllEffects_f);
+	Cmd_AddCommandD("r_exportalleffects", P_ExportAllEffects_f, "Save every loaded particle effect to particles/export.cfg.");
 #endif
 
 //#if _DEBUG
-	Cmd_AddCommand("r_partinfo", P_PartInfo_f);
-	Cmd_AddCommand("r_beaminfo", P_BeamInfo_f);
+	Cmd_AddCommandD("r_partinfo", P_PartInfo_f, "Developers: show how many particles each effect is using.");
+	Cmd_AddCommandD("r_beaminfo", P_BeamInfo_f, "Developers: show how many beam particles are in use.");
 //#endif
 
 	Cvar_Hook(&r_particledesc, R_ParticleDesc_Callback);

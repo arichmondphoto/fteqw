@@ -8457,11 +8457,11 @@ void COM_InitFilesystem (void)
 
 	FS_RegisterDefaultFileSystems();
 
-	Cmd_AddCommand("fs_restart", FS_ReloadPackFiles_f);
+	Cmd_AddCommandD("fs_restart", FS_ReloadPackFiles_f, "Reload the game's folders and packs.");
 	Cmd_AddCommandD("fs_changegame", FS_ChangeGame_f, "Switch between different manifests (or registered games)");
 	Cmd_AddCommandD("fs_changemod", FS_ChangeMod_f, "Provides the backend functionality of a transient online installer. Eg, for quaddicted's map/mod database.");
-	Cmd_AddCommand("fs_showmanifest", FS_ShowManifest_f);
-	Cmd_AddCommand ("fs_flush", COM_RefreshFSCache_f);
+	Cmd_AddCommandD("fs_showmanifest", FS_ShowManifest_f, "Show how the current game is set up: its name, folders and packs.");
+	Cmd_AddCommandD ("fs_flush", COM_RefreshFSCache_f, "Look again for new and removed game files.");
 	Cmd_AddCommandAD("dir", COM_Dir_f,			FS_ArbitraryFile_c, "Displays filesystem listings. Accepts wildcards."); //q3 like
 	Cmd_AddCommandAD("ls", COM_Dir_f,			FS_ArbitraryFile_c, "Displays filesystem listings. Accepts wildcards."); //q3 like
 	Cmd_AddCommandD("path", COM_Path_f,			"prints a list of current search paths.");

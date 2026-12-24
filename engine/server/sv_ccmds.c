@@ -3526,19 +3526,19 @@ void SV_InitOperatorCommands (void)
 	{
 		Cmd_AddCommandD ("quit", SV_Quit_f, "Exits the engine back to desktop.");
 		Cmd_AddCommandD ("say", SV_ConSay_f, "Send a chat message to everyone on the server.");
-		Cmd_AddCommand ("sayone", SV_ConSayOne_f);
-		Cmd_AddCommand ("tell", SV_ConSayOne_f);
-		Cmd_AddCommand ("serverinfo", SV_Serverinfo_f);	//commands that conflict with client commands.
-		Cmd_AddCommand ("serverinfoblob", SV_Serverinfo_f);	//commands that conflict with client commands.
-		Cmd_AddCommand ("user", SV_User_f);
+		Cmd_AddCommandD ("sayone", SV_ConSayOne_f, "On a server, send a message to one player: sayone <userid|name> <message>.");
+		Cmd_AddCommandD ("tell", SV_ConSayOne_f, "On a server, send a message to one player: tell <userid|name> <message>.");
+		Cmd_AddCommandD ("serverinfo", SV_Serverinfo_f, "Show the server's public settings. If you're hosting, also changes one: serverinfo <key> <value>.");	//commands that conflict with client commands.
+		Cmd_AddCommandD ("serverinfoblob", SV_Serverinfo_f, "When hosting, publish a file's contents as a server detail: serverinfoblob <key> <file>.");	//commands that conflict with client commands.
+		Cmd_AddCommandD ("user", SV_User_f, "Show a player's details: user <userid|name>.");
 
 		Cmd_AddCommandD ("god", SV_God_f, "Makes you immune to damage.");
 #ifdef QUAKESTATS
-		Cmd_AddCommand ("give", SV_Give_f);
+		Cmd_AddCommandD ("give", SV_Give_f, "Cheat: give yourself an item. In Quake, give <2 to 8> for a weapon, or give <s|n|r|c|h> <amount> for ammo or health.");
 #endif
 		Cmd_AddCommandD ("noclip", SV_Noclip_f, "Disables clipping, allowing you to fly through the level.");
 
-		Cmd_AddCommand ("download", SV_Download_f);
+		Cmd_AddCommandD ("download", SV_Download_f, "Download a file from the server, or from a web address: download <file or address> [save as].");
 	}
 
 #ifdef SUBSERVERS
@@ -3550,16 +3550,16 @@ void SV_InitOperatorCommands (void)
 		Cvar_Set(&sv_cheats, "1");
 	}
 
-	Cmd_AddCommand ("fraglogfile", SV_Fraglogfile_f);
+	Cmd_AddCommandD ("fraglogfile", SV_Fraglogfile_f, "When hosting, start or stop logging frags to a file.");
 
 	//ask clients to take a remote screenshot
-	Cmd_AddCommand ("snap", SV_Snap_f);
-	Cmd_AddCommand ("snapall", SV_SnapAll_f);
+	Cmd_AddCommandD ("snap", SV_Snap_f, "When hosting, take a screenshot of a player's screen: snap <userid>. QuakeWorld players only.");
+	Cmd_AddCommandD ("snapall", SV_SnapAll_f, "When hosting, take a screenshot of every player's screen. QuakeWorld players only.");
 
 	//various punishments
 	Cmd_AddCommandD ("kick", SV_Kick_f, "Removes a player from the server, provide the name or IP of the desired player.");
-	Cmd_AddCommand ("clientkick", SV_KickSlot_f);
-	Cmd_AddCommand ("renameclient", SV_ForceName_f);
+	Cmd_AddCommandD ("clientkick", SV_KickSlot_f, "When hosting, kick the player in a slot: clientkick <slot>.");
+	Cmd_AddCommandD ("renameclient", SV_ForceName_f, "When hosting, change a player's name: renameclient <userid|name> <new name>.");
 	Cmd_AddCommandD ("mute", SV_Mute_f, "Mutes the player (no voice or chat), shaming them.");
 	Cmd_AddCommandD ("stealthmute", SV_StealthMute_f, "Mutes the player, without telling them, while pretending that their messages are still being broadcast. For use against people that would escalate on expiry or externally.");
 	Cmd_AddCommandD ("cuff", SV_Cuff_f, "Slap handcuffs on the player, preventing them from being able to attack.");
@@ -3570,24 +3570,24 @@ void SV_InitOperatorCommands (void)
 	Cmd_AddCommandD ("banlist", SV_BanList_f, "Displays a list of every banned player on the server.");	//shows only bans, not other penalties
 	Cmd_AddCommandD ("unban", SV_Unfilter_f, "Unbans or removes an IP Address from the penality list, alias to removeip.");	//merely renamed.
 
-	Cmd_AddCommand ("addip", SV_FilterIP_f);
+	Cmd_AddCommandD ("addip", SV_FilterIP_f, "When hosting, ban an address: addip <address[/mask]> [flags] [+time] [reason].");
 	Cmd_AddCommandD ("removeip", SV_Unfilter_f, "Removes an IP Address from the penality list.");
 	Cmd_AddCommandD ("listip", SV_FilterList_f, "Displays a list of ever player the server has penalties for.");	//shows all penalties
-	Cmd_AddCommand ("writeip", SV_WriteIP_f);
+	Cmd_AddCommandD ("writeip", SV_WriteIP_f, "Save the ban list to listip.cfg. Run that file to use it again.");
 
-	Cmd_AddCommand ("floodprot", SV_Floodprot_f);
+	Cmd_AddCommandD ("floodprot", SV_Floodprot_f, "When hosting, limit how fast players can chat: floodprot <messages> <seconds> <silence seconds>.");
 
 	Cmd_AddCommandD ("status", SV_Status_f, "Prints info about the current server.");
 
-	Cmd_AddCommand ("sv", SV_SendGameCommand_f);
-	Cmd_AddCommand ("mod", SV_SendGameCommand_f);
+	Cmd_AddCommandD ("sv", SV_SendGameCommand_f, "Send a command to the server's mod: sv <command>.");
+	Cmd_AddCommandD ("mod", SV_SendGameCommand_f, "Send a command to the server's mod: mod <command>.");
 
 #ifdef SUBSERVERS
-	Cmd_AddCommand ("ssv", MSV_SubServerCommand_f);
-	Cmd_AddCommand ("ssv_all", MSV_SubServerCommand_f);
+	Cmd_AddCommandD ("ssv", MSV_SubServerCommand_f, "When running several linked servers, list them, or send one a command: ssv <id> <command>.");
+	Cmd_AddCommandD ("ssv_all", MSV_SubServerCommand_f, "When running several linked servers, send all of them a command: ssv_all <command>.");
 	Cmd_AddCommandAD ("mapcluster", MSV_MapCluster_f, SV_Map_c, "Sets this server up as a cluster-server gateway. Additional processes will be used to host individual maps. If an argument is given then that will be the name of the map that new clients will initially be directed to. This can also be used for single-player to off-load nearly all server functions - use the 'ssv' command to direct each subserver.");
 #endif
-	Cmd_AddCommand ("killserver", SV_KillServer_f);
+	Cmd_AddCommandD ("killserver", SV_KillServer_f, "Stop the game you're hosting.");
 	Cmd_AddCommandD ("precaches", SV_PrecacheList_f, "Displays a list of current server precaches.");
 	Cmd_AddCommandAD ("map", SV_Map_f, SV_Map_c, "Begins a new game on the specified map.");
 	Cmd_AddCommandAD ("mapedit", SV_Map_f, SV_Map_c, "Loads the named map without any gamecode active.");
@@ -3596,7 +3596,7 @@ void SV_InitOperatorCommands (void)
 	Cmd_AddCommandAD ("spdevmap", SV_Map_f, SV_Map_c, "Loads a map in single-player developer mode (sv_cheats 1), for Quake III compat.");
 #endif
 	Cmd_AddCommandAD ("devmap", SV_Map_f, SV_Map_c, "Loads a map in developer mode (sv_cheats 1), for Quake III compat.");
-	Cmd_AddCommandAD ("gamemap", SV_Map_f, SV_Map_c, NULL);
+	Cmd_AddCommandAD ("gamemap", SV_Map_f, SV_Map_c, "Start a map, keeping players' progress: gamemap <map>. Mostly for Quake II.");
 	Cmd_AddCommandAD ("changelevel", SV_Map_f, SV_Map_c, "Continues the game on a different map. The current map can be reentered later when a starting position for the new map is specified as a second argument.");
 	Cmd_AddCommandD ("map_restart", SV_Map_f, "Restarts the server and reloads the map while flushing level cache, for general use and Quake III compat.");	//from q3.
 	Cmd_AddCommandD ("listmaps", SV_MapList_f, "Displays a list of installed maps.");
@@ -3615,18 +3615,18 @@ void SV_InitOperatorCommands (void)
 
 	Cmd_AddCommandD ("heartbeat", SV_Heartbeat_f, "Sends an update or ping to the master server so the current server can remain listed.");
 
-	Cmd_AddCommand ("localinfo", SV_Localinfo_f);
+	Cmd_AddCommandD ("localinfo", SV_Localinfo_f, "Show or change the server's private details, for mods: localinfo <key> <value>.");
 	Cmd_AddCommandAD ("gamedir", SV_Gamedir_f, SV_Gamedir_c, "Change the current gamedir.");
 	Cmd_AddCommandAD ("sv_gamedir", SV_Gamedir, SV_Gamedir_c, "Change the gamedir reported to clients, without changing any actual paths on the server.");
-	Cmd_AddCommand ("sv_settimer", SV_SetTimer_f);
-	Cmd_AddCommand ("stuffcmd", SV_StuffToClient_f);
+	Cmd_AddCommandD ("sv_settimer", SV_SetTimer_f, "When hosting, repeat a command: sv_settimer <times> <seconds between> <command>. 'sv_settimer 0' stops it.");
+	Cmd_AddCommandD ("stuffcmd", SV_StuffToClient_f, "When hosting, make a player's game run a command: stuffcmd <userid|name> <command>.");
 
-	Cmd_AddCommand ("pin_save", SV_Pin_Save_f);
-	Cmd_AddCommand ("pin_reload", SV_Pin_Reload_f);
-	Cmd_AddCommand ("pin_delete", SV_Pin_Delete_f);
-	Cmd_AddCommand ("pin_add", SV_Pin_Add_f);
+	Cmd_AddCommandD ("pin_save", SV_Pin_Save_f, "When hosting, save the pinned messages to their file.");
+	Cmd_AddCommandD ("pin_reload", SV_Pin_Reload_f, "When hosting, load the pinned messages from their file.");
+	Cmd_AddCommandD ("pin_delete", SV_Pin_Delete_f, "When hosting, remove the oldest pinned message.");
+	Cmd_AddCommandD ("pin_add", SV_Pin_Add_f, "When hosting, add a pinned message that players see when they join: pin_add <from> <message>.");
 
-	Cmd_AddCommand("sv_meminfo", SV_MemInfo_f);
+	Cmd_AddCommandD("sv_meminfo", SV_MemInfo_f, "When hosting, show how much memory the server uses for each player.");
 
 //	Cmd_AddCommand ("reallyevilhack", SV_ReallyEvilHack_f);
 }

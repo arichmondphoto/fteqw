@@ -1292,9 +1292,9 @@ void SQL_Init(void)
 {
 	sqlavailable = 0;
 
-	Cmd_AddCommand ("sqlstatus", SQL_Status_f);
-	Cmd_AddCommand ("sqlkill", SQL_Kill_f);
-	Cmd_AddCommand ("sqlkillall", SQL_Killall_f);
+	Cmd_AddCommandD ("sqlstatus", SQL_Status_f, "When hosting, show the database connections.");
+	Cmd_AddCommandD ("sqlkill", SQL_Kill_f, "When hosting, close a database connection: sqlkill <id>.");
+	Cmd_AddCommandD ("sqlkillall", SQL_Killall_f, "When hosting, close every database connection.");
 
 	Cvar_Register(&sql_driver, SQLCVAROPTIONS);
 	Cvar_Register(&sql_host, SQLCVAROPTIONS);

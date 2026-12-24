@@ -5903,7 +5903,7 @@ void ICE_Init(void)
 	Cvar_Register(&net_ice_usewebrtc, "networking");
 	Cvar_Register(&net_ice_servers, "networking");
 	Cvar_Register(&net_ice_debug,	"networking");
-	Cmd_AddCommand("net_ice_show", ICE_Show_f);
+	Cmd_AddCommandD("net_ice_show", ICE_Show_f, "Developers: show the state of peer-to-peer connections.");
 }
 
 

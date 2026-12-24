@@ -3527,16 +3527,16 @@ static void MP_Profile_f(void)
 
 void MP_RegisterCvarsAndCmds(void)
 {
-	Cmd_AddCommand("coredump_menuqc", MP_CoreDump_f);
-	Cmd_AddCommand("menu_cmd", MP_GameCommand_f);
-	Cmd_AddCommand("breakpoint_menuqc", MP_Breakpoint_f);
-	Cmd_AddCommand("watchpoint_menuqc", MP_Watchpoint_f);
+	Cmd_AddCommandD("coredump_menuqc", MP_CoreDump_f, "Mod makers: save the state of the menu code to a file.");
+	Cmd_AddCommandD("menu_cmd", MP_GameCommand_f, "Send a command to a mod's menus.");
+	Cmd_AddCommandD("breakpoint_menuqc", MP_Breakpoint_f, "Mod makers: stop when a line of menu code runs: breakpoint_menuqc <file> <line>.");
+	Cmd_AddCommandD("watchpoint_menuqc", MP_Watchpoint_f, "Mod makers: stop when a menu code variable changes: watchpoint_menuqc <variable>.");
 #ifdef HAVE_LEGACY
-	Cmd_AddCommand("loadfont", CL_LoadFont_f);
+	Cmd_AddCommandD("loadfont", CL_LoadFont_f, "Set a font: loadfont <slot> <font> <sizes...>. On its own, lists them.");
 #endif
 
-	Cmd_AddCommand("poke_menuqc", MP_Poke_f);
-	Cmd_AddCommand("profile_menuqc", MP_Profile_f);
+	Cmd_AddCommandD("poke_menuqc", MP_Poke_f, "Mod makers: read or change a variable in the menu code.");
+	Cmd_AddCommandD("profile_menuqc", MP_Profile_f, "Mod makers: show which menu functions take the most time.");
 
 
 	Cvar_Register(&forceqmenu, MENUPROGSGROUP);

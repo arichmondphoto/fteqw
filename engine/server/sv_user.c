@@ -85,8 +85,8 @@ cvar_t	sv_minpitch		 = CVARAFD("minpitch", "",	"sv_minpitch", CVAR_SERVERINFO, "
 cvar_t	sv_maxpitch		 = CVARAFD("maxpitch", "",	"sv_maxpitch", CVAR_SERVERINFO, "Assumed to be 80");
 
 cvar_t	sv_cmdlikercon	= CVARD("sv_cmdlikercon", "0", "Let ranked players use commands as if they had rcon.");	//set to 1 to allow a password of username:password instead of the correct rcon password.
-cvar_t cmd_allowaccess	= CVAR("cmd_allowaccess", "0");	//set to 1 to allow cmd to execute console commands on the server.
-cvar_t cmd_gamecodelevel	= CVARF("cmd_gamecodelevel", STRINGIFY(RESTRICT_LOCAL), CVAR_NOTFROMSERVER);	//execution level which gamecode is told about (for unrecognised commands)
+cvar_t cmd_allowaccess	= CVARD("cmd_allowaccess", "0", "Does nothing in this version.");	//set to 1 to allow cmd to execute console commands on the server.
+cvar_t cmd_gamecodelevel	= CVARFD("cmd_gamecodelevel", STRINGIFY(RESTRICT_LOCAL), CVAR_NOTFROMSERVER, "The access level needed to send console commands to the server's mod.");	//execution level which gamecode is told about (for unrecognised commands)
 
 cvar_t	sv_pure	= CVARFD("sv_pure", "", CVAR_SERVERINFO, "The most evil cvar in the world, many clients will ignore this.\n0=standard quake rules.\n1=clients should prefer files within packages present on the server.\n2=clients should use *only* files within packages present on the server.\nDue to quake 1.01/1.06 differences, a setting of 2 only works in total conversions.");
 cvar_t	sv_nqplayerphysics	= CVARAFCD("sv_nqplayerphysics", "auto", "sv_nomsec", CVAR_ARCHIVE, SV_NQPhysicsUpdate, "Disable player prediction and run NQ-style player physics instead. This can be used for compatibility with mods that expect exact behaviour. A value of 2 will not block prediction, and may be juddery/jerky/swimmy.");
@@ -97,7 +97,7 @@ cvar_t pext_ezquake_nochunks	= CVARD("pext_ezquake_nochunks", "0", "Prevents ezq
 cvar_t pext_ezquake_verfortrans	= CVARD("pext_ezquake_verfortrans", "7088"/*Reki's revision at least*/, "ezQuake does not implement PEXT_TRANS properly. This is the version of ezquake required for PEXT_TRANS to be allowed. This was still broken when I wrote this description, hence the large value.");
 #endif
 
-cvar_t	sv_chatfilter	= CVAR("sv_chatfilter", "0");
+cvar_t	sv_chatfilter	= CVARD("sv_chatfilter", "0", "Remove line breaks from players' chat, so that nobody can fake other messages.");
 
 cvar_t	sv_floodprotect				= CVARD("sv_floodprotect", "1", "Silence players who send messages too quickly.");
 cvar_t	sv_floodprotect_messages	= CVARD("sv_floodprotect_messages", "4", "How many messages sv_floodprotect allows within sv_floodprotect_interval.");
@@ -136,7 +136,7 @@ cvar_t sv_getrealip = CVARD("sv_getrealip", "0", "Attempt to obtain a more relia
 cvar_t sv_realip_kick = CVARD("sv_realip_kick", "0", "Kicks clients if their realip could not be validated to the level specified by sv_getrealip.");
 cvar_t sv_realiphostname_ipv4 = CVARD("sv_realiphostname_ipv4", "", "This is the server's public ip:port. This is needed for realip to work when the autodetected/local ip is not globally routable");
 cvar_t sv_realiphostname_ipv6 = CVARD("sv_realiphostname_ipv6", "", "This is the server's public ip:port. This is needed for realip to work when the autodetected/local ip is not globally routable");
-cvar_t sv_realip_timeout = CVAR("sv_realip_timeout", "10");
+cvar_t sv_realip_timeout = CVARD("sv_realip_timeout", "10", "How many seconds a player has to prove their real address, if the server asks for it.");
 
 cvar_t sv_userinfo_keylimit = CVARD("sv_userinfo_keylimit", "128", "This is the maximum number of userinfo keys each user may create.");
 cvar_t sv_userinfo_bytelimit = CVARD("sv_userinfo_bytelimit", "8192", "This is the maximum number of bytes that may be stored into each user's userinfo. Note that this includes key names too.");

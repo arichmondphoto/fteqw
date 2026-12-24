@@ -34,7 +34,7 @@ static void Filter_Reload_f(void)
 }
 void TranslateInit(void)
 {
-	Cmd_AddCommand("com_reloadfilter", Filter_Reload_f);
+	Cmd_AddCommandD("com_reloadfilter", Filter_Reload_f, "Reload the chat word filter from filter.txt.");
 	Cvar_Register(&language, "Internationalisation");
 }
 

@@ -1431,7 +1431,7 @@ void INS_Init (void)
 	// joystick variables
 	Cvar_Register (&in_joystick, "Joystick variables");
 
-	Cmd_AddCommand ("force_centerview", Force_CenterView_f);
+	Cmd_AddCommandD ("force_centerview", Force_CenterView_f, "Look straight ahead at once.");
 
 	uiWheelMessage = RegisterWindowMessageA ( "MSWHEEL_ROLLMSG" );
 

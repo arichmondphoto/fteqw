@@ -5794,7 +5794,7 @@ void CL_Init (void)
 	Cvar_Register (&cl_servername, cl_controlgroup);
 	Cvar_Register (&cl_serveraddress, cl_controlgroup);
 	Cvar_Register (&cl_demospeed, "Demo playback");
-	Cmd_AddCommand("demo_setspeed", CL_Demo_SetSpeed_f);
+	Cmd_AddCommandD("demo_setspeed", CL_Demo_SetSpeed_f, "Set how fast demos play, as a percentage: demo_setspeed 50 is half speed.");
 	Cvar_Register (&cl_upspeed, cl_inputgroup);
 	Cvar_Register (&cl_forwardspeed, cl_inputgroup);
 	Cvar_Register (&cl_backspeed, cl_inputgroup);
@@ -5963,27 +5963,27 @@ void CL_Init (void)
 	Cvar_Register (&qtvcl_forceversion1,				cl_controlgroup);
 	Cvar_Register (&qtvcl_eztvextensions,				cl_controlgroup);
 #ifdef FTPCLIENT
-	Cmd_AddCommand ("ftp", CL_FTP_f);
+	Cmd_AddCommandD ("ftp", CL_FTP_f, "A small FTP client: ftp <command>.");
 #endif
 
 	Cmd_AddCommandD ("changing", CL_Changing_f, "Part of network protocols. This command should not be used manually.");
-	Cmd_AddCommand ("disconnect", CL_Disconnect_f);
-	Cmd_AddCommandAD ("record", CL_Record_f, CL_DemoList_c, NULL);
+	Cmd_AddCommandD ("disconnect", CL_Disconnect_f, "Leave the server, or end the game you're hosting.");
+	Cmd_AddCommandAD ("record", CL_Record_f, CL_DemoList_c, "Record a demo of the game you are playing: record [name]. With a map too, starts that map and records it: record <name> <map>.");
 	Cmd_AddCommandAD ("rerecord", CL_ReRecord_f, CL_DemoList_c, "Reconnects to the previous/current server, but starts recording a clean demo.");
 	Cmd_AddCommandD ("stop", CL_Stop_f, "Stop demo recording.");
-	Cmd_AddCommandAD ("playdemo", CL_PlayDemo_f, CL_DemoList_c, NULL);
-	Cmd_AddCommand ("qtvplay", CL_QTVPlay_f);
-	Cmd_AddCommand ("qtvlist", CL_QTVList_f);
-	Cmd_AddCommand ("qtvdemos", CL_QTVDemos_f);
+	Cmd_AddCommandAD ("playdemo", CL_PlayDemo_f, CL_DemoList_c, "Play a demo: playdemo <name>.");
+	Cmd_AddCommandD ("qtvplay", CL_QTVPlay_f, "Watch a game on a QuakeTV server: qtvplay [game@]<server>[:port] [password].");
+	Cmd_AddCommandD ("qtvlist", CL_QTVList_f, "List the games on a QuakeTV server: qtvlist <server> [password].");
+	Cmd_AddCommandD ("qtvdemos", CL_QTVDemos_f, "List the demos on a QuakeTV server: qtvdemos <server> [password].");
 	Cmd_AddCommandD ("demo_jump",		CL_DemoJump_f, "Jump to a specified time in a demo. Prefix with a + or - for a relative offset. Seeking backwards will restart the demo and the fast forward, which can take some time in long demos.");
 	Cmd_AddCommandD ("demo_jump_mark",	CL_DemoJump_f, "Jump to the next '//demomark' marker.");
 	Cmd_AddCommandD ("demo_jump_end",	CL_DemoJump_f, "Jump to the next intermission message.");
 	Cmd_AddCommandD ("demo_nudge", CL_DemoNudge_f, "Nudge the demo by one frame. Argument should be +1 or -1. Nudging backwards is limited.");
-	Cmd_AddCommandAD ("timedemo", CL_TimeDemo_f, CL_DemoList_c, NULL);
+	Cmd_AddCommandAD ("timedemo", CL_TimeDemo_f, CL_DemoList_c, "Play a demo as fast as possible, and show the average frame rate: timedemo <name>.");
 #ifdef _DEBUG
-	Cmd_AddCommand ("freespace", CL_FreeSpace_f);
-	Cmd_AddCommand ("crashme_endgame", CL_CrashMeEndgame_f);
-	Cmd_AddCommand ("crashme_error", CL_CrashMeError_f);
+	Cmd_AddCommandD ("freespace", CL_FreeSpace_f, "Show how much disk space is free: freespace [folder].");
+	Cmd_AddCommandD ("crashme_endgame", CL_CrashMeEndgame_f, "Developers: end the current game with an error, to test error handling.");
+	Cmd_AddCommandD ("crashme_error", CL_CrashMeError_f, "Developers: quit with a fatal error, to test error handling.");
 #endif
 
 	Cmd_AddCommandD ("showpic", SCR_ShowPic_Script_f, 	"showpic <imagename> <placename> <x> <y> <zone> [width] [height] [touchcommand]\nDisplays an image onscreen, that potentially has a key binding attached to it when clicked/touched.\nzone should be one of: TL, TR, BL, BR, MM, TM, BM, ML, MR. This serves as an extra offset to move the image around the screen without any foreknowledge of the screen resolution.");
@@ -5991,14 +5991,14 @@ void CL_Init (void)
 
 	Cmd_AddCommandD ("startdemos", CL_Startdemos_f, "Sets the demoreel list, but does not start playing them (use the 'demos' command for that)");
 	Cmd_AddCommandD ("demos", CL_Demos_f, "Starts playing the demo reel.");
-	Cmd_AddCommand ("stopdemo", CL_Stopdemo_f);
+	Cmd_AddCommandD ("stopdemo", CL_Stopdemo_f, "Stop the demo that's playing.");
 
-	Cmd_AddCommand ("skins", Skin_Skins_f);
+	Cmd_AddCommandD ("skins", Skin_Skins_f, "Load every player's skin again, downloading any you don't have.");
 #ifdef QWSKINS
-	Cmd_AddCommand ("allskins", Skin_AllSkins_f);
+	Cmd_AddCommandD ("allskins", Skin_AllSkins_f, "Make every player use one skin: allskins <skin>. On its own, puts their own skins back.");
 #endif
 
-	Cmd_AddCommand ("cl_status", CL_Status_f);
+	Cmd_AddCommandD ("cl_status", CL_Status_f, "Show your network connections and how much data they're using.");
 	Cmd_AddCommandD ("quit", CL_Quit_f, "Use this command when you get angry. Does not save any cvars. Use cfg_save to save settings, or use the menu for a prompt.");
 
 #if defined(CL_MASTER) && defined(HAVE_PACKET)
@@ -6040,7 +6040,7 @@ void CL_Init (void)
 	Cmd_AddCommandAD ("tcpconnect", CL_TCPConnect_f, CL_Connect_c, "Connect to a server using the tcp:// prefix");
 #endif
 #ifdef IRCCONNECT
-	Cmd_AddCommand ("connectirc", CL_IRCConnect_f);
+	Cmd_AddCommandD ("connectirc", CL_IRCConnect_f, "Connect to a game through an IRC server.");
 #endif
 #ifdef NQPROT
 	Cmd_AddCommandD ("connectnq", CLNQ_Connect_f, "Connects to the specified server, defaulting to port "STRINGIFY(PORT_NQSERVER)". Also disables QW/Q2/Q3/DP handshakes preventing them from being favoured, so should only be used when you actually want NQ protocols specifically.");
@@ -6054,57 +6054,57 @@ void CL_Init (void)
 #ifdef HAVE_LEGACY
 	Cmd_AddCommandAD("qwurl", CL_Connect_f, CL_Connect_c, "For compat with ezquake.");
 #endif
-	Cmd_AddCommand ("reconnect", CL_Reconnect_f);
+	Cmd_AddCommandD ("reconnect", CL_Reconnect_f, "Join the last server again.");
 	Cmd_AddCommandAD ("join", CL_Join_f, CL_Connect_c, "Switches away from spectator mode, optionally connecting to a different server.");
 	Cmd_AddCommandAD ("observe", CL_Observe_f, CL_Connect_c, "Switches to spectator mode, optionally connecting to a different server.");
 
-	Cmd_AddCommand ("rcon", CL_Rcon_f);
-	Cmd_AddCommand ("packet", CL_Packet_f);
-	Cmd_AddCommand ("user", CL_User_f);
-	Cmd_AddCommand ("users", CL_Users_f);
+	Cmd_AddCommandD ("rcon", CL_Rcon_f, "Send a command to a server you have the password for: rcon <command>. See rcon_password and rcon_address.");
+	Cmd_AddCommandD ("packet", CL_Packet_f, "Developers: send a raw network message: packet <address> <text>.");
+	Cmd_AddCommandD ("user", CL_User_f, "Show a player's details: user <userid|name>.");
+	Cmd_AddCommandD ("users", CL_Users_f, "List the players, with their user numbers.");
 
 #if 1//def _DEBUG
-	Cmd_AddCommand ("setinfoblob", CL_SetInfoBlob_f);
+	Cmd_AddCommandD ("setinfoblob", CL_SetInfoBlob_f, "Send a file's contents as one of the details you send to servers: setinfoblob <key> <file>.");
 #endif
-	Cmd_AddCommand ("setinfo", CL_SetInfo_f);
-	Cmd_AddCommand ("fullinfo", CL_FullInfo_f);
+	Cmd_AddCommandD ("setinfo", CL_SetInfo_f, "Set one of the details you send to servers: setinfo <key> <value>. On its own, lists them.");
+	Cmd_AddCommandD ("fullinfo", CL_FullInfo_f, "Replace all of the details you send to servers. Used by server browsers and tools.");
 
-	Cmd_AddCommandAD ("color", CL_Color_f, CL_Color_c, NULL);
+	Cmd_AddCommandAD ("color", CL_Color_f, CL_Color_c, "Set your colors: color <shirt> [pants], each from 0 to 13.");
 #if defined(NQPROT) && defined(HAVE_LEGACY)
 	Cmd_AddCommandD ("curl",	CL_Curl_f, "For use by xonotic.");
 #endif
-	Cmd_AddCommand ("download", CL_Download_f);
+	Cmd_AddCommandD ("download", CL_Download_f, "Download a file from the server, or from a web address: download <file or address> [save as].");
 	Cmd_AddCommandD ("dlsize", CL_DownloadSize_f, "For internal use");
 	Cmd_AddCommandD ("nextul", CL_NextUpload, "For internal use");
 	Cmd_AddCommandD ("stopul", CL_StopUpload, "For internal use");
 
-	Cmd_AddCommand ("skipdl", CL_SkipDownload_f);
-	Cmd_AddCommand ("finishdl", CL_FinishDownload_f);
+	Cmd_AddCommandD ("skipdl", CL_SkipDownload_f, "Skip the current download.");
+	Cmd_AddCommandD ("finishdl", CL_FinishDownload_f, "Stop the current download, and use what has arrived so far.");
 
 //
 // forward to server commands
 //
 	Cmd_AddCommand ("god", NULL);	//cheats
-	Cmd_AddCommand ("give", NULL);
+	Cmd_AddCommandD ("give", NULL, "Cheat: give yourself an item. In Quake, give <2 to 8> for a weapon, or give <s|n|r|c|h> <amount> for ammo or health.");
 	Cmd_AddCommand ("noclip", NULL);
-	Cmd_AddCommand ("6dof", NULL);
-	Cmd_AddCommand ("spiderpig", NULL);
-	Cmd_AddCommand ("fly", NULL);
-	Cmd_AddCommand ("setpos", NULL);
-	Cmd_AddCommand ("notarget", NULL);
+	Cmd_AddCommandD ("6dof", NULL, "Cheat, on servers that support it: fly with full freedom to roll.");
+	Cmd_AddCommandD ("spiderpig", NULL, "Cheat, on servers that support it: walk on walls.");
+	Cmd_AddCommandD ("fly", NULL, "Cheat: fly through the air, but not through walls.");
+	Cmd_AddCommandD ("setpos", NULL, "Cheat: move to a position: setpos <x> <y> <z> [pitch yaw roll]. On its own, shows where you are.");
+	Cmd_AddCommandD ("notarget", NULL, "Cheat: monsters don't notice you until you hurt them.");
 
-	Cmd_AddCommand ("topten", NULL);
+	Cmd_AddCommandD ("topten", NULL, "Ask a server that keeps rankings for its best ten players.");
 
-	Cmd_AddCommand ("kill", NULL);
-	Cmd_AddCommand ("pause", NULL);
+	Cmd_AddCommandD ("kill", NULL, "Kill yourself and respawn.");
+	Cmd_AddCommandD ("pause", NULL, "Pause or resume the game, if the server allows it.");
 	Cmd_AddCommandAD ("say", CL_Say_f, Key_EmojiCompletion_c, NULL);
-	Cmd_AddCommandAD ("me", CL_SayMe_f, Key_EmojiCompletion_c, NULL);
-	Cmd_AddCommandAD ("sayone", CL_Say_f, Key_EmojiCompletion_c, NULL);
-	Cmd_AddCommandAD ("say_team", CL_SayTeam_f, Key_EmojiCompletion_c, NULL);
+	Cmd_AddCommandAD ("me", CL_SayMe_f, Key_EmojiCompletion_c, "Chat about yourself: 'me waves' shows as 'Ranger waves'.");
+	Cmd_AddCommandAD ("sayone", CL_Say_f, Key_EmojiCompletion_c, "On a server, send a message to one player: sayone <userid|name> <message>.");
+	Cmd_AddCommandAD ("say_team", CL_SayTeam_f, Key_EmojiCompletion_c, "Send a message to your team: say_team <message>.");
 #ifdef HAVE_SERVER
-	Cmd_AddCommand ("serverinfo", CL_ServerInfo_f);
+	Cmd_AddCommandD ("serverinfo", CL_ServerInfo_f, "Show the server's public settings. If you're hosting, also changes one: serverinfo <key> <value>.");
 #else
-	Cmd_AddCommand ("serverinfo", NULL);
+	Cmd_AddCommandD ("serverinfo", NULL, "Show the server's public settings. If you're hosting, also changes one: serverinfo <key> <value>.");
 #endif
 
 	Cmd_AddCommandD ("fog", CL_Fog_f, "fog <density> <red> <green> <blue> <alpha> <depthbias>");
@@ -6116,7 +6116,7 @@ void CL_Init (void)
 //  Windows commands
 //
 #if defined(_WIN32) && !defined(WINRT) && !defined(_XBOX)
-	Cmd_AddCommand ("windows", CL_Windows_f);
+	Cmd_AddCommandD ("windows", CL_Windows_f, "Switch to another window. Windows only.");
 #endif
 
 	Ignore_Init();

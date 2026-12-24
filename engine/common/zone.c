@@ -781,13 +781,13 @@ static void Hunk_Print_f (void)
 }
 void Cache_Init(void)
 {
-	Cmd_AddCommand ("flush", Cache_Flush);
-	Cmd_AddCommand ("hunkprint", Hunk_Print_f);
+	Cmd_AddCommandD ("flush", Cache_Flush, "Unload cached models and sounds, so they're loaded again when next needed.");
+	Cmd_AddCommandD ("hunkprint", Hunk_Print_f, "Developers: show how much memory is in use.");
 #if 0
-	Cmd_AddCommand ("zoneprint", Zone_Print_f);
+	Cmd_AddCommandD ("zoneprint", Zone_Print_f, "Developers: list the memory in use.");
 #endif
 #ifdef NAMEDMALLOCS
-	Cmd_AddCommand ("zonegroups", Zone_Groups_f);
+	Cmd_AddCommandD ("zonegroups", Zone_Groups_f, "Developers: show memory use by group.");
 #endif
 }
 

@@ -657,11 +657,11 @@ void Mod_Init (qboolean initial)
 		Q1BSP_Init();
 #endif
 
-		Cmd_AddCommand("mod_memlist", Mod_MemList_f);
+		Cmd_AddCommandD("mod_memlist", Mod_MemList_f, "Show how much memory each model uses.");
 #ifndef SERVERONLY
-		Cmd_AddCommand("mod_batchlist", Mod_BatchList_f);
-		Cmd_AddCommand("mod_texturelist", Mod_TextureList_f);
-		Cmd_AddCommand("mod_usetexture", Mod_BlockTextureColour_f);
+		Cmd_AddCommandD("mod_batchlist", Mod_BatchList_f, "Developers: list how the loaded maps are split up for drawing.");
+		Cmd_AddCommandD("mod_texturelist", Mod_TextureList_f, "List the textures in the loaded maps.");
+		Cmd_AddCommandD("mod_usetexture", Mod_BlockTextureColour_f, "Paint one of the map's textures a flat color: mod_usetexture <texture> <red> <green> <blue>.");
 #endif
 	}
 	else
@@ -682,7 +682,7 @@ void Mod_Init (qboolean initial)
 #endif
 		Cmd_AddCommandD("sv_saveentfile", Mod_SaveEntFile_f, "Dumps a copy of the map's entities to disk, so that it can be edited and used as a replacement for slightly customised maps.");
 		Cmd_AddCommandD("mod_showent", Mod_ShowEnt_f, "Allows you to quickly search through a map's entities.");
-		Cmd_AddCommand("version_modelformats", Mod_PrintFormats_f);
+		Cmd_AddCommandD("version_modelformats", Mod_PrintFormats_f, "List the model and map formats the game can load.");
 
 #ifdef SPRMODELS
 		Cvar_Register (&r_sprite_backfacing, NULL);

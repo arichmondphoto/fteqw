@@ -1365,56 +1365,56 @@ void M_Init_Internal (void)
 	internalmenusregistered = true;
 
 #if !defined(CLIENTONLY) && defined(SAVEDGAMES)
-	Cmd_AddCommand ("menu_save", M_Menu_Save_f);
-	Cmd_AddCommand ("menu_load", M_Menu_Load_f);
-	Cmd_AddCommand ("menu_loadgame", M_Menu_Load_f);	//q2...
+	Cmd_AddCommandD ("menu_save", M_Menu_Save_f, "Open the save game menu. Only while playing.");
+	Cmd_AddCommandD ("menu_load", M_Menu_Load_f, "Open the load game menu.");
+	Cmd_AddCommandD ("menu_loadgame", M_Menu_Load_f, "Open the load game menu.");	//q2...
 #endif
-	Cmd_AddCommand ("menu_single", M_Menu_SinglePlayer_f);
-	Cmd_AddCommand ("menu_multi", M_Menu_MultiPlayer_f);
+	Cmd_AddCommandD ("menu_single", M_Menu_SinglePlayer_f, "Open the single player menu.");
+	Cmd_AddCommandD ("menu_multi", M_Menu_MultiPlayer_f, "Open the multiplayer menu.");
 
-	Cmd_AddCommand ("menu_keys", M_Menu_Keys_f);
-	Cmd_AddCommand ("help", M_Menu_Help_f);
-	Cmd_AddCommand ("menu_quit", M_Menu_Quit_f);
-	Cmd_AddCommand ("menu_mods", M_Menu_Mods_f);
+	Cmd_AddCommandD ("menu_keys", M_Menu_Keys_f, "Open Controls, to change the keys.");
+	Cmd_AddCommandD ("help", M_Menu_Help_f, "Open the help screens.");
+	Cmd_AddCommandD ("menu_quit", M_Menu_Quit_f, "Quit, asking about unsaved settings if needed. 'menu_quit force' quits without asking.");
+	Cmd_AddCommandD ("menu_mods", M_Menu_Mods_f, "Open the list of mods.");
 
 #ifdef CL_MASTER
-	Cmd_AddCommand ("menu_slist", M_Menu_ServerList2_f);
+	Cmd_AddCommandD ("menu_slist", M_Menu_ServerList2_f, "Open the server browser.");
 #endif
-	Cmd_AddCommand ("menu_setup", M_Menu_Setup_f);
-	Cmd_AddCommand ("menu_newmulti", M_Menu_GameOptions_f);
+	Cmd_AddCommandD ("menu_setup", M_Menu_Setup_f, "Open the player setup menu, for your name, team and colors.");
+	Cmd_AddCommandD ("menu_newmulti", M_Menu_GameOptions_f, "Open the menu for hosting a new game.");
 
-	Cmd_AddCommand ("menu_main", M_Menu_Main_f);	//I've moved main to last because that way tab give us main and not quit.
+	Cmd_AddCommandD ("menu_main", M_Menu_Main_f, "Open the main menu.");	//I've moved main to last because that way tab give us main and not quit.
 
-	Cmd_AddCommand ("menu_options", M_Menu_Options_f);
-	Cmd_AddCommand ("menu_video", M_Menu_Video_f);
-	Cmd_AddCommand ("menu_audio", M_Menu_Audio_f);
+	Cmd_AddCommandD ("menu_options", M_Menu_Options_f, "Open Options.");
+	Cmd_AddCommandD ("menu_video", M_Menu_Video_f, "Open Video Options.");
+	Cmd_AddCommandD ("menu_audio", M_Menu_Audio_f, "Open Audio Options.");
 #ifndef __CYGWIN__
-	Cmd_AddCommand ("menu_speakers", M_Menu_Audio_Speakers_f);
+	Cmd_AddCommandD ("menu_speakers", M_Menu_Audio_Speakers_f, "Open the speaker test.");
 #endif
-	Cmd_AddCommand ("menu_spcheats", M_Menu_Singleplayer_Cheats_f);
-	Cmd_AddCommand ("menu_fps", M_Menu_FPS_f);
-	Cmd_AddCommand ("menu_render" , M_Menu_Render_f);
-	Cmd_AddCommand ("menu_lighting", M_Menu_Lighting_f);
-	Cmd_AddCommand ("menu_textures", M_Menu_Textures_f);
-	Cmd_AddCommand ("menu_teamplay", M_Menu_Teamplay_f);
-	Cmd_AddCommand ("menu_teamplay_locations", M_Menu_Teamplay_Locations_f);
-	Cmd_AddCommand ("menu_teamplay_needs", M_Menu_Teamplay_Needs_f);
-	Cmd_AddCommand ("menu_teamplay_items", M_Menu_Teamplay_Items_f);
-	Cmd_AddCommand ("menu_teamplay_armor", M_Menu_Teamplay_Items_Armor_f);
-	Cmd_AddCommand ("menu_teamplay_weapons", M_Menu_Teamplay_Items_Weapons_f);
-	Cmd_AddCommand ("menu_teamplay_powerups", M_Menu_Teamplay_Items_Powerups_f);
-	Cmd_AddCommand ("menu_teamplay_ammo_health", M_Menu_Teamplay_Items_Ammo_Health_f);
-	Cmd_AddCommand ("menu_teamplay_team_fortress", M_Menu_Teamplay_Items_Team_Fortress_f);
-	Cmd_AddCommand ("menu_teamplay_status_location_misc", M_Menu_Teamplay_Items_Status_Location_Misc_f);
-	Cmd_AddCommand ("menu_particles", M_Menu_Particles_f);
-	Cmd_AddCommand ("menu_network", M_Menu_Network_f);
+	Cmd_AddCommandD ("menu_spcheats", M_Menu_Singleplayer_Cheats_f, "Open the single player cheats menu.");
+	Cmd_AddCommandD ("menu_fps", M_Menu_FPS_f, "Open FPS Options.");
+	Cmd_AddCommandD ("menu_render" , M_Menu_Render_f, "Open Rendering Options.");
+	Cmd_AddCommandD ("menu_lighting", M_Menu_Lighting_f, "Open Lighting Options.");
+	Cmd_AddCommandD ("menu_textures", M_Menu_Textures_f, "Open Texture Options.");
+	Cmd_AddCommandD ("menu_teamplay", M_Menu_Teamplay_f, "Open the team play menu.");
+	Cmd_AddCommandD ("menu_teamplay_locations", M_Menu_Teamplay_Locations_f, "Open the menu of team chat words for places.");
+	Cmd_AddCommandD ("menu_teamplay_needs", M_Menu_Teamplay_Needs_f, "Open the menu that sets when team chat says you need something.");
+	Cmd_AddCommandD ("menu_teamplay_items", M_Menu_Teamplay_Items_f, "Open the menu of team chat words for items.");
+	Cmd_AddCommandD ("menu_teamplay_armor", M_Menu_Teamplay_Items_Armor_f, "Open the menu of team chat words for armor.");
+	Cmd_AddCommandD ("menu_teamplay_weapons", M_Menu_Teamplay_Items_Weapons_f, "Open the menu of team chat words for weapons.");
+	Cmd_AddCommandD ("menu_teamplay_powerups", M_Menu_Teamplay_Items_Powerups_f, "Open the menu of team chat words for powerups.");
+	Cmd_AddCommandD ("menu_teamplay_ammo_health", M_Menu_Teamplay_Items_Ammo_Health_f, "Open the menu of team chat words for ammo and health.");
+	Cmd_AddCommandD ("menu_teamplay_team_fortress", M_Menu_Teamplay_Items_Team_Fortress_f, "Open the menu of team chat words for Team Fortress.");
+	Cmd_AddCommandD ("menu_teamplay_status_location_misc", M_Menu_Teamplay_Items_Status_Location_Misc_f, "Open the menu of other team chat words.");
+	Cmd_AddCommandD ("menu_particles", M_Menu_Particles_f, "Open Particle Options.");
+	Cmd_AddCommandD ("menu_network", M_Menu_Network_f, "Open Network Options.");
 
 #ifdef HAVE_LEGACY
-	Cmd_AddCommand ("menu_credits", M_Menu_Credits_f);
+	Cmd_AddCommandD ("menu_credits", M_Menu_Credits_f, "Open the credits.");
 #endif
 
 #if defined(CL_MASTER) && defined(HAVE_PACKET)
-	Cmd_AddCommand ("quickconnect", M_QuickConnect_f);
+	Cmd_AddCommandD ("quickconnect", M_QuickConnect_f, "Look for a good server and join it.");
 #endif
 }
 
@@ -1509,27 +1509,27 @@ void M_MenuPop_f(void);
 //menu.dat is loaded later... after the video and everything is up.
 void M_Init (void)
 {
-	Cmd_AddCommand("menu_restart", M_Restart_f);
-	Cmd_AddCommand("togglemenu", M_ToggleMenu_f);
-	Cmd_AddCommand("closemenu", M_CloseMenu_f);
+	Cmd_AddCommandD("menu_restart", M_Restart_f, "Restart the menus. 'menu_restart off' uses the game's own menus instead of a mod's.");
+	Cmd_AddCommandD("togglemenu", M_ToggleMenu_f, "Open or close the menu.");
+	Cmd_AddCommandD("closemenu", M_CloseMenu_f, "Close every menu.");
 	Cmd_AddCommandAD("fps_preset", FPS_Preset_f, FPS_Preset_c, "Apply a preset");
-	Cmd_AddCommand("menupop", M_MenuPop_f);
+	Cmd_AddCommandD("menupop", M_MenuPop_f, "Close the current menu and go back to the one before.");
 
 	//server browser is kinda complex, and has clipboard integration which we need to sandbox a little
 #ifdef CL_MASTER
-	Cmd_AddCommand ("menu_servers", M_Menu_ServerList2_f);
+	Cmd_AddCommandD ("menu_servers", M_Menu_ServerList2_f, "Open the server browser.");
 #endif
 	//downloads menu needs sandboxing, so cannot be provided by qc.
 #ifdef PACKAGEMANAGER
-	Cmd_AddCommand ("menu_download", Menu_DownloadStuff_f);
+	Cmd_AddCommandD ("menu_download", Menu_DownloadStuff_f, "Open Updates and Packages.");
 #endif
 #ifndef MINIMAL
 	Cmd_AddCommandAD ("modelviewer", M_Menu_ModelViewer_f, M_Menu_ModelViewer_c, "View a model...");
 #endif
 	//demo menu is allowed to see outside of the quakedir. you can't replicate that in qc's sandbox.
-	Cmd_AddCommand ("menu_demo", M_Menu_Demos_f);
+	Cmd_AddCommandD ("menu_demo", M_Menu_Demos_f, "Open the list of demos.");
 #ifdef HAVE_JUKEBOX
-	Cmd_AddCommand ("menu_mediafiles", M_Menu_MediaFiles_f);
+	Cmd_AddCommandD ("menu_mediafiles", M_Menu_MediaFiles_f, "Browse for music and videos to play.");
 #endif
 
 
@@ -1572,8 +1572,8 @@ void M_Reinit(void)
 }
 void M_Init (void)
 {
-	Cmd_AddCommand("menu_restart", M_Restart_f);
-	Cmd_AddCommand("togglemenu", M_ToggleMenu_f);
+	Cmd_AddCommandD("menu_restart", M_Restart_f, "Restart the menus. 'menu_restart off' uses the game's own menus instead of a mod's.");
+	Cmd_AddCommandD("togglemenu", M_ToggleMenu_f, "Open or close the menu.");
 
 	Media_Init();
 	M_Reinit();

@@ -914,17 +914,17 @@ void Rank_RCon_f(void)
 
 void Rank_RegisterCommands(void)
 {
-	Cmd_AddCommand("ranklist", Rank_RankingList_f);
-	Cmd_AddCommand("ranktopten", Rank_ListTop10_f);
-	Cmd_AddCommand("rankfind", Rank_Find_f);
-	Cmd_AddCommand("rankremove", Rank_RemoveID_f);
-	Cmd_AddCommand("rankrefresh", Rank_Refresh_f);
+	Cmd_AddCommandD("ranklist", Rank_RankingList_f, "When hosting with rankings, save the list of players to list.txt.");
+	Cmd_AddCommandD("ranktopten", Rank_ListTop10_f, "When hosting with rankings, show the best ten players.");
+	Cmd_AddCommandD("rankfind", Rank_Find_f, "When hosting with rankings, look for a player: rankfind <name>. * matches anything.");
+	Cmd_AddCommandD("rankremove", Rank_RemoveID_f, "When hosting with rankings, remove a player: rankremove <entry>. ranklist gives the numbers.");
+	Cmd_AddCommandD("rankrefresh", Rank_Refresh_f, "When hosting with rankings, save the current players' scores now.");
 
-	Cmd_AddCommand("rankrconlevel", Rank_RCon_f);
+	Cmd_AddCommandD("rankrconlevel", Rank_RCon_f, "When hosting with rankings, set what a player is allowed to do: rankrconlevel <entry> <level>. ranklist gives the numbers.");
 
-	Cmd_AddCommand("rankadd", Rank_AddUser_f);
-	Cmd_AddCommand("adduser", Rank_AddUser_f);
-	Cmd_AddCommand("setpass", Rank_SetPass_f);
+	Cmd_AddCommandD("rankadd", Rank_AddUser_f, "When hosting with rankings, add a player: rankadd <name> [password] [rights].");
+	Cmd_AddCommandD("adduser", Rank_AddUser_f, "When hosting with rankings, add a player: adduser <name> [password] [rights].");
+	Cmd_AddCommandD("setpass", Rank_SetPass_f, "When hosting with rankings, set a player's password: setpass <name> <password>.");
 
 	Cvar_Register(&rank_autoadd, rank_cvargroup);
 	Cvar_Register(&rank_needlogin, rank_cvargroup);

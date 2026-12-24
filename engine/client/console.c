@@ -829,12 +829,12 @@ void Con_Init (void)
 	Cvar_Register (&con_savehistory, "Console controls");
 	Cvar_ForceCallback(&con_window);
 
-	Cmd_AddCommand ("toggleconsole", Con_ToggleConsole_f);
-	Cmd_AddCommand ("messagemode", Con_MessageMode_f);
-	Cmd_AddCommand ("messagemode2", Con_MessageMode2_f);
-	Cmd_AddCommand ("clear", Con_Clear_f);
+	Cmd_AddCommandD ("toggleconsole", Con_ToggleConsole_f, "Open or close the console.");
+	Cmd_AddCommandD ("messagemode", Con_MessageMode_f, "Type a message to everyone.");
+	Cmd_AddCommandD ("messagemode2", Con_MessageMode2_f, "Type a message to your team.");
+	Cmd_AddCommandD ("clear", Con_Clear_f, "Clear the console.");
 #ifdef QTERM
-	Cmd_AddCommand ("qterm", Con_QTerm_f);
+	Cmd_AddCommandD ("qterm", Con_QTerm_f, "Run a program in a console window: qterm <program>.");
 #endif
 
 	Cmd_AddCommandD ("conecho_center", Cmd_ConEchoCenter_f, "conecho_center consolename The Text To Echo\nUse \"\" for the main console.\nAny added lines will be aligned to the middle of the console.");

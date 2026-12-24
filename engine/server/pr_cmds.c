@@ -1550,18 +1550,18 @@ void PR_Init(void)
 {
 	int i;
 
-	Cmd_AddCommand ("breakpoint", PR_BreakPoint_f);
-	Cmd_AddCommand ("watchpoint", PR_WatchPoint_f);
-	Cmd_AddCommand ("watchpoint_ssqc", PR_WatchPoint_f);
-	Cmd_AddCommand ("decompile", PR_Decompile_f);
-	Cmd_AddCommand ("compile", PR_Compile_f);
-	Cmd_AddCommand ("applycompile", PR_ApplyCompilation_f);
-	Cmd_AddCommand ("coredump_ssqc", PR_SSCoreDump_f);
-	Cmd_AddCommand ("poke_ssqc", PR_SSPoke_f);
+	Cmd_AddCommandD ("breakpoint", PR_BreakPoint_f, "Mod makers: stop when a line of server code runs: breakpoint <file> <line>.");
+	Cmd_AddCommandD ("watchpoint", PR_WatchPoint_f, "Mod makers: stop when a server code variable changes: watchpoint <variable>.");
+	Cmd_AddCommandD ("watchpoint_ssqc", PR_WatchPoint_f, "Mod makers: stop when a server code variable changes: watchpoint_ssqc <variable>.");
+	Cmd_AddCommandD ("decompile", PR_Decompile_f, "Mod makers: turn compiled QuakeC back into source: decompile [file].");
+	Cmd_AddCommandD ("compile", PR_Compile_f, "Mod makers: compile the QuakeC source in the pr_sourcedir folder.");
+	Cmd_AddCommandD ("applycompile", PR_ApplyCompilation_f, "Mod makers: switch a running game to newly compiled server code, keeping its state.");
+	Cmd_AddCommandD ("coredump_ssqc", PR_SSCoreDump_f, "Mod makers: save the state of the server code to ssqccore.txt.");
+	Cmd_AddCommandD ("poke_ssqc", PR_SSPoke_f, "Mod makers: read or change a variable in the server code. Needs cheats.");
 	Cmd_AddCommandD ("profile_ssqc", PR_SSProfile_f, "Displays how much time has been spent in various QC functions since this command was last used.\nIf pr_enable_profiling is set, profiling will be enabled automatically, and can be used to list spawn functions.\nAdd an arg with value 1 if you wish to avoid purging timing information.");
 
-	Cmd_AddCommand ("extensionlist_ssqc", PR_SVExtensionList_f);
-	Cmd_AddCommand ("pr_dumpplatform", PR_DumpPlatform_f);
+	Cmd_AddCommandD ("extensionlist_ssqc", PR_SVExtensionList_f, "Mod makers: list the extensions server code can use.");
+	Cmd_AddCommandD ("pr_dumpplatform", PR_DumpPlatform_f, "Mod makers: save a QuakeC file that lists everything mods can use in this engine.");
 
 	Cmd_AddCommandD ("sv_lightstyle", PR_Lightstyle_f, "Overrides lightstyles from the server's console, mostly for debug use.");
 

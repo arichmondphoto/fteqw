@@ -1203,23 +1203,23 @@ void Sbar_Init (void)
 	Cvar_Register(&sbar_teamstatus, "Status bar settings");
 	Cvar_Register(&cl_sbaralpha, "Status bar settings");
 
-	Cmd_AddCommand ("+showscores", Sbar_ShowScores);
-	Cmd_AddCommand ("-showscores", Sbar_DontShowScores);
+	Cmd_AddCommandD ("+showscores", Sbar_ShowScores, "Show the scores while held.");
+	Cmd_AddCommandD ("-showscores", Sbar_DontShowScores, "Hide the scores. Sent for you when the key is let go.");
 
-	Cmd_AddCommand ("+showteamscores", Sbar_ShowTeamScores);
-	Cmd_AddCommand ("-showteamscores", Sbar_DontShowTeamScores);
+	Cmd_AddCommandD ("+showteamscores", Sbar_ShowTeamScores, "Show the team scores while held.");
+	Cmd_AddCommandD ("-showteamscores", Sbar_DontShowTeamScores, "Let go of +showteamscores. Sent for you when the key is let go.");
 
 #ifdef NQPROT
-	Cmd_AddCommand ("ctfscores", Sbar_CTFScores_f);	//server->client score updates.
+	Cmd_AddCommandD ("ctfscores", Sbar_CTFScores_f, "Used by capture the flag servers to show the flag scores.");	//server->client score updates.
 #endif
 
 #ifdef HEXEN2
 	//stuff to get hexen2 working out-of-the-box
-	Cmd_AddCommand ("invleft", Sbar_Hexen2InvLeft_f);
-	Cmd_AddCommand ("invright", Sbar_Hexen2InvRight_f);
-	Cmd_AddCommand ("invprev", Sbar_Hexen2InvLeft_f);
-	Cmd_AddCommand ("invnext", Sbar_Hexen2InvRight_f);
-	Cmd_AddCommand ("invuse", Sbar_Hexen2InvUse_f);
+	Cmd_AddCommandD ("invleft", Sbar_Hexen2InvLeft_f, "Hexen II and Quake II: pick the previous inventory item.");
+	Cmd_AddCommandD ("invright", Sbar_Hexen2InvRight_f, "Hexen II and Quake II: pick the next inventory item.");
+	Cmd_AddCommandD ("invprev", Sbar_Hexen2InvLeft_f, "Hexen II and Quake II: pick the previous inventory item.");
+	Cmd_AddCommandD ("invnext", Sbar_Hexen2InvRight_f, "Hexen II and Quake II: pick the next inventory item.");
+	Cmd_AddCommandD ("invuse", Sbar_Hexen2InvUse_f, "Hexen II and Quake II: use the selected inventory item.");
 	Cmd_AddCommandD ("+showinfo", Sbar_Hexen2ShowInfo_f, "Hexen2 Compat");
 	Cmd_AddCommandD ("-showinfo", Sbar_Hexen2DontShowInfo_f, "Hexen2 Compat");
 	Cmd_AddCommandD ("+infoplaque", Sbar_Hexen2PInfoPlaque_f, "Hexen2 Compat");

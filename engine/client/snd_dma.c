@@ -119,8 +119,8 @@ cvar_t _snd_mixahead			= CVARAFD(	"s_mixahead", "0.1",
 											"_snd_mixahead", CVAR_ARCHIVE, "Specifies how many seconds to prebuffer audio. Lower values give less latency, but might result in crackling. Different hardware/drivers have different tolerances, and this setting may be ignored completely where drivers are expected to provide their own tolerances.");
 cvar_t snd_leftisright			= CVARAFD(	"s_swapstereo", "0",
 											"snd_leftisright", CVAR_ARCHIVE, "Swap the left and right speakers.");
-cvar_t snd_eax					= CVARAF(	"s_eax", "0",
-											"snd_eax", 0);
+cvar_t snd_eax					= CVARAFD(	"s_eax", "0",
+											"snd_eax", 0, "Does nothing in this version.");
 cvar_t snd_speakers				= CVARAFD(	"s_numspeakers", "2",
 											"snd_numspeakers", CVAR_ARCHIVE, "Number of hardware audio channels to use. "FULLENGINENAME" supports up to 6.");
 cvar_t snd_buffersize			= CVARAFD(	"s_buffersize", "0",
@@ -1756,9 +1756,9 @@ void S_Voip_Init(void)
 	Cvar_Register(&snd_voip_autogain,		"Voice Chat");
 #endif
 	Cvar_Register(&snd_voip_bitrate,		"Voice Chat");
-	Cmd_AddCommand("+voip", S_Voip_Enable_f);
-	Cmd_AddCommand("-voip", S_Voip_Disable_f);
-	Cmd_AddCommand("voip", S_Voip_f);
+	Cmd_AddCommandD("+voip", S_Voip_Enable_f, "Talk in voice chat while held.");
+	Cmd_AddCommandD("-voip", S_Voip_Disable_f, "Let go of +voip. Sent for you when the key is let go.");
+	Cmd_AddCommandD("voip", S_Voip_f, "Adjust voice chat's volume limit: voip maxgain <amount>.");
 }
 #else
 void S_Voip_Parse(void)
@@ -2307,16 +2307,16 @@ void S_Init (void)
 
 	Con_DPrintf("\nSound Initialization\n");
 
-	Cmd_AddCommand("play", S_Play_f);	//sound that doesn't follow the player
-	Cmd_AddCommand("play2", S_Play_f);	//sound that DOES follow the player
-	Cmd_AddCommand("playvol", S_Play_f);
-	Cmd_AddCommand("stopsound", S_StopAllSounds_f);
-	Cmd_AddCommand("soundlist", S_SoundList_f);
-	Cmd_AddCommand("soundinfo", S_SoundInfo_f);
+	Cmd_AddCommandD("play", S_Play_f, "Play one or more sounds: play <sound> [sound...].");	//sound that doesn't follow the player
+	Cmd_AddCommandD("play2", S_Play_f, "Play one or more sounds: play2 <sound> [sound...].");	//sound that DOES follow the player
+	Cmd_AddCommandD("playvol", S_Play_f, "Play sounds at a chosen volume: playvol <sound> <volume 0 to 1>.");
+	Cmd_AddCommandD("stopsound", S_StopAllSounds_f, "Stop every sound that's playing.");
+	Cmd_AddCommandD("soundlist", S_SoundList_f, "List the loaded sounds and their sizes.");
+	Cmd_AddCommandD("soundinfo", S_SoundInfo_f, "Show the sound devices in use and their settings.");
 
-	Cmd_AddCommand("snd_restart", S_Restart_f);
+	Cmd_AddCommandD("snd_restart", S_Restart_f, "Restart the sound, so that changed sound settings take effect.");
 
-	Cmd_AddCommand("soundcontrol", S_Control_f);
+	Cmd_AddCommandD("soundcontrol", S_Control_f, "Control the sound output: soundcontrol off, rate <hz>, or card<number> <speaker layout>.");
 
 	Cvar_Register(&nosound,				"Sound controls");
 	Cvar_Register(&mastervolume,		"Sound controls");

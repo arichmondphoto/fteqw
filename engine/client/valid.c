@@ -61,12 +61,12 @@ static void QDECL rulesetcallback(cvar_t *var, char *oldval)
 cvar_t allow_f_version		= CVARD("allow_f_version", "1", "Reply when someone types f_version, with your game's version.");
 cvar_t allow_f_server		= CVARD("allow_f_server", "1", "Reply when someone types f_server, with the server you're on.");
 cvar_t allow_f_skins		= CVARD("allow_f_skins", "1", "Reply when someone types f_skins, with how brightly you draw other players' skins.");
-cvar_t allow_f_ruleset		= CVAR("allow_f_ruleset", "1");
+cvar_t allow_f_ruleset		= CVARD("allow_f_ruleset", "1", "Does nothing in this version.");
 cvar_t allow_f_scripts		= CVARD("allow_f_scripts", "1", "Reply when someone types f_scripts, with which scripted movement you allow.");
 #ifdef HAVE_LEGACY
-cvar_t allow_f_modified		= CVAR("allow_f_modified", "1");
+cvar_t allow_f_modified		= CVARD("allow_f_modified", "1", "Does nothing in this version.");
 cvar_t allow_f_fakeshaft	= CVARD("allow_f_fakeshaft", "1", "Reply when someone types f_fakeshaft, with your cl_truelightning setting.");
-cvar_t auth_validateclients	= CVAR("auth_validateclients", "1");
+cvar_t auth_validateclients	= CVARD("auth_validateclients", "1", "Check other players' answers to f_ commands such as f_version, if a plugin for checking them is loaded.");
 #endif
 cvar_t allow_f_system		= CVARD("allow_f_system", "0", "Reply when someone types f_system, saying it isn't supported.");
 cvar_t allow_f_cmdline		= CVARD("allow_f_cmdline", "0", "Reply when someone types f_cmdline, saying it isn't supported.");

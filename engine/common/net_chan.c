@@ -85,7 +85,7 @@ fragmentation works like IP, offset and morefrags. offset is *8 (decode: (offset
 int		net_drop;
 cvar_t	showpackets = CVARD("showpackets", "0", "Show details of every network packet. For testing.");
 cvar_t	showdrop = CVARD("showdrop", "0", "Show when network packets are lost.");
-cvar_t	qport = CVARF("qport_", "0", CVAR_NOSAVE);
+cvar_t	qport = CVARFD("qport_", "0", CVAR_NOSAVE, "A number that tells your game apart from others behind the same router. The game picks one itself.");
 #ifdef FTE_TARGET_WEB //with webrtc our packets will be layered over sctp(header=28,extras=20ish) over dtls(13),
 cvar_t	net_mtu = CVARD("net_mtu", "1384", "Specifies a maximum udp payload size, above which packets will be fragmented. If routers all worked properly this could be some massive value, and some massive value may work really nicely for lans. Use smaller values than the default if you're connecting through nested tunnels through routers that fail with IP fragmentation.");
 #else
