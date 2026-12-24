@@ -132,8 +132,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
     - `fte.cfg`, the default settings (Faithful particles, among others). The game saves your own settings over it.
     - `qwprogs.dat`, QuakeWorld game code built from id's GPL Quake source release, for hosting games with QuakeWorld rules. The default settings use the normal `progs.dat`.
     - `copy_pak0_and_pak1_here.txt`, saying what to add.
-  - **Where settings and saves go:** in the app's `id1` folder, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
-  - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the pak files, your configs and your saves across.
+  - **Where settings and saves go:** settings in the app's `id1` folder, saved games and screenshots in the `fte` folder next to it, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
+  - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the contents of the old app's `id1` and `fte` folders across. Copy those out before replacing the old app.
 - **Vulkan through MoltenVK**, in the `macOS-arm64` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.

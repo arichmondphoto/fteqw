@@ -51,9 +51,11 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 cat > "$APP/Contents/Resources/id1/copy_pak0_and_pak1_here.txt" <<'EOF'
 Copy pak0.pak and pak1.pak from the id1 folder of your Quake install (Steam, GOG or CD)
 into this folder. Copy the files themselves rather than the whole id1 folder: replacing
-this folder would delete your settings and saved games.
+this folder would delete your settings.
 
 The file names must be lower case: pak0.pak and pak1.pak.
+
+Saved games and screenshots go in the fte folder next to this one.
 EOF
 cat > "$APP/Contents/Resources/README.txt" <<'EOF'
 FTE-Forked.app keeps its game data inside the app:
@@ -63,15 +65,17 @@ FTE-Forked.app keeps its game data inside the app:
   3. Right-click FTE-Forked.app, choose Show Package Contents, open Contents/Resources/id1,
      and copy pak0.pak and pak1.pak from your Quake install's id1 folder into it.
      Copy the files, not the whole id1 folder: replacing the app's id1 folder would
-     delete your settings and saved games. (If you open the app
+     delete your settings. (If you open the app
      without the pak files, it opens Contents/Resources for you.)
 
 Do step 2 before step 3: macOS checks a downloaded app's contents on first launch,
 and would treat one with extra files in it as damaged.
 
-Settings and saves are stored in the app's id1 folder. When you replace the app with a
-newer build, copy them across along with the pak files (if Contents/Resources isn't
-writable, eg: on a standard user account, they go in ~/Library/Application Support/fte).
+Settings, pak files and packs are in Contents/Resources/id1. Saved games and screenshots are
+in Contents/Resources/fte. Before you replace the app with a newer build, copy both folders
+out of the old one, then copy their contents into the new one after step 2. (If
+Contents/Resources isn't writable, eg: on a standard user account, settings and saves go in
+~/Library/Application Support/fte instead, and are kept when you replace the app.)
 
 To use game data from somewhere else instead:
     open /Applications/FTE-Forked.app --args -basedir "/path/to/quake"

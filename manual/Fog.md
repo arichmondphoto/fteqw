@@ -16,7 +16,7 @@ They're in **Video Options > Lighting Options** as **Fog Mode** and **Lit Fog**,
 |---|---|---|
 | `r_fog_volumetric_midpoint` | 32 | How high above the floor the fog reaches before it thins. Lower sinks it. |
 | `r_fog_volumetric_height` | 40 | How gradually it thins. Smaller gives a sharper top edge. |
-| `r_fog_volumetric_floor` | 5 | How much thicker it can get at the floor |
+| `r_fog_volumetric_floor` | 2 | How much thicker it can get at the floor |
 | `r_fog_volumetric_noise` | 1 | How patchy it is, 0 to 1 |
 | `r_fog_volumetric_size` | 256 | The size of the patches |
 | `r_fog_volumetric_wind` | 12 | How fast they drift |
@@ -27,9 +27,9 @@ A player is 56 units tall.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `r_fog_lit_strength` | 3 | How bright the map's lights are in the fog |
+| `r_fog_lit_strength` | 2 | How bright the map's lights are in the fog |
 | `r_fog_lit_dlight_strength` | 2 | How bright rockets, explosions and muzzle flashes are |
-| `r_fog_lit_scatter` | 0.75 | Higher glows more when you look towards a light |
+| `r_fog_lit_scatter` | 0.8 | Higher glows more when you look towards a light |
 | `r_fog_lava_strength` | 1 (QHD: 5) | How much lava lights the fog above it |
 | `r_fog_lit_dlights` | 4 | How many moving lights count. Fewer is faster. |
 

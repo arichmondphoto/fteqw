@@ -184,10 +184,11 @@ jobs:
           3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
              FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package
              Contents). Copy the files, not the whole id1 folder, which would delete
-             any settings and saved games in it. Opening the app
+             any settings in it. Opening the app
              without the pak files opens Contents/Resources for you.
-          Settings and saves are kept in the app's id1 folder, so copy them across
-          along with the pak files when you replace it with a newer build.
+          Settings are kept in the app's Contents/Resources/id1 folder, and saved games in
+          Contents/Resources/fte. Copy both folders out before you replace the app with a
+          newer build, then copy their contents into the new one after step 2.
 
           Standalone binary (fteqw-sdl2, the same game without the app bundle):
           To allow it to run:

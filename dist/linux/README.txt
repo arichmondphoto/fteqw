@@ -35,8 +35,9 @@ The game starts at 1920x1080. For 4K or anything else, change it in Options > Vi
 
 Settings and updating
 ---------------------
-Your settings are saved in id1/fte.cfg (or in ~/.local/share/fte if the folder isn't writable).
-To update, unzip a newer release over this folder. Your settings are kept.
+Your settings are saved in id1/fte.cfg, and your saved games and screenshots in the fte folder
+(or all in ~/.local/share/fte if the game's folder isn't writable).
+To update, unzip a newer release over this folder. Your settings and saves are kept.
 
 High-definition packs
 ---------------------
