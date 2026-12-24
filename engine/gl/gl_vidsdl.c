@@ -25,6 +25,12 @@
 			#endif
 			#include "../vk/vkrenderer.h"
 			#define VULKAN_SDL
+			#if defined(__APPLE__) && defined(FTE_METAL) && !SDL_VERSION_ATLEAST(3,0,0)
+				#include <SDL_metal.h>
+				#define METAL_SDL
+				static qboolean vid_nativemetal;	//using our own metal renderer rather than a vulkan driver.
+				static SDL_MetalView vid_metalview;
+			#endif
 		#endif
 	#endif
 	SDL_Window *sdlwindow;
@@ -496,6 +502,13 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 #endif
 #ifdef VULKAN_SDL
 	case QR_VULKAN:		
+#ifdef METAL_SDL
+		if (vid_nativemetal)
+		{	//our own metal renderer (metal/mtl_vulkan.m). no MoltenVK.
+			flags |= SDL_WINDOW_METAL;
+			break;
+		}
+#endif
 #ifdef __APPLE__
 		{	//macOS has no vulkan driver of its own: use MoltenVK (vulkan on metal). SDL looks for it when the window
 			//is created, but only in the system library paths, so point it at the copy inside FTEQW.app (or homebrew's).
@@ -628,6 +641,13 @@ static qboolean SDLVID_Init (rendererstate_t *info, unsigned char *palette, r_qr
 #endif
 #ifdef VULKAN_SDL
 	case QR_VULKAN:
+#ifdef METAL_SDL
+		if (vid_nativemetal)
+		{
+			SDL_Metal_GetDrawableSize(sdlwindow, &vid.pixelwidth, &vid.pixelheight);
+			break;
+		}
+#endif
 		SDL_Vulkan_GetDrawableSize(sdlwindow, &vid.pixelwidth, &vid.pixelheight);
 		break;
 #endif
@@ -882,6 +902,11 @@ void GLVID_DeInit (void)
 #ifdef VULKAN_SDL
 	case QR_VULKAN:
 		VK_Shutdown();
+#ifdef METAL_SDL
+		if (vid_metalview)
+			SDL_Metal_DestroyView(vid_metalview);
+		vid_metalview = NULL;
+#endif
 		break;
 #endif
 	default:
@@ -1027,6 +1052,32 @@ static qboolean VKSDL_CreateSurface(void)
 	return SDL_Vulkan_CreateSurface(sdlwindow, vk.instance, &vk.surface);
 #endif
 }
+#ifdef METAL_SDL
+//the native metal renderer: the vulkan renderer with metal/mtl_vulkan.m in place of a vulkan driver.
+extern PFN_vkVoidFunction VKAPI_CALL MTL_GetInstanceProcAddr(VkInstance inst, const char *name);
+extern VkSurfaceKHR MTL_CreateSurface(void *metallayer);
+static qboolean MTLSDL_CreateSurface(void)
+{
+	vid_metalview = SDL_Metal_CreateView(sdlwindow);
+	if (!vid_metalview)
+		return false;
+	vk.surface = MTL_CreateSurface(SDL_Metal_GetLayer(vid_metalview));
+	return true;
+}
+static qboolean MTLVID_Init (rendererstate_t *info, unsigned char *palette)
+{
+	static const char *const extnames[] = {"VK_EXT_metal_surface"};
+	vid_nativemetal = true;
+	if (!SDLVID_Init(info, palette, QR_VULKAN))
+		return false;
+	vkGetInstanceProcAddr = MTL_GetInstanceProcAddr;
+	return VK_Init(info, extnames, countof(extnames), MTLSDL_CreateSurface, NULL);
+}
+static qboolean MTLVID_EnumerateDevices(void *usercontext, void(*callback)(void *context, const char *devicename, const char *outputname, const char *desc))
+{
+	return VK_EnumerateDevices(usercontext, callback, "Metal-", MTL_GetInstanceProcAddr);
+}
+#endif
 static qboolean VKVID_Init (rendererstate_t *info, unsigned char *palette)
 {
 	unsigned extcount;
@@ -1034,6 +1085,9 @@ static qboolean VKVID_Init (rendererstate_t *info, unsigned char *palette)
 	char const* const*extnames;
 #else
 	const char **extnames;
+#endif
+#ifdef METAL_SDL
+	vid_nativemetal = false;
 #endif
 	if (!SDLVID_Init(info, palette, QR_VULKAN))
 		return false;
@@ -1123,6 +1177,69 @@ rendererinfo_t vkrendererinfo =
 	VKVID_EnumerateDevices,
 	NULL,	//MayRefresh
 };
+#ifdef METAL_SDL
+rendererinfo_t metalrendererinfo =
+{
+	"Metal",
+	{
+		"metal",
+		"mtl"
+	},
+	QR_VULKAN,
+
+	VK_Draw_Init,
+	VK_Draw_Shutdown,
+
+	VK_UpdateFiltering,
+	VK_LoadTextureMips,
+	VK_DestroyTexture,
+
+	VK_R_Init,
+	VK_R_DeInit,
+	VK_R_RenderView,
+
+	MTLVID_Init,
+	GLVID_DeInit,
+	GLVID_SwapBuffers,
+	GLVID_ApplyGammaRamps,
+	NULL,
+	NULL,
+	NULL,
+	GLVID_SetCaption,
+	VKVID_GetRGBInfo,
+
+	VK_SCR_UpdateScreen,
+
+	VKBE_SelectMode,
+	VKBE_DrawMesh_List,
+	VKBE_DrawMesh_Single,
+	VKBE_SubmitBatch,
+	VKBE_GetTempBatch,
+	VKBE_DrawWorld,
+	VKBE_Init,
+	VKBE_GenBrushModelVBO,
+	VKBE_ClearVBO,
+	VKBE_UploadAllLightmaps,
+	VKBE_SelectEntity,
+	VKBE_SelectDLight,
+	VKBE_Scissor,
+	VKBE_LightCullModel,
+
+	VKBE_VBO_Begin,
+	VKBE_VBO_Data,
+	VKBE_VBO_Finish,
+	VKBE_VBO_Destroy,
+
+	VKBE_RenderToTextureUpdate2d,
+
+	"no more",
+
+	NULL,	//GetPriority
+	SDLVID_EnumerateVideoModes,
+	MTLVID_EnumerateDevices,
+	NULL,	//MayRefresh
+};
+#endif
 #else
 rendererinfo_t vkrendererinfo;
 #endif

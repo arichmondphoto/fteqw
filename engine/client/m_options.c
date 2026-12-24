@@ -3478,6 +3478,9 @@ void M_Menu_Video_f (void)
 #endif
 #ifdef VKQUAKE
 		"Vulkan",
+#if defined(__APPLE__) && defined(FTE_METAL)
+		"Metal",
+#endif
 #endif
 #ifdef D3D8QUAKE
 		"Direct3D 8 (limited)",
@@ -3507,6 +3510,9 @@ void M_Menu_Video_f (void)
 #endif
 #ifdef VKQUAKE
 		"vk",
+#if defined(__APPLE__) && defined(FTE_METAL)
+		"metal",
+#endif
 #endif
 #ifdef D3D8QUAKE
 		"d3d8",

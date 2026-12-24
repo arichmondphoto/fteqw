@@ -1497,6 +1497,12 @@ static void R_RegisterBuiltinRenderers(void)
 	{
 		extern rendererinfo_t vkrendererinfo;
 		R_RegisterRenderer(NULL, &vkrendererinfo);
+#if defined(__APPLE__) && defined(FTE_METAL)
+		{
+			extern rendererinfo_t metalrendererinfo;
+			R_RegisterRenderer(NULL, &metalrendererinfo);
+		}
+#endif
 		#if defined(_WIN32) && defined(GLQUAKE) && !defined(FTE_SDL)
 		{
 			extern rendererinfo_t nvvkrendererinfo;

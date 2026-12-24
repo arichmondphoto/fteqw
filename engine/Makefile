@@ -1198,6 +1198,16 @@ M_EXE_NAME=../$(EXE_NAME)-$(FTE_FULLTARGET)
 MCL_EXE_NAME=../$(EXE_NAME)-cl$(FTE_FULLTARGET)
 MCL_OBJS=$(D3DGL_OBJS) $(GLQUAKE_OBJS) $(SOFTWARE_OBJS) gl_vidsdl.o snd_sdl.o cd_sdl.o sys_sdl.o in_sdl.o 
 M_CFLAGS=-DFTE_SDL $(VKCFLAGS) $(GLCFLAGS) -DMULTITHREAD `$(SDLCONFIG) --cflags`
+ifeq ($(shell uname -s),Darwin)
+	#the native metal renderer (metal/). it needs the vulkan one, as most of the code is shared.
+	ifneq (,$(findstring VKQUAKE,$(VKCFLAGS)))
+		VKQUAKE_OBJS+=mtl_vulkan.o
+		VK_CFLAGS+=-DFTE_METAL
+		M_CFLAGS+=-DFTE_METAL
+		VK_LDFLAGS+=-framework Metal -framework QuartzCore -framework Foundation -framework CoreGraphics
+		M_LDFLAGS+=-framework Metal -framework QuartzCore -framework Foundation -framework CoreGraphics
+	endif
+endif
 
 MASTER_OBJECTS=$(MASTER_OBJS) server/sv_sys_unix.c common/sys_linux_threads.c
 
@@ -2062,6 +2072,9 @@ $(OUT_DIR)/%.mo $(OUT_DIR)/%.d : %.m
 	 sed -e 's/.*://' -e 's/\\$$//' < $@.d.$$$$ | fmt -1 | sed -e 's/^ *//' -e 's/$$/:/' >> $@.d; \
 	 rm -f $@.d.$$$$
 	$(DO_CC) -I$(OUT_DIR)
+
+$(OUT_DIR)/mtl_vulkan.o : $(BASE_DIR)/metal/mtl_vulkan.m $(BASE_DIR)/metal/mtl_shaders.h $(BASE_DIR)/metal/mtl_slots.h $(VK_DIR)/vkrenderer.h
+	$(DO_ECHO) $(CC) -x objective-c -fobjc-arc $(ALL_CFLAGS) -o $@ -c $<
 
 #enables use of precompiled headers in gcc 3.4 onwards.
 $(OUT_DIR)/quakedef.h.gch : quakedef.h
