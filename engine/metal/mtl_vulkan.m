@@ -266,6 +266,7 @@ struct mtlbinding
 static struct
 {
 	id<MTLDevice> dev;
+	unsigned int instances;	//how many are using dev
 	id<MTLCommandQueue> queue[MTL_QUEUES];
 	FTEQueue *queueobj[MTL_QUEUES];
 	bool lost, reportederror;
@@ -469,19 +470,27 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_EnumerateInstanceVersion(uint32_t *ver
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateInstance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *cb, VkInstance *out)
 {
-	@autoreleasepool
+	//there can be a second one while the game's running, as that's how the list of renderers gets made (eg: setrenderer without any arguments).
+	//they share the device, so it can't go away until the last of them does.
+	if (!mtl.dev)
 	{
-		mtl.dev = MTLCreateSystemDefaultDevice();
-		if (!mtl.dev)
-			return VK_ERROR_INCOMPATIBLE_DRIVER;
-		Q_strncpyz(mtl.gpuname, mtl.dev.name.UTF8String, sizeof(mtl.gpuname));
+		@autoreleasepool
+		{
+			mtl.dev = MTLCreateSystemDefaultDevice();
+			if (!mtl.dev)
+				return VK_ERROR_INCOMPATIBLE_DRIVER;
+			Q_strncpyz(mtl.gpuname, mtl.dev.name.UTF8String, sizeof(mtl.gpuname));
+		}
+		mtl.instances = 0;
 	}
+	mtl.instances++;
 	*out = (VkInstance)&mtl;
 	return VK_SUCCESS;
 }
 static VKAPI_ATTR void VKAPI_CALL MTL_DestroyInstance(VkInstance inst, const VkAllocationCallbacks *cb)
 {
-	mtl.dev = nil;
+	if (inst && !--mtl.instances)
+		mtl.dev = nil;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_EnumeratePhysicalDevices(VkInstance inst, uint32_t *count, VkPhysicalDevice *out)
 {
