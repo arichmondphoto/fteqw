@@ -1,0 +1,51 @@
+# Lighting
+
+These work in both Vulkan and OpenGL. The QHD preset sets them all.
+
+## Bloom
+
+Makes bright things such as flames, lamps and lava glow. **Video Options > Rendering Options.**
+
+| Setting | What it does | QHD |
+|---|---|---|
+| `r_bloom` | How strong the glow is. 0 is off. | 1 |
+| `r_bloom_size` | How far it spreads. | 15 |
+
+## Ambient occlusion
+
+Darkens corners, creases and the ground around objects. **Video Options > Lighting Options > Ambient Occlusion.**
+
+| `r_ssao` | Menu name | Look |
+|---|---|---|
+| 0 | Off | |
+| 1 | Full strength | The same darkening everywhere |
+| 2 | Shaded areas only | Fades out on brightly lit surfaces |
+| 3 | Directional (SSDO) | Only blocks light from the covered side. The most natural. |
+
+- For modes 1 and 2, adjust `r_ssao_strength` and `r_ssao_radius`.
+- For mode 3, adjust `r_ssdo_strength` and `r_ssdo_radius`. `r_ssdo_plain_strength` and `r_ssdo_plain_radius` control the soft contact shadows added on top.
+- `r_ssao_scale` is its resolution. 0.5 is a good balance.
+
+## Normal maps and light direction
+
+`r_deluxemapping` lets walls show bumps and shine from the direction the light comes from. It needs normal maps, such as QHD's.
+
+| Value | What it does |
+|---|---|
+| 0 | Off |
+| 1 | Use light direction files (`.lux`) that come with a map |
+| 2 | Make them when a map has none. QHD uses this. |
+
+`gl_specular` is how shiny surfaces are. 0 is off.
+
+## Coloured light
+
+`r_loadlit` uses coloured lighting files (`.lit`) when a map has them.
+
+## Flashes and moving lights
+
+`r_shadow_realtime_dlight 1` lights walls properly from rockets and muzzle flashes, and `r_shadow_realtime_dlight_shadows 1` gives those lights shadows.
+
+## Brightness
+
+Use **Gamma**, **Contrast** and **Brightness** in **Video Options**. In the console they're `gamma`, `contrast` and `brightness`.

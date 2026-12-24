@@ -1,6 +1,11 @@
 name: main
 
-on: [ push, pull_request, workflow_dispatch ]
+on:
+  push:
+    # these don't change the game. (see wiki.yml)
+    paths-ignore: [ 'manual/**', 'tools/manual/**', '.github/workflows/wiki.yml' ]
+  pull_request:
+  workflow_dispatch:
 
 # a newer run on the same branch replaces any older one that's still waiting or building, so outdated builds don't hold up the queue.
 concurrency:
