@@ -8,7 +8,7 @@ Installing:
      xattr -dr com.apple.quarantine /Applications/FTE-Forked.app
 3. Copy pak0.pak and pak1.pak from your Quake install's id1 folder into
    FTE-Forked.app/Contents/Resources/id1 (right-click the app > Show Package Contents).
-   Copy the files, not the whole id1 folder, which would delete the game files that come with the app.
+   Copy the files, not the whole id1 folder, which would delete any settings and saved games in it.
    Opening the app without the pak files opens Contents/Resources for you.
 
 Settings and saves are kept in the app's id1 folder, so copy them across along with the pak files

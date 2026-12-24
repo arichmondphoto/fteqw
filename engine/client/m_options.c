@@ -1153,7 +1153,6 @@ struct
 		"set rate 300000\n"
 		"set drate 30000000\n"
 		"set s_khz 48\n"
-		"set sv_progs progs.dat\n"
 		"set sb_showgamedir 1\n"
 		"set sb_showmap 1\n"
 		"set sb_hidenetquake 1\n"
