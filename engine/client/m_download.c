@@ -32,7 +32,7 @@ static char enginerevision[256] = STRINGIFY(SVNREVISION);
 
 
 #ifdef ENABLEPLUGINSBYDEFAULT
-cvar_t	pkg_autoupdate = CVARFD("pkg_autoupdate", "1", CVAR_NOTFROMSERVER|CVAR_NOSAVE|CVAR_NOSET|CVAR_NORESET, "Controls autoupdates, can only be changed via the downloads menu.\n0: off.\n1: enabled (stable only).\n2: enabled (unstable).\nNote that autoupdate will still prompt the user to actually apply the changes."); //read from the package list only.
+cvar_t	pkg_autoupdate = CVARFD("pkg_autoupdate", "0", CVAR_NOTFROMSERVER|CVAR_NOSAVE|CVAR_NOSET|CVAR_NORESET, "Controls autoupdates, can only be changed via the downloads menu.\n0: off.\n1: enabled (stable only).\n2: enabled (unstable).\nNote that autoupdate will still prompt the user to actually apply the changes."); //read from the package list only.
 #else
 cvar_t	pkg_autoupdate = CVARFD("pkg_autoupdate", "-1", CVAR_NOTFROMSERVER|CVAR_NOSAVE|CVAR_NOSET|CVAR_NORESET, "Controls autoupdates, can only be changed via the downloads menu.\n0: off.\n1: enabled (stable only).\n2: enabled (unstable).\nNote that autoupdate will still prompt the user to actually apply the changes."); //read from the package list only.
 #endif
@@ -6801,6 +6801,10 @@ void Menu_DownloadStuff_f (void)
 
 
 	Q_strncpyz(info->pathprefix, Cmd_Argv(1), sizeof(info->pathprefix));
+#ifdef WEBCLIENT
+	if (allowphonehome == -1)
+		allowphonehome = true;	//opening this menu is asking for the list, even with autoupdates off. each new source still gets its own prompt before it's used.
+#endif
 	if (!*info->pathprefix || !loadedinstalled)
 		PM_UpdatePackageList(false);
 

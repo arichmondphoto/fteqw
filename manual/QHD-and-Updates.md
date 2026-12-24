@@ -5,7 +5,7 @@
 ## Installing
 
 1. Choose **Options > Updates and Packages**.
-2. The first time, choose **Okay** to query the updates list, then **Enable** for the QHD packs.
+2. The first time, choose **Enable** for the QHD packs.
 3. Open the **QHD** and **Community** groups and select the packs you want. Selecting again unmarks a pack.
 4. Choose **Apply**, check the list and confirm. The textures (about 360 MB) and normal maps (about 750 MB) take a while.
 5. Turn on the look with **Options > Graphics Presets > qhd**.
@@ -29,4 +29,5 @@ You can also download the `.pk3` files from [QHD's releases](https://github.com/
 ## Updating and removing
 
 - **Update:** choose **Mark Updates**, then **Apply**.
+- **Check automatically:** set **Auto Update** to **Stable Updates**. The game then looks for newer versions of your installed packs each time it starts, and asks before changing anything. It's off by default.
 - **Remove:** select the installed pack so it's marked for removal, then **Apply**.
