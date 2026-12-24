@@ -72,7 +72,7 @@ The short version; each item is described in its section below.
 
 35. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
 36. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
-37. **The app ships default settings and QuakeWorld game code** in its `id1` folder; you add only the pak files.
+37. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
 38. **Vulkan via MoltenVK**, switchable in game; the only Mac build.
 39. **HTTPS works** through Apple's TLS.
 40. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
@@ -86,6 +86,12 @@ The short version; each item is described in its section below.
 42. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
 43. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
 44. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
+
+**Settings and manual**
+
+45. **QHD graphics preset**, for use with the QHD packs only.
+46. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
+47. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and descriptions for about 400 settings that had none.
 
 ## Builds and downloads
 
@@ -101,15 +107,15 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
 - Three zips, each with a `README.txt` explaining how to install:
   - **macOS:** `FTE-Forked.app` (Apple Silicon, OpenGL and Vulkan through MoltenVK).
-  - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), `id1/fte.cfg`, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
-  - **Windows 64:** `fte-forked64.exe` and the same `id1/fte.cfg` as Linux.
+  - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), an `id1` folder for the pak files, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.
+  - **Windows 64:** `fte-forked64.exe` and an `id1` folder for the pak files.
 - Release builds show **FTE-Forked MMDDYYYY** as their version, in the console and its corner, instead of the git-based text of everyday builds (`FTE_RELEASE_VERSION`, passed through `CFLAGS`).
 - The game is named FTE-Forked: `FTE-Forked.app`, with its own bundle id `io.github.arichmondphoto.fte-forked` (macOS-only; it doesn't affect networking), `fte-forked64` and `fte-forked64.exe`. The engine's name as servers see it is unchanged.
 - One icon for all three, made from `dist/org.fteqw.fteqw.svg`: a 256 px PNG for the Linux menu, `FTE-Forked.icns` for the Mac app, and `fte_forked.ico` built into the Windows program.
 
 **Tuned local builds:** `make gl-rel FTE_CPU=znver4 LTO=1` (or `x86-64-v3`, `native`) replaces the default `-Os` with `-O2 -march=<cpu>`. Without `FTE_CPU` the build is unchanged. *(40adf4b, 323ef35, 55f2812)*
 
-**Default Linux settings:** the `linux64` and `linux64-znver4` downloads include `id1/fte.cfg`, the same defaults as the Mac app with Linux adjustments: no present skipping, gamma applied in the shader (Wayland doesn't allow hardware gamma), the 3D view rendered at 75%, and automatic 2D scaling. Unzipping over an existing install replaces your own `fte.cfg`. *(137a697, 3929e9b)* Both default configs use `progs.dat` (`sv_progs`), the game code inside the original paks. *(2526668)*
+**Default settings:** no `fte.cfg` is shipped, so unzipping a newer build never replaces your own settings. See [Settings, presets and manual](#settings-presets-and-manual). *(2d2271b)*
 
 **Mac builds:** GitHub is often short of Macs, so each push builds only the Mac app it needs (the dev app on `experimental`, the normal one on `master`), and both are built on Codemagic as well. Codemagic can also make a release's Mac zip, by starting its "FTE-Forked (macOS)" build by hand with the version.
 
@@ -129,12 +135,10 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
     Do step 2 before step 3. macOS checks a quarantined app's contents on its first launch, and an app with added files fails that check and is reported as damaged. Once it's allowed, files inside it can be added or changed freely.
   - **What comes in the app's `id1` folder:** *(9581ea0, 6770c85, f85f2e8)*
-    - `fte.cfg`, the default settings (Faithful particles, among others). The game saves your own settings over it.
-    - `qwprogs.dat`, QuakeWorld game code built from id's GPL Quake source release, for hosting games with QuakeWorld rules. The default settings use the normal `progs.dat`.
-    - `copy_pak0_and_pak1_here.txt`, saying what to add.
+    - `copy_pak0_and_pak1_here.txt`, saying what to add. The default settings are built into the game.
   - **Where settings and saves go:** settings in the app's `id1` folder, saved games and screenshots in the `fte` folder next to it, falling back to `~/Library/Application Support/fte` when that isn't writable. *(da846b1, 856d677)*
   - **When you replace the app** with a newer build, allow the new copy first (step 2), then copy the contents of the old app's `id1` and `fte` folders across. Copy those out before replacing the old app.
-- **Vulkan through MoltenVK**, in the `macOS-arm64` build. Run `vid_renderer vk` to use it. *(1d08a74, 93d8ae4, 9eeb8fe)*
+- **Vulkan through MoltenVK**, in the `macOS-arm64` build. It's the default. `vid_renderer gl` then `vid_restart` switches to OpenGL. *(1d08a74, 93d8ae4, 9eeb8fe)*
   - The bundled `libMoltenVK.dylib` is loaded from inside the app.
   - The Vulkan portability extensions MoltenVK needs are now enabled. Device extensions that have no cvar of their own were never being turned on.
 - **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
@@ -226,7 +230,7 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
   - A lift that rises out of the fog carries you above it. *(5ddff9d)*
   - There's no fog in water, slime or lava, with lit or volumetric fog on. *(43e9e32)*
 - **Transparent water and teleporters are fogged properly**, in OpenGL and Vulkan. OpenGL faded them out instead, and Vulkan applied their transparency twice. *(faedd65)*
-- **Default water transparency** (`r_wateralpha`) in the settings shipped with the Mac, Linux and Windows builds is now 0.65. *(43e9e32)*
+- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with brighter lava (5). *(c4cd92f, c5f0f04, 7d8e50d)*
 
 ## Rendering: upscaling and profiling
 
@@ -260,6 +264,18 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
 - **The console reports the real rendering size.** After a video mode change, a "Rendering at W*H pixels" line shows the size actually being drawn. The "Setting mode" line only shows what was requested, which on HiDPI and Retina desktops is in points (e.g. 1710×1107 for a 3420×2214 window). *(4cdeaf5)*
 
 - **No crash when quitting moments after starting.** The loader threads' shutdown could free their locks before a newly started thread first used one. *(3ce968e)*
+
+## Settings, presets and manual
+
+- **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan, normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and see-through water. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d)*
+  - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
+  - The other presets turn ambient occlusion and lit and volumetric fog off.
+- **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
+  - Everywhere: Vulkan, fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
+  - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
+- **`sv_progs` is blank by default**, so the game picks `progs.dat` or a mod's `qwprogs.dat` itself. The Mac app no longer includes a `qwprogs.dat`. *(f5e0d75)*
+- **397 settings that had no description now have one**, shown in the console and by `apropos`. *(1828344)*
+- **The manual** is at https://github.com/arichmondphoto/fteqw/wiki. The guides are in the `manual` folder, and `.github/workflows/wiki.yml` publishes them from `experimental`. `tools/manual/make_index.py` makes the settings and commands pages from the code. *(1828344, 3035c77)*
 
 ## Known issues
 
