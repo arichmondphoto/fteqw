@@ -35,7 +35,7 @@ macOS starts at your desktop's size. Linux and Windows start at 1920x1080; chang
 
 | What | Where |
 |---|---|
-| Settings | `id1/fte.cfg` |
+| Settings | `id1/fte.cfg` (or `fte/fte.cfg`, if there's already one there) |
 | Your own extra settings | `id1/autoexec.cfg` (you make this; it runs at every start) |
 | Packs from Updates | `id1` |
 | Saved games, screenshots and console logs | the `fte` folder, next to `id1` |

@@ -13,6 +13,6 @@
 | Slow | See [Performance](Performance). |
 | Settings are in a mess | **Options > Reset to defaults** |
 
-**To start fresh,** quit and rename `id1/fte.cfg`. The game makes a new one.
+**To start fresh,** quit and rename `id1/fte.cfg` (and `fte/fte.cfg`, if you have one). The game makes a new one.
 
 **To report a problem,** type `condump log.txt` straight after it happens. Send that file from the `fte` folder, a screenshot (F12), and what the `version` command says.
