@@ -1,108 +1,85 @@
-# [FTEQW](https://fteqw.org)
+# FTE-Forked
 
-![FTEQW Logo](engine/client/fte_eukara.ico)
+A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked is a fork of the [FTEQW](https://fteqw.org) engine with a reworked Vulkan renderer, light-filled fog, new lighting and a proper Mac app.
 
-Powerful engine for playing and modding idTech based games.
+![The original game compared with FTE-Forked and the QHD packs](documentation/images/qhd-fog-before-after.gif)
 
-> **This is a fork.** For what it changes compared to upstream FTEQW (native Wayland, the macOS app with Vulkan via MoltenVK, Vulkan and OpenGL fixes, SSAO, etc.) and which download to use, see [FORK-CHANGES.md](FORK-CHANGES.md).
->
-> **These changes are made with AI assistance.** Upstream FTEQW follows [Gentoo's AI policy](https://wiki.gentoo.org/wiki/Project:Council/AI_policy), which forbids contributing content created with the assistance of AI tools (see [Contributions](#contributions) below). In keeping with that policy, this fork's changes won't be submitted upstream. They're kept here only. Please don't submit them to the FTEQW project on this fork's behalf.
+*The original game's look, and the same spot with the [QHD packs](https://github.com/arichmondphoto/qhd) and fog.*
 
-# What is FTEQW?
+**[Download](https://github.com/arichmondphoto/fteqw/releases/latest)** · **[Manual](https://github.com/arichmondphoto/fteqw/wiki)** · **[QHD packs](https://github.com/arichmondphoto/qhd)** · **[Full list of changes](FORK-CHANGES.md)**
 
-FTEQW is an advanced and portable Quake engine. It supports multiple games running on idTech, plus its own set of games that developers have created.
+## What's new in this fork
 
-Due to the vast amount of supported formats, features, and innovations inside the engine and its very own QuakeC compiler (FTEQCC), it's very much considered the swiss-army knife of Quake engines.
+**Vulkan renderer**
+- Now the default on every platform, including Macs, where it runs on Metal through MoltenVK
+- Lighting and color that match OpenGL, including light direction on walls, flickering lights and sRGB
+- Present skipping, which gets past the frame rate limit macOS puts on games (321 fps against 202 in a test on a MacBook Air)
+- Cheaper moving lights and fewer trips to the graphics driver
+- Mods can draw to textures, as they can in OpenGL
+- Fixes for crashes, renderer switching and incorrect rendering
 
-### Highlights:
+**Fog** (Vulkan)
+- Lit fog: torches, lamps, lava, rockets and explosions light the fog, and walls block the light
+- Volumetric fog: patchy, drifting and thicker near the floor
 
-- Single & multi-player support
-- Supports multiple games
-- Vast amount of map, model, & image formats are supported
-- Advanced console, with descriptions & autocompletion
-- Plugin support, enabling use of FFMPEG, Bullet/ODE physics & more
-- Extensive suite of QuakeC/entity debugging features
-- Deep integration with FTEQCC (fork of QuakeC created for FTEQW), which can even be executed in-game
-- Support for split-screen local multiplayer
-- Voice-chat via Opus & Speex
-- Support for hundreds of players on a single server
-- Works on Windows, Linux, OpenBSD... & more
-- New features are added all the time in cooperation with modders
+**Lighting** (Vulkan and OpenGL)
+- A new bloom system that replaces FTEQW's old one. Glows keep their own color and fade smoothly, for much less work.
+- Ambient occlusion, including a directional mode (SSDO) that only blocks light from the covered side
+- Smoother shading on Quake's original models
 
-# Contributions
+**Performance**
+- FSR 1 upscaling, for running at a lower resolution while staying sharp
+- Faster OpenGL drawing
+- A built-in profiler that shows where each frame's time goes
 
-Contributions and help is always welcomed.
+**Platforms**
+- A self-contained Mac app for Apple Silicon
+- Native Wayland on Linux, in both renderers
 
-### Guidelines:
+**Easier to set up**
+- QHD high-definition packs, installed from the game's own Updates menu
+- A QHD graphics preset that sets everything up in one step
+- A [manual](https://github.com/arichmondphoto/fteqw/wiki), with every setting and command explained
 
-- Be kind and respectful
-- We follow [Gentoo's AI policy](https://wiki.gentoo.org/wiki/Project:Council/AI_policy), **_It is expressly forbidden to contribute any content that has been created with the assistance of Natural Language Processing artificial intelligence tools. This motion can be revisited, should a case been made over such a tool that does not pose copyright, ethical and quality concerns._** IBM also has a [great page](https://www.ibm.com/docs/en/watsonx/saas?topic=ai-risk-atlas) listing the many risks with current language models
-- Engine contributions must be GPL2 licensed. Plugins may be under any other GPL-compatbile licenses
-- This codebase follows [TRIPS copyright laws](https://en.wikipedia.org/wiki/TRIPS_Agreement)
-- Always give credit from other codebases and make sure licenses are compatible
-- Test your changes and ensure nothing else has been broken (games, plugins, formats, etc)
+It still works with both QuakeWorld and NetQuake servers, and with FTEQW's mods.
 
-# Reporting Issues
+## Install
 
-Bug reports are welcomed! :)
+You need `pak0.pak` and `pak1.pak` from your own copy of Quake (Steam, GOG or CD).
 
-### Required Information:
+1. Download the zip for your system from [Releases](https://github.com/arichmondphoto/fteqw/releases/latest) and unzip it.
+2. Copy the two pak files into the game's `id1` folder.
+3. Start the game.
 
-- Your system information such as your **Operating System** and **Hardware** (GPU/CPU)
-- If the binary is pre-built (e.g. from fteqw.org) or if it was built manually
-- What version of FTEQW you're using (type `version` in console)
-- If it is a supported game/mod/plugin/etc you're having issues with, then provide the version info for it, and tell us how it should be behaving
-- Make sure you have read the included documentation and ensure you have done everything right
-- Remember to double check the problem hasn't already been reported
-- Screenshots and/or video are generally desired if it is a visual malfunction
+**On a Mac,** allow the app before you add the pak files, or macOS will say it's damaged. The [install guide](https://github.com/arichmondphoto/fteqw/wiki/Installing) has the steps for each system.
 
-**Windows Users**
+For the look in the picture, open **Options > Updates and Packages** and install the QHD packs, then choose **Options > Graphics Presets > qhd**.
 
-Please make sure you have not renamed your executable, `fteqw.exe`, to be `winquake.exe` or `glquake.exe` as Windows attempts compatability fixes that are not required for FTEQW and will cause problems.
+## Problems and suggestions
 
-# Documentation
+Please [open an issue here](https://github.com/arichmondphoto/fteqw/issues), not with the FTEQW team, who aren't responsible for this fork. It helps to include:
+- your system and graphics card
+- what the `version` command says
+- the file you get by typing `condump log.txt` right after the problem
+- a screenshot (F12), if it's something you can see
 
-Please see the `documentation` folder inside the repo for building, using the engine, tools, and more.
+The [troubleshooting page](https://github.com/arichmondphoto/fteqw/wiki/Troubleshooting) covers the common ones.
 
-The `specs` folder is for more advanced users seeking QuakeC and idTech file format related information or examples.
+## Building it yourself
 
-# Contact
+See [Building](documentation/Building.md).
 
-### Matrix
+## Based on FTEQW
 
-https://matrix.to/#/#fte:matrix.org
+Most of this engine is the work of Spike, Eukara and FTEQW's other contributors, over more than 20 years. It supports far more than this page covers, including other games, modding tools and large servers. For the original project, see [fteqw.org](https://fteqw.org) and [its repository](https://github.com/fte-team/fteqw). Full [credits](documentation/Credits.md).
 
-### IRC
+**This fork's changes are made with AI assistance.** FTEQW doesn't accept AI-assisted contributions, so these changes stay here. Please don't submit them to the FTEQW project.
 
-**Server:** irc.quakenet.org
-
-**Channel:** #fte
-
-### Forums
-
-**[Spike](https://forums.insideqc.com/memberlist.php?mode=viewprofile&u=26)** and **[eukara](https://forums.insideqc.com/memberlist.php?mode=viewprofile&u=949)** can be found on [insideqc.com](https://forums.insideqc.com/)
-
-### Discord
-
-https://discord.gg/p2ag7x6Ca6
-
-# Credits
-
-Please see the `Credits.md` file.
-
-# License
+## License
 
 Copyright (c) 2004-2025 FTE's team and its contributors
 Quake source (c) 1999 id Software
 
-FTEQW is supplied to you under the terms of the same license as the
-original Quake sources, the GNU General Public License Version 2.
-Please read the `LICENSE` file for details.
+FTE-Forked is a modified version of FTEQW, released under the same license as the original Quake source: the GNU General Public License, version 2. See [LICENSE](LICENSE).
 
-# Download
-
-The latest source & binaries are always available at:
-
-[fteqw.org](https://fteqw.org)
-
-[fteqcc.org](https://fteqcc.org)
+Quake is a trademark of id Software. This is a fan project, and isn't affiliated with or endorsed by id Software or Bethesda.
