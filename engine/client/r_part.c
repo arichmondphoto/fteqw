@@ -600,34 +600,34 @@ static void QDECL R_ParticleSystem_Callback(struct cvar_s *var, char *oldvalue)
 }
 
 cvar_t r_decal_noperpendicular = CVARD("r_decal_noperpendicular", "1", "When enabled, decals will not be generated on planes at a steep angle from clipped decal orientation.");
-cvar_t r_rockettrail = CVARFC("r_rockettrail", "1", CVAR_SEMICHEAT, R_Rockettrail_Callback);
-cvar_t r_grenadetrail = CVARFC("r_grenadetrail", "1", CVAR_SEMICHEAT, R_Grenadetrail_Callback);
+cvar_t r_rockettrail = CVARFCD("r_rockettrail", "1", CVAR_SEMICHEAT, R_Rockettrail_Callback, "The trail that rockets leave. 0: none, 1: normal, 2: grenade smoke, 3: alternative rocket, 4: blood, 5: light blood, 6: scrag, 7: hell knight, 8: vore, 9: rail.");
+cvar_t r_grenadetrail = CVARFCD("r_grenadetrail", "1", CVAR_SEMICHEAT, R_Grenadetrail_Callback, "The trail that grenades leave. 0: none, 1: normal, 2: rocket trail, 3: alternative rocket, 4: blood, 5: light blood, 6: scrag, 7: hell knight, 8: vore, 9: rail.");
 #ifndef PSET_CLASSIC
-cvar_t r_particlesystem	= CVARFC("r_particlesystem",	"script",						CVAR_SEMICHEAT|CVAR_ARCHIVE|CVAR_NOSET, R_ParticleSystem_Callback);
-cvar_t r_particledesc	= CVARAF("r_particledesc",		"",			"r_particlesdesc",	CVAR_SEMICHEAT|CVAR_ARCHIVE);
+cvar_t r_particlesystem	= CVARFCD("r_particlesystem",	"script",						CVAR_SEMICHEAT|CVAR_ARCHIVE|CVAR_NOSET, R_ParticleSystem_Callback, "Which particle engine to use. script: the full one, which reads r_particledesc. classic: simple Quake particles. null: no particles.");
+cvar_t r_particledesc	= CVARAFD("r_particledesc",		"",			"r_particlesdesc",	CVAR_SEMICHEAT|CVAR_ARCHIVE, "The particle style, as a list of effects files in the particles folder. The first one listed wins, eg: faithful, or \"qhd_modernfps high\". See Particle Options in the menu.");
 #else
-cvar_t r_particlesystem = CVARFC("r_particlesystem",	IFMINIMAL("classic", "script"), CVAR_SEMICHEAT|CVAR_ARCHIVE, R_ParticleSystem_Callback);
-cvar_t r_particledesc = CVARAF("r_particledesc",		"classic",	"r_particlesdesc", CVAR_SEMICHEAT|CVAR_ARCHIVE);
+cvar_t r_particlesystem = CVARFCD("r_particlesystem",	IFMINIMAL("classic", "script"), CVAR_SEMICHEAT|CVAR_ARCHIVE, R_ParticleSystem_Callback, "Which particle engine to use. script: the full one, which reads r_particledesc. classic: simple Quake particles. null: no particles.");
+cvar_t r_particledesc = CVARAFD("r_particledesc",		"classic",	"r_particlesdesc", CVAR_SEMICHEAT|CVAR_ARCHIVE, "The particle style, as a list of effects files in the particles folder. The first one listed wins, eg: faithful, or \"qhd_modernfps high\". See Particle Options in the menu.");
 #endif
 extern cvar_t r_bouncysparks;
 extern cvar_t r_part_rain;
 extern cvar_t r_bloodstains;
 extern cvar_t gl_part_flame;
-cvar_t r_part_rain_quantity = CVARF("r_part_rain_quantity", "1", CVAR_ARCHIVE);
+cvar_t r_part_rain_quantity = CVARFD("r_part_rain_quantity", "1", CVAR_ARCHIVE, "How many particles r_part_rain's surface effects make. 2 is twice as many.");
 
 cvar_t r_particle_tracelimit = CVARFD("r_particle_tracelimit", "0x7fffffff", CVAR_ARCHIVE, "Number of traces to allow per frame for particle physics.");
-cvar_t r_part_sparks = CVAR("r_part_sparks", "1");
-cvar_t r_part_sparks_trifan = CVAR("r_part_sparks_trifan", "1");
-cvar_t r_part_sparks_textured = CVAR("r_part_sparks_textured", "1");
-cvar_t r_part_beams = CVAR("r_part_beams", "1");
+cvar_t r_part_sparks = CVARD("r_part_sparks", "1", "Draw spark particles that are plain lines.");
+cvar_t r_part_sparks_trifan = CVARD("r_part_sparks_trifan", "1", "Draw spark particles that are tapered streaks.");
+cvar_t r_part_sparks_textured = CVARD("r_part_sparks_textured", "1", "Draw spark particles that use a texture.");
+cvar_t r_part_beams = CVARD("r_part_beams", "1", "Draw beam particles, such as rail trails.");
 cvar_t r_part_contentswitch = CVARFD("r_part_contentswitch", "1", CVAR_ARCHIVE, "Enable particle effects to change based on content (ex. water).");
-cvar_t r_part_density = CVARF("r_part_density", "1", CVAR_ARCHIVE);
+cvar_t r_part_density = CVARFD("r_part_density", "1", CVAR_ARCHIVE, "Multiplies how many particles effects make. 0.5 is half as many.");
 cvar_t r_part_classic_expgrav = CVARFD("r_part_classic_expgrav", "10", CVAR_ARCHIVE, "Scaler for how fast classic explosion particles should accelerate due to gravity. 1 for like vanilla, 10 for like zquake.");
 cvar_t r_part_classic_opaque = CVARFD("r_part_classic_opaque", "0", CVAR_ARCHIVE, "Disables transparency on classic particles, for the oldskool look.");
 cvar_t r_part_classic_square = CVARFD("r_part_classic_square", "0", CVAR_ARCHIVE, "Enables square particles, for the oldskool look.");
 
-cvar_t r_part_maxparticles = CVAR("r_part_maxparticles", "65536");
-cvar_t r_part_maxdecals = CVAR("r_part_maxdecals", "8192");
+cvar_t r_part_maxparticles = CVARD("r_part_maxparticles", "65536", "The most particles that can exist at once.");
+cvar_t r_part_maxdecals = CVARD("r_part_maxdecals", "8192", "The most particle decals (marks on walls) that can exist at once.");
 
 
 particleengine_t *pe;

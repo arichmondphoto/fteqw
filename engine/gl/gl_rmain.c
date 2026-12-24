@@ -50,8 +50,8 @@ extern cvar_t	r_wireframe, r_wireframe_smooth;
 extern cvar_t	r_outline;
 
 cvar_t	gl_affinemodels = CVARFD("gl_affinemodels","0", CVAR_ARCHIVE, "Use affine texture sampling for models. This replicates software rendering's distortions.");
-cvar_t	gl_finish = CVAR("gl_finish","0");
-cvar_t	gl_dither = CVAR("gl_dither", "1");
+cvar_t	gl_finish = CVARD("gl_finish","0", "Wait for the graphics chip to finish each frame. Slower, but can reduce lag. OpenGL only.");
+cvar_t	gl_dither = CVARD("gl_dither", "1", "Blend colours by dithering when the screen has few of them. OpenGL only.");
 extern cvar_t	r_stereo_separation;
 extern cvar_t	r_stereo_convergence;
 extern cvar_t	r_stereo_method;

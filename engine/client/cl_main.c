@@ -50,25 +50,25 @@ void Host_FinishLoading(void);
 
 
 cvar_t	cl_crypt_rcon = CVARFD("cl_crypt_rcon", "1", CVAR_ARCHIVE|CVAR_NOTFROMSERVER, "Controls whether to send a hash instead of sending your rcon password as plain-text. Set to 1 for security, or 0 for backwards compatibility.\nYour command and any responses will still be sent as plain text.\nInstead, it is recommended to use rcon ONLY via dtls/tls/wss connections.");	//CVAR_NOTFROMSERVER prevents evil servers from degrading it to send plain-text passwords.
-cvar_t	rcon_password = CVARF("rcon_password", "", CVAR_NOUNSAFEEXPAND);
+cvar_t	rcon_password = CVARFD("rcon_password", "", CVAR_NOUNSAFEEXPAND, "The password for controlling a server remotely with rcon. On a server, sets the password. Blank turns rcon off.");
 
-cvar_t	rcon_address = CVARF("rcon_address", "", CVAR_NOUNSAFEEXPAND);
+cvar_t	rcon_address = CVARFD("rcon_address", "", CVAR_NOUNSAFEEXPAND, "The server that rcon controls when you aren't connected to one.");
 
-cvar_t	cl_timeout = CVAR("cl_timeout", "60");
+cvar_t	cl_timeout = CVARD("cl_timeout", "60", "Disconnect after this many seconds without hearing from the server.");
 
 cvar_t	cl_shownet = CVARD("cl_shownet","0", "Debugging var. 0 shows nothing. 1 shows incoming packet sizes. 2 shows individual messages. 3 shows entities too.");	// can be 0, 1, or 2
 
 cvar_t	cl_disconnectreason = CVARAFD("_cl_disconnectreason", "", /*q3*/"com_errorMessage", CVAR_NOSAVE, "This cvar contains the reason for the last disconnection, so that mod menus can know why things failed.");
 
 cvar_t	cl_pure		= CVARD("cl_pure", "0", "0=standard quake rules.\n1=clients should prefer files within packages present on the server.\n2=clients should use *only* files within packages present on the server.\nDue to quake 1.01/1.06 differences, a setting of 2 is only reliable with total conversions.\nIf sv_pure is set, the client will prefer the highest value set.");
-cvar_t	cl_sbar		= CVARFC("cl_sbar", "0", CVAR_ARCHIVE, CL_Sbar_Callback);
-cvar_t	cl_hudswap	= CVARF("cl_hudswap", "0", CVAR_ARCHIVE);
+cvar_t	cl_sbar		= CVARFCD("cl_sbar", "0", CVAR_ARCHIVE, CL_Sbar_Callback, "The status bar's style. 0: over the game, 1: the original one with a solid background, 2: see-through (see cl_sbaralpha).");
+cvar_t	cl_hudswap	= CVARFD("cl_hudswap", "0", CVAR_ARCHIVE, "Put the weapon and ammo list on the left side instead of the right.");
 cvar_t	cl_maxfps	= CVARFD("cl_maxfps", "250", CVAR_ARCHIVE, "Sets the maximum allowed framerate. If you're using vsync or want to uncap framerates entirely then you should probably set this to 0. Set cl_yieldcpu 0 if you're trying to benchmark.");
 static cvar_t	cl_maxfps_slop	= CVARFD("cl_maxfps_slop", "3", CVAR_ARCHIVE, "If a frame is delayed (eg because of poor system timer precision), this is how much sooner to pretend the frame happened (in milliseconds). If it is set too low then the average framerate will drop below the target, while too high may result in excessively fast frames.");
 static cvar_t	cl_idlefps	= CVARAFD("cl_idlefps", "60", "cl_maxidlefps"/*dp*/, CVAR_ARCHIVE, "This is the maximum framerate to attain while idle/paused/unfocused.");
 cvar_t	cl_yieldcpu = CVARFD("cl_yieldcpu", "1", CVAR_ARCHIVE, "Attempt to yield between frames. This can resolve issues with certain drivers and background software, but can mean less consistant frame times. Will reduce power consumption/heat generation so should be set on laptops or similar (over-hot/battery powered) devices.");
-cvar_t	cl_nopext	= CVARF("cl_nopext", "0", CVAR_ARCHIVE);
-static cvar_t	cl_pext_mask = CVAR("cl_pext_mask", "0xffffffff");
+cvar_t	cl_nopext	= CVARFD("cl_nopext", "0", CVAR_ARCHIVE, "Don't use any of FTE's network features. Only for working around problems.");
+static cvar_t	cl_pext_mask = CVARD("cl_pext_mask", "0xffffffff", "Which of FTE's network features can be used. For testing.");
 cvar_t	cl_nolerp	= CVARD("cl_nolerp", "0", "Disables interpolation. If set, missiles/monsters will be show exactly what was last received, which will be jerky. Does not affect players. A value of 2 means 'interpolate only in single-player/coop'.");
 #ifdef NQPROT
 cvar_t	cl_nolerp_netquake = CVARD("cl_nolerp_netquake", "0", "Disables interpolation when connected to an NQ server. Does affect players, even the local player. You probably don't want to set this.");
@@ -100,14 +100,14 @@ cvar_t	cl_splitscreen = CVARD("cl_splitscreen", "0", "Enables splitscreen suppor
 
 cvar_t	lookspring = CVARFD("lookspring","0", CVAR_ARCHIVE, "Recentre the camera when the mouse-look is released.");
 cvar_t	lookstrafe = CVARFD("lookstrafe","0", CVAR_ARCHIVE, "Mouselook enables mouse strafing.");
-cvar_t	sensitivity = CVARF("sensitivity","10", CVAR_ARCHIVE);
+cvar_t	sensitivity = CVARFD("sensitivity","10", CVAR_ARCHIVE, "Mouse speed.");
 
-cvar_t cl_staticsounds = CVARF("cl_staticsounds", "1", CVAR_ARCHIVE);
+cvar_t cl_staticsounds = CVARFD("cl_staticsounds", "1", CVAR_ARCHIVE, "Volume of a map's constant sounds, such as humming and torches. 0 is off.");
 
-cvar_t	m_pitch = CVARF("m_pitch","0.022", CVAR_ARCHIVE);
-cvar_t	m_yaw = CVARF("m_yaw","0.022", CVAR_ARCHIVE);
-cvar_t	m_forward = CVARF("m_forward","1", CVAR_ARCHIVE);
-cvar_t	m_side = CVARF("m_side","0.8", CVAR_ARCHIVE);
+cvar_t	m_pitch = CVARFD("m_pitch","0.022", CVAR_ARCHIVE, "Mouse speed up and down, as a multiple of sensitivity. Negative inverts the mouse.");
+cvar_t	m_yaw = CVARFD("m_yaw","0.022", CVAR_ARCHIVE, "Mouse speed left and right, as a multiple of sensitivity.");
+cvar_t	m_forward = CVARFD("m_forward","1", CVAR_ARCHIVE, "How fast the mouse moves you forwards and back when it isn't being used to look.");
+cvar_t	m_side = CVARFD("m_side","0.8", CVAR_ARCHIVE, "How fast the mouse moves you sideways while +strafe is held.");
 
 cvar_t	cl_lerp_maxinterval = CVARD("cl_lerp_maxinterval", "0.3", "Maximum interval between keyframes, in seconds. Larger values can result in entities drifting very slowly when they move sporadically.");
 cvar_t	cl_lerp_maxdistance = CVARD("cl_lerp_maxdistance", "200", "Maximum distance that an entity may move between snapshots without being considered as having teleported.");
@@ -120,11 +120,11 @@ cvar_t	cl_solid_players = CVARD("cl_solid_players", "1", "Consider other players
 cvar_t	cl_noblink = CVARD("cl_noblink", "0", "Disable the ^^b text blinking feature.");
 cvar_t	cl_servername = CVARFD("cl_servername", "", CVAR_NOSET, "The hostname of the last server you connected to");
 cvar_t	cl_serveraddress = CVARD("cl_serveraddress", "none", "The address of the last server you connected to");
-cvar_t	qtvcl_forceversion1 = CVAR("qtvcl_forceversion1", "0");
-cvar_t	qtvcl_eztvextensions = CVAR("qtvcl_eztvextensions", "1");
+cvar_t	qtvcl_forceversion1 = CVARD("qtvcl_forceversion1", "0", "Use the oldest protocol for QTV streams. Only for working around problems.");
+cvar_t	qtvcl_eztvextensions = CVARD("qtvcl_eztvextensions", "1", "Use ezQuake's additions to QTV streams.");
 
 cvar_t	record_flush = CVARD("record_flush", "0", "If set, explicitly flushes demo data to disk while recording. This may be inefficient, depending on how your operating system is configured.");
-cvar_t cl_demospeed = CVARF("cl_demospeed", "1", 0);
+cvar_t cl_demospeed = CVARFD("cl_demospeed", "1", 0, "Demo playback speed. 1 is normal, 0.5 is half speed, 0 pauses.");
 cvar_t	cl_demoreel = CVARFD("cl_demoreel", "0", CVAR_SAVE, "When enabled, the engine will begin playing a demo loop on startup.");
 
 cvar_t cl_loopbackprotocol = CVARD("cl_loopbackprotocol", "qw", "Which protocol to use for single-player/the internal client. Should be one of: qw, qwid, nqid, nq, fitz, bjp3, dp6, dp7, auto. If 'auto', will use qw protocols for qw mods, and nq protocols for nq mods.");
@@ -153,49 +153,49 @@ extern int			total_loading_size, current_loading_size, loading_stage;
 //
 // info mirrors
 //
-cvar_t	password	= CVARAF("password",	"",	"pq_password", CVAR_USERINFO | CVAR_NOUNSAFEEXPAND); //this is parhaps slightly dodgy... added pq_password alias because baker seems to be using this for user accounts.
-cvar_t	spectator	= CVARF("spectator",	"",			CVAR_USERINFO);
-cvar_t	name		= CVARFC("name",		"Player",	CVAR_ARCHIVE | CVAR_USERINFO, Name_Callback);
-cvar_t	team		= CVARF("team",			"",			CVAR_ARCHIVE | CVAR_USERINFO);
-cvar_t	skin		= CVARAF("skin",		"",			"_cl_playerskin"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO);
-cvar_t	model		= CVARAF("model",		"",			"_cl_playermodel"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO);
-cvar_t	topcolor	= CVARF("topcolor",		"13",			CVAR_ARCHIVE | CVAR_USERINFO);
-cvar_t	bottomcolor	= CVARF("bottomcolor",	"12",			CVAR_ARCHIVE | CVAR_USERINFO);
+cvar_t	password	= CVARAFD("password",	"",	"pq_password", CVAR_USERINFO | CVAR_NOUNSAFEEXPAND, "The password to use when joining a server. On a server, the password that players need."); //this is parhaps slightly dodgy... added pq_password alias because baker seems to be using this for user accounts.
+cvar_t	spectator	= CVARFD("spectator",	"",			CVAR_USERINFO, "Join servers as a spectator instead of playing.");
+cvar_t	name		= CVARFCD("name",		"Player",	CVAR_ARCHIVE | CVAR_USERINFO, Name_Callback, "Your player name.");
+cvar_t	team		= CVARFD("team",			"",			CVAR_ARCHIVE | CVAR_USERINFO, "Your team's name, in team games.");
+cvar_t	skin		= CVARAFD("skin",		"",			"_cl_playerskin"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "Your player skin, on servers that support it.");
+cvar_t	model		= CVARAFD("model",		"",			"_cl_playermodel"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "Your player model, on servers that support it.");
+cvar_t	topcolor	= CVARFD("topcolor",		"13",			CVAR_ARCHIVE | CVAR_USERINFO, "Your shirt colour, from 0 to 13, or 0xRRGGBB.");
+cvar_t	bottomcolor	= CVARFD("bottomcolor",	"12",			CVAR_ARCHIVE | CVAR_USERINFO, "Your trouser colour, from 0 to 13, or 0xRRGGBB. Also your team, in NetQuake.");
 cvar_t	rate		= CVARAFD("rate",		"30000"/*"6480"*/,		"_cl_rate"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "A rough measure of the bandwidth to try to use while playing. Too high a value may result in 'buffer bloat'.");
 static cvar_t	drate		= CVARFD("drate",		"3000000",	CVAR_ARCHIVE | CVAR_USERINFO, "A rough measure of the bandwidth to try to use while downloading (in bytes per second).");		// :)
-static cvar_t	noaim		= CVARF("noaim",		"",			CVAR_ARCHIVE | CVAR_USERINFO);
+static cvar_t	noaim		= CVARFD("noaim",		"",			CVAR_ARCHIVE | CVAR_USERINFO, "Set to 1 to turn off the server's vertical aiming help.");
 cvar_t	msg			= CVARFD("msg",			"1",		CVAR_ARCHIVE | CVAR_USERINFO, "Filter console prints/messages. Only functions on QuakeWorld servers. 0=pickup messages. 1=death messages. 2=critical messages. 3=chat.");
-static cvar_t	b_switch	= CVARF("b_switch",		"",			CVAR_ARCHIVE | CVAR_USERINFO);
-static cvar_t	w_switch	= CVARF("w_switch",		"",			CVAR_ARCHIVE | CVAR_USERINFO);
+static cvar_t	b_switch	= CVARFD("b_switch",		"",			CVAR_ARCHIVE | CVAR_USERINFO, "The best weapon to switch to automatically when picking up a backpack, from 1 to 8. 1 never switches. Depends on the mod.");
+static cvar_t	w_switch	= CVARFD("w_switch",		"",			CVAR_ARCHIVE | CVAR_USERINFO, "The best weapon to switch to automatically when picking up a weapon, from 1 to 8. 1 never switches. Depends on the mod.");
 #ifdef HEXEN2
-cvar_t	cl_playerclass=CVARF("cl_playerclass","",		CVAR_ARCHIVE | CVAR_USERINFO);
+cvar_t	cl_playerclass=CVARFD("cl_playerclass","",		CVAR_ARCHIVE | CVAR_USERINFO, "Your class in Hexen 2.");
 #endif
 #ifdef Q2CLIENT
 static cvar_t	hand		= CVARFD("hand",		"",			CVAR_ARCHIVE | CVAR_USERINFO, "For gamecode to know which hand to fire from.\n0: Right\n1: Left\n2: Chest");
 #endif
 cvar_t	cl_nofake	= CVARD("cl_nofake",		"2", "value 0: permits \\r chars in chat messages\nvalue 1: blocks all \\r chars\nvalue 2: allows \\r chars, but only from teammates");
-cvar_t	cl_chatsound	= CVAR("cl_chatsound","1");
-cvar_t	cl_enemychatsound	= CVAR("cl_enemychatsound", "misc/talk.wav");
-cvar_t	cl_teamchatsound	= CVAR("cl_teamchatsound", "misc/talk.wav");
+cvar_t	cl_chatsound	= CVARD("cl_chatsound","1", "Play a sound for chat messages. 0: never, 1: always, 2: only for team chat.");
+cvar_t	cl_enemychatsound	= CVARD("cl_enemychatsound", "misc/talk.wav", "The sound for chat from people who aren't on your team.");
+cvar_t	cl_teamchatsound	= CVARD("cl_teamchatsound", "misc/talk.wav", "The sound for chat from your team.");
 
 cvar_t	r_torch					= CVARFD("r_torch",	"0",	CVAR_CHEAT, "Generate a dynamic light at the player's position.");
-cvar_t	r_rocketlight			= CVARFC("r_rocketlight",	"1", CVAR_ARCHIVE, Cvar_Limiter_ZeroToOne_Callback);
-cvar_t	r_lightflicker			= CVAR("r_lightflicker",	"1");
+cvar_t	r_rocketlight			= CVARFCD("r_rocketlight",	"1", CVAR_ARCHIVE, Cvar_Limiter_ZeroToOne_Callback, "Size of the light that rockets give off. 0 is off, 1 is normal.");
+cvar_t	r_lightflicker			= CVARD("r_lightflicker",	"1", "Make moving lights flicker in size.");
 cvar_t	cl_r2g					= CVARFD("cl_r2g",	"0", CVAR_ARCHIVE, "Uses progs/grenade.mdl instead of progs/missile.mdl when 1.");
-cvar_t	r_powerupglow			= CVAR("r_powerupglow", "1");
-cvar_t	v_powerupshell			= CVARF("v_powerupshell", "0", CVAR_ARCHIVE);
-cvar_t	cl_gibfilter			= CVARF("cl_gibfilter", "0", CVAR_ARCHIVE);
-cvar_t	cl_deadbodyfilter		= CVARF("cl_deadbodyfilter", "0", CVAR_ARCHIVE);
+cvar_t	r_powerupglow			= CVARD("r_powerupglow", "1", "Players with quad or pentagram give off light. 0: off, 1: on, 2: everyone except you.");
+cvar_t	v_powerupshell			= CVARFD("v_powerupshell", "0", CVAR_ARCHIVE, "Draw a glowing shell around players with powerups. Values between 0 and 1 make it fainter.");
+cvar_t	cl_gibfilter			= CVARFD("cl_gibfilter", "0", CVAR_ARCHIVE, "Don't draw gibs.");
+cvar_t	cl_deadbodyfilter		= CVARFD("cl_deadbodyfilter", "0", CVAR_ARCHIVE, "Don't draw dead players. 0: draw them, 1: hide them once they're on the ground, 2: hide them as soon as they die.");
 
-cvar_t  cl_gunx					= CVAR("cl_gunx", "0");
-cvar_t  cl_guny					= CVAR("cl_guny", "0");
-cvar_t  cl_gunz					= CVAR("cl_gunz", "0");
+cvar_t  cl_gunx					= CVARD("cl_gunx", "0", "Moves your weapon to the right. Negative is left.");
+cvar_t  cl_guny					= CVARD("cl_guny", "0", "Moves your weapon down. Negative is up.");
+cvar_t  cl_gunz					= CVARD("cl_gunz", "0", "Moves your weapon away from you. Negative is closer.");
 
-cvar_t  cl_gunanglex			= CVAR("cl_gunanglex", "0");
-cvar_t  cl_gunangley			= CVAR("cl_gunangley", "0");
-cvar_t  cl_gunanglez			= CVAR("cl_gunanglez", "0");
+cvar_t  cl_gunanglex			= CVARD("cl_gunanglex", "0", "Tilts your weapon up or down, in degrees.");
+cvar_t  cl_gunangley			= CVARD("cl_gunangley", "0", "Turns your weapon left or right, in degrees.");
+cvar_t  cl_gunanglez			= CVARD("cl_gunanglez", "0", "Rolls your weapon, in degrees.");
 
-cvar_t	cl_proxyaddr			= CVAR("cl_proxyaddr", "");
+cvar_t	cl_proxyaddr			= CVARD("cl_proxyaddr", "", "A proxy to connect to servers through. Several can be chained with @.");
 cvar_t	cl_sendguid				= CVARD("cl_sendguid", "", "Send a randomly generated 'globally unique' id to servers, which can be used by servers for score rankings and stuff. Different servers will see different guids. Delete the 'qkey' file in order to appear as a different user.\nIf set to 2, all servers will see the same guid. Be warned that this can show other people the guid that you're using.");
 cvar_t	cl_downloads			= CVARAFD("cl_downloads", "1", /*q3*/"cl_allowDownload", CVAR_NOTFROMSERVER|CVAR_ARCHIVE, "Allows you to block all automatic downloads.");
 cvar_t	cl_download_csprogs		= CVARFD("cl_download_csprogs", "1", CVAR_NOTFROMSERVER|CVAR_ARCHIVE, "Download updated client gamecode if available. Warning: If you clear this to avoid downloading vm code, you should also clear cl_download_packages.");
@@ -204,7 +204,7 @@ cvar_t	cl_download_packages	= CVARFD("cl_download_packages", "1", CVAR_NOTFROMSE
 cvar_t	requiredownloads		= CVARAFD("cl_download_wait", "1", /*old*/"requiredownloads", CVAR_ARCHIVE, "0=join the game before downloads have even finished (might be laggy). 1=wait for all downloads to complete before joining.");
 cvar_t	mod_precache			= CVARD("mod_precache","1", "Controls when models are loaded.\n0: Load them only when they're actually needed.\n1: Load them upfront.\n2: Lazily load them to shorten load times at the risk of brief stuttering during only the start of the map.");
 
-cvar_t	cl_muzzleflash			= CVAR("cl_muzzleflash", "1");
+cvar_t	cl_muzzleflash			= CVARD("cl_muzzleflash", "1", "Light from guns firing. 0: off, 1: on, 2: everyone's except your own.");
 
 cvar_t	gl_simpleitems			= CVARFD("gl_simpleitems", "0", CVAR_ARCHIVE, "Replace models with simpler sprites.");
 cvar_t	cl_item_bobbing			= CVARFD("cl_model_bobbing", "0", CVAR_ARCHIVE, "Makes rotating pickup items bob too.");
@@ -340,7 +340,7 @@ int			host_framecount;
 qbyte		*host_basepal;
 qbyte		*h2playertranslations;
 
-cvar_t	host_speeds = CVAR("host_speeds","0");		// set for running times
+cvar_t	host_speeds = CVARD("host_speeds","0", "Show how long each part of a frame takes. For testing.");		// set for running times
 
 int			fps_count;
 qboolean	forcesaveprompt;

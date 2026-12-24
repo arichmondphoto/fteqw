@@ -20,7 +20,7 @@
 
 qboolean		r_loadbumpmapping;
 extern cvar_t r_noframegrouplerp;
-cvar_t r_lerpmuzzlehack						= CVARF  ("r_lerpmuzzlehack", "1", CVAR_ARCHIVE);
+cvar_t r_lerpmuzzlehack						= CVARFD  ("r_lerpmuzzlehack", "1", CVAR_ARCHIVE, "Don't smooth weapon animations across the muzzle flash, so the flash doesn't stretch.");
 #ifdef MD1MODELS
 cvar_t mod_h2holey_bugged					= CVARD ("mod_h2holey_bugged", "0", "Hexen2's holey-model flag uses index 0 as transparent (and additionally 255 in gl, due to a bug). GLQuake engines tend to have bugs that use ONLY index 255, resulting in a significant compatibility issue that can be resolved only with this shitty cvar hack.");
 cvar_t mod_halftexel						= CVARD ("mod_halftexel", "1", "Offset texture coords by a half-texel, for compatibility with glquake and the majority of engine forks.");

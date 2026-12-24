@@ -30,6 +30,15 @@ workflows:
           source: true
       # outdated builds just use up the free minutes.
       cancel_previous_builds: true
+    # the manual doesn't change the game.
+    when:
+      changeset:
+        includes:
+          - '.'
+        excludes:
+          - 'manual/**'
+          - 'tools/manual/**'
+          - '.github/workflows/wiki.yml'
     scripts: &mac_scripts
       - name: Install tools
         script: |

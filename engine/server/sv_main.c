@@ -70,13 +70,13 @@ cvar_t	sv_rconlim					= CVARFD("sv_rconlim", "4", CVAR_ARCHIVE, "Blocks repeated
 cvar_t	sv_crypt_rcon				= CVARFD("sv_crypt_rcon", "", CVAR_ARCHIVE, "Controls whether the rcon password must be hashed or not. Hashed passwords also partially prevent replay attacks, but does NOT prevent malicious actors from reading the commands/results.\n0: completely insecure. ONLY allows plain-text passwords. Do not use.\n1: Mandatory hashing (recommended).\nEmpty: Allow either, whether the password is secure or not is purely the client's responsibility/fault. Only use this for comptibility with old clients.");
 cvar_t	sv_crypt_rcon_clockskew		= CVARFD("sv_timestamplen", "60", CVAR_ARCHIVE, "Limits clock skew to reduce (delayed) replay attacks");
 #ifdef SERVERONLY
-cvar_t	rcon_password				= CVARF("rcon_password", "", CVAR_NOUNSAFEEXPAND);	// password for remote server commands
-cvar_t	password					= CVARF("password", "", CVAR_NOUNSAFEEXPAND);	// password for entering the game
+cvar_t	rcon_password				= CVARFD("rcon_password", "", CVAR_NOUNSAFEEXPAND, "The password for controlling a server remotely with rcon. On a server, sets the password. Blank turns rcon off.");	// password for remote server commands
+cvar_t	password					= CVARFD("password", "", CVAR_NOUNSAFEEXPAND, "The password to use when joining a server. On a server, the password that players need.");	// password for entering the game
 #else
 extern cvar_t	rcon_password;
 extern cvar_t	password;
 #endif
-cvar_t	spectator_password			= CVARF("spectator_password", "", CVAR_NOUNSAFEEXPAND);	// password for entering as a sepctator
+cvar_t	spectator_password			= CVARFD("spectator_password", "", CVAR_NOUNSAFEEXPAND, "The password that spectators need. Blank or none lets anyone watch.");	// password for entering as a sepctator
 
 cvar_t	allow_download				= CVARAD("allow_download", "1", /*q3*/"sv_allowDownload", "If 1, permits downloading. Set to 0 to unconditionally block *ALL* downloads from this server. You may wish to set sv_dlURL if you wish clients to still be able to download content.");
 cvar_t	allow_download_skins		= CVARD("allow_download_skins", "1", "0 blocks downloading of any file in the skins/ directory");
@@ -131,14 +131,14 @@ cvar_t sv_listen_qw			= CVARAFD("sv_listen_qw", "1", "sv_listen", 0, "Specifies 
 cvar_t sv_listen_nq			= CVARD("sv_listen_nq", "0", "Allow new (net)quake clients to connect to the server.\n0 = don't let them in.\n1 = allow them in (WARNING: this allows 'qsmurf' DOS attacks).\n2 = accept (net)quake clients by emulating a challenge (as secure as QW/Q2 but does not fully conform to the NQ protocol).\nYou may also need to set net_enable_dtls if you wish for the rerelease's client to connect.");
 cvar_t sv_listen_dp			= CVARD("sv_listen_dp", "0", "Allows the server to respond with the DP-specific handshake protocol.\nWarning: this can potentially get confused with quake2, and results in race conditions with both vanilla netquake and quakeworld protocols.\nOn the plus side, DP clients can usually be identified correctly, enabling a model+sound limit boost.");
 #ifdef QWOVERQ3
-cvar_t sv_listen_q3			= CVAR("sv_listen_q3", "0");
+cvar_t sv_listen_q3			= CVARD("sv_listen_q3", "0", "Let Quake 3 players connect.");
 #endif
 cvar_t sv_reconnectlimit	= CVARD("sv_reconnectlimit", "0", "Blocks dupe connection within the specified length of time .");
 cvar_t sv_use_dns			= CVARD("sv_use_dns", "", "Performs a reverse-dns lookup in order to report more info about where clients are connecting from.");
 cvar_t sv_reportheartbeats	= CVARD("sv_reportheartbeats", "2", "Print a notice each time a heartbeat is sent to a master server. When set to 2, the message will be displayed once.");
 cvar_t sv_heartbeat_interval = CVARD("sv_heartbeat_interval", "110", "Interval between heartbeats. Low values are abusive, high values may cause NAT/ghost issues.");
 cvar_t sv_heartbeat_checks	= CVARD("sv_heartbeat_checks", "1", "Report when sv_public 1 fails due to PROBABLE router/NAT issues.");
-cvar_t sv_highchars			= CVAR("sv_highchars", "1");
+cvar_t sv_highchars			= CVARD("sv_highchars", "1", "Allow Quake's alternative characters in names and chat.");
 cvar_t sv_maxrate			= CVARCD("sv_maxrate", "50000", CvarPostfixKMG, "This controls the maximum number of bytes any indivual player may receive (when not downloading). The individual user's rate will also be controlled by the user's rate cvar.");
 cvar_t sv_maxdrate			= CVARAFCD("sv_maxdrate", "500000",
 									"sv_maxdownloadrate", 0, CvarPostfixKMG, "This cvar controls the maximum number of bytes sent to each player per second while that player is downloading.\nIf this cvar is set to 0, there will be NO CAP for download rates (if the user's drate is empty/0 too, then expect really fast+abusive downloads that could potentially be considered denial of service attacks)");
@@ -151,18 +151,18 @@ cvar_t sv_showconnectionlessmessages	= CVARD("sv_showconnectionlessmessages", "0
 cvar_t sv_cullplayers_trace		= CVARFD("sv_cullplayers_trace", "", CVAR_SERVERINFO, "Attempt to cull player entities using tracelines as an anti-wallhack.");
 cvar_t sv_cullentities_trace	= CVARFD("sv_cullentities_trace", "", CVAR_SERVERINFO, "Attempt to cull non-player entities using tracelines as an extreeme anti-wallhack.");
 cvar_t sv_phs					= CVARD("sv_phs", "1", "If 1, do not use the phs. It is generally better to use sv_calcphs instead, and leave this as 1.");
-cvar_t sv_resetparms			= CVAR("sv_resetparms", "0");
+cvar_t sv_resetparms			= CVARD("sv_resetparms", "0", "Give players a fresh start on each map, rather than keeping their weapons and items.");
 cvar_t sv_pupglow				= CVARFD("sv_pupglow", "", CVAR_SERVERINFO, "Instructs clients to enable hexen2-style powerup pulsing.");
 
 #ifdef SV_MASTER
-cvar_t sv_master				= CVAR("sv_master", "0");
+cvar_t sv_master				= CVARD("sv_master", "0", "Run a master server, which lists other servers.");
 #endif
 
 cvar_t	sv_reliable_sound		= CVARFD("sv_reliable_sound", "0",  0, "Causes all sounds to be sent reliably, so they will not be missed due to packetloss. However, this will cause them to be delayed somewhat, and slightly bursty. This can be overriden using the 'rsnd' userinfo setting (either forced on or forced off). Note: this does not affect sounds attached to particle effects.");
-cvar_t	sv_gamespeed		= CVARAF("sv_gamespeed", "1", "slowmo", 0);
+cvar_t	sv_gamespeed		= CVARAFD("sv_gamespeed", "1", "slowmo", 0, "How fast the game runs. 2 is twice as fast.");
 cvar_t	sv_csqcdebug		= CVARD("sv_csqcdebug", "0", "Inject packet size information for data directed to csqc.");
-cvar_t	sv_csqc_progname	= CVARAF("sv_csqc_progname", "csprogs.dat", /*dp*/"csqc_progname", 0);
-cvar_t pausable				= CVAR("pausable", "");
+cvar_t	sv_csqc_progname	= CVARAFD("sv_csqc_progname", "csprogs.dat", /*dp*/"csqc_progname", 0, "The file with a mod's client code (csqc).");
+cvar_t pausable				= CVARD("pausable", "", "Let players pause the game. Blank allows it except in deathmatch.");
 cvar_t sv_banproxies		= CVARD("sv_banproxies", "0", "If enabled, anyone connecting via known proxy software will be refused entry. This should aid with blocking aimbots, but is only reliable for certain public proxies.");
 cvar_t	sv_specprint		= CVARD("sv_specprint", "3",	"Bitfield that controls which player events spectators see when tracking that player.\n&1: spectators will see centerprints.\n&2: spectators will see sprints (pickup messages etc).\n&4: spectators will receive console commands, this is potentially risky.\nIndividual spectators can use 'setinfo sp foo' to limit this setting.");
 cvar_t	sv_protocol				= CVARD("sv_protocol", "", "Specifies which protocol extensions to force. Clients which do not support the named protocols will be kicked. Recognised values: fte1 fte2 csqc.");
@@ -170,36 +170,36 @@ cvar_t	sv_protocol				= CVARD("sv_protocol", "", "Specifies which protocol exten
 //
 // game rules mirrored in svs.info
 //
-cvar_t	fraglimit		= CVARF("fraglimit",		"" ,	CVAR_SERVERINFO);
-cvar_t	timelimit		= CVARF("timelimit",		"" ,	CVAR_SERVERINFO);
-cvar_t	teamplay		= CVARF("teamplay",		"" ,	CVAR_SERVERINFO);
-cvar_t	samelevel		= CVARF("samelevel",		"" ,	CVAR_SERVERINFO);
+cvar_t	fraglimit		= CVARFD("fraglimit",		"" ,	CVAR_SERVERINFO, "End the map when someone gets this many frags. 0 is no limit.");
+cvar_t	timelimit		= CVARFD("timelimit",		"" ,	CVAR_SERVERINFO, "End the map after this many minutes. 0 is no limit.");
+cvar_t	teamplay		= CVARFD("teamplay",		"" ,	CVAR_SERVERINFO, "Team game rules. 0: no teams, 1: you can't hurt your team, 2: you can. Depends on the mod.");
+cvar_t	samelevel		= CVARFD("samelevel",		"" ,	CVAR_SERVERINFO, "1: play the same map again when it ends. Mods can add more.");
 cvar_t	sv_playerslots	= CVARAD("sv_playerslots",	"",
 								 "maxplayers",		"Specify maximum number of player/spectator/bot slots, new value takes effect on the next map (this may result in players getting kicked). This should generally be set to maxclients+maxspectators. Leave blank for a default value.\nMaximum value of "STRINGIFY(MAX_CLIENTS)". Values above 16 will result in issues with vanilla NQ clients. Effective values other than 32 will result in issues with vanilla QW clients.");
 cvar_t	maxclients		= CVARAFD("maxclients",		"8",
 								 "sv_maxclients",			CVAR_SERVERINFO, "Specify the maximum number of players allowed on the server at once. Can be changed mid-map.");
 cvar_t	maxspectators	= CVARFD("maxspectators",	"8",	CVAR_SERVERINFO, "Specify the maximum number of spectators allowed on the server at once. Can be changed mid-map.");
 #ifdef SERVERONLY
-cvar_t	deathmatch		= CVARF("deathmatch",		"1",	CVAR_SERVERINFO);			// 0, 1, or 2
+cvar_t	deathmatch		= CVARFD("deathmatch",		"1",	CVAR_SERVERINFO, "Players fight each other. 1: items respawn, 2: weapons stay but items don't respawn, 3: weapons stay and items respawn. Takes effect when a map loads.");			// 0, 1, or 2
 #else
-cvar_t	deathmatch		= CVARF("deathmatch",		"",	CVAR_SERVERINFO);			// 0, 1, or 2
+cvar_t	deathmatch		= CVARFD("deathmatch",		"",	CVAR_SERVERINFO, "Players fight each other. 1: items respawn, 2: weapons stay but items don't respawn, 3: weapons stay and items respawn. Takes effect when a map loads.");			// 0, 1, or 2
 #endif
-cvar_t	coop			= CVARF("coop",			"" ,	CVAR_SERVERINFO);
-cvar_t	skill			= CVARF("skill",			"" ,	CVAR_SERVERINFO);			// 0, 1, 2 or 3
+cvar_t	coop			= CVARFD("coop",			"" ,	CVAR_SERVERINFO, "Players work together through the single-player maps. Takes effect when a map loads.");
+cvar_t	skill			= CVARFD("skill",			"" ,	CVAR_SERVERINFO, "Difficulty. 0: easy, 1: normal, 2: hard, 3: nightmare. Takes effect when a map loads.");			// 0, 1, 2 or 3
 cvar_t	spawn			= CVARF("spawn",			"" ,	CVAR_SERVERINFO);
-cvar_t	watervis		= CVARF("watervis",		"" ,	CVAR_SERVERINFO);
+cvar_t	watervis		= CVARFD("watervis",		"" ,	CVAR_SERVERINFO, "Tells players whether transparent water is allowed.");
 #pragma warningmsg("Remove this some time")
 cvar_t	allow_skybox	= CVARFD("allow_skybox",	"",		CVAR_SERVERINFO, "This setting says whether clients should skip writing skybox depth when rendering skyboxes/skydomes. Skipping depth writes is required for halflife, quake2, and quake3 compat, but q1 content generally requires depth masking. Empty uses format-specific defaults.");
 cvar_t	sv_allow_splitscreen = CVARFD("allow_splitscreen","",CVAR_SERVERINFO, "Specifies whether clients can use splitscreen extensions to dynamically add additional clients. This only affects remote clients and not the built-in client.\nClients may need to reconnect in order to add seats when this is changed.");
-cvar_t	fbskins			= CVARF("fbskins",			"",	CVAR_SERVERINFO);	//to get rid of lame fuhquake fbskins
+cvar_t	fbskins			= CVARFD("fbskins",			"",	CVAR_SERVERINFO, "Tells players how brightly player skins may glow, from 0 to 1.");	//to get rid of lame fuhquake fbskins
 
-cvar_t	sv_motd[]		={	CVAR("sv_motd1",		""),
-							CVAR("sv_motd2",		""),
-							CVAR("sv_motd3",		""),
-							CVAR("sv_motd4",		"")	};
+cvar_t	sv_motd[]		={	CVARD("sv_motd1",		"", "The first line of the message players see when they join."),
+							CVARD("sv_motd2",		"", "The second line of the message players see when they join."),
+							CVARD("sv_motd3",		"", "The third line of the message players see when they join."),
+							CVARD("sv_motd4",		"", "The fourth line of the message players see when they join.")	};
 
-cvar_t sv_compatiblehulls = CVAR("sv_compatiblehulls", "1");
-cvar_t  dpcompat_stats = CVAR("dpcompat_stats", "0");
+cvar_t sv_compatiblehulls = CVARD("sv_compatiblehulls", "1", "Fit objects to the map's three standard sizes, as the original game does.");
+cvar_t  dpcompat_stats = CVARD("dpcompat_stats", "0", "Send players' stats without decimals, as DarkPlaces does.");
 
 cvar_t	hostname = CVARF("hostname","unnamed", CVAR_SERVERINFO);
 

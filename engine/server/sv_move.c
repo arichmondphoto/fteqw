@@ -628,7 +628,7 @@ qboolean World_MoveToGoal (world_t *world, wedict_t *ent, float dist)
 
 #ifdef ENGINE_ROUTING
 #ifdef HAVE_CLIENT
-static cvar_t route_shownodes = CVAR("route_shownodes", "0");
+static cvar_t route_shownodes = CVARD("route_shownodes", "0", "Show the points that bots and monsters use to find their way.");
 #endif
 
 #define LF_EDGE			0x00000001

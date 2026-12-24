@@ -1,0 +1,19 @@
+# Performance
+
+Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest savings come first.
+
+| Try | How |
+|---|---|
+| Draw the 3D view smaller | **Rendering Options > Render Scale**, such as 0.75. The HUD stays sharp. |
+| Sharpen it again | **Upscaling > FSR 1**. Costs a little, looks clearer than a plain stretch. |
+| Turn off lit fog | `r_fog_lit 0`, or `r_fog_lit_dlights 0` to drop only the moving lights |
+| Turn off ambient occlusion | `r_ssao 0` |
+| Turn off bloom | `r_bloom 0` |
+| Lower anisotropy | **Texture Options > Anisotropy**, such as 4x |
+| Leave **Disable VIS** off | It draws the whole map. Use the Vispatches pack for see-through water instead. |
+
+- For no frame limit, turn VSync off and leave `cl_maxfps` at 0. On a Mac, also keep [present skipping](Renderers#present-skipping) on.
+- A laptop slows down as it heats up. A limit such as `cl_maxfps 120` can feel smoother than none.
+- The **fast** preset turns most of the extras off at once.
+
+**To measure it:** `timedemo demo1` plays a demo as fast as it can and prints the average. To see where the graphics time goes, set `r_profile 1`.

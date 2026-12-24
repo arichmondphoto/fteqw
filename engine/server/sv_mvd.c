@@ -35,29 +35,29 @@ static void QDECL SV_DemoDir_Callback(struct cvar_s *var, char *oldvalue);
 
 cvar_t	sv_demoAutoRecord = CVARAD("sv_demoAutoRecord", "0", "cl_autodemo", "If set, automatically record demos.\n-1: record on client connection only.\n1+: record once there's this many active players on the server (or if connected to a remote server).");
 cvar_t	sv_demoUseCache = CVARD("sv_demoUseCache", "", "If set, demo data will be flushed only periodically");
-cvar_t	sv_demoCacheSize = CVAR("sv_demoCacheSize", "0x80000"); //half a meg
+cvar_t	sv_demoCacheSize = CVARD("sv_demoCacheSize", "0x80000", "Memory for recording server demos, in bytes."); //half a meg
 cvar_t	sv_demoMaxDirSize = CVARD("sv_demoMaxDirSize", "100mb", "Maximum allowed serverside storage space for mvds. set to blank to remove the limit. New demos cannot be recorded once this size is reached.");	//so ktpro autorecords.
 cvar_t	sv_demoMaxDirCount = CVARD("sv_demoMaxDirCount", "500", "Maximum allowed serverside mvds to record. Set to 0 to remove the limit. New demos cannot be recorded once this many demos have already been recorded.");	//so ktpro autorecords.
 cvar_t	sv_demoMaxDirAge = CVARD("sv_demoMaxDirAge", "0", "Maximum allowed age for demos, any older demos will be deleted when sv_demoClearOld is set (this doesn't prevent recording new demos).");
 cvar_t	sv_demoClearOld = CVARD("sv_demoClearOld", "0", "Automatically delete demos to keep the demos count reasonable.");
-cvar_t	sv_demoDir = CVARC("sv_demoDir", "demos", SV_DemoDir_Callback);
+cvar_t	sv_demoDir = CVARCD("sv_demoDir", "demos", SV_DemoDir_Callback, "The folder for server demos.");
 cvar_t	sv_demoDirAlt = CVARCD("sv_demoDirAlt", "", SV_DemoDir_Callback, "Provides a fallback directory name for demo downloads, for when sv_demoDir doesn't contain the requested demo.");
-cvar_t	sv_demofps = CVAR("sv_demofps", "30");
+cvar_t	sv_demofps = CVARD("sv_demofps", "30", "How many frames per second server demos are recorded at.");
 cvar_t	sv_demoPings = CVARD("sv_demoPings", "10", "Interval between ping updates in mvds");
 cvar_t	sv_demoMaxSize = CVARD("sv_demoMaxSize", "", "Demos will be truncated to be no larger than this size.");
-cvar_t	sv_demoExtraNames = CVAR("sv_demoExtraNames", "");
+cvar_t	sv_demoExtraNames = CVARD("sv_demoExtraNames", "", "Put player names in team game demos' file names.");
 cvar_t	sv_demoExtensions = CVARD("sv_demoExtensions", "1", "Enables protocol extensions within MVDs. This will cause older/non-fte clients to error upon playback.\n0: off.\n1: all extensions.\n2: extensions also supported by a certain other engine.");
 cvar_t	sv_demoAutoCompress = CVARD("sv_demoAutoCompress", "", "Specifies whether to compress demos as they're recorded.\n0 = no compression.\n1 = gzip compression.");
 cvar_t	sv_demo_write_csqc = CVARD("sv_demo_write_csqc", "", "Writes a copy of the csprogs into recorded demos. This ensures that the demo can be played back despite future gamecode changes.");
 
-cvar_t qtv_password		= CVAR(		"qtv_password", "");
+cvar_t qtv_password		= CVARD(		"qtv_password", "", "The password that QTV proxies need to stream from this server.");
 cvar_t qtv_maxstreams	= CVARAFD(	"qtv_maxstreams", "0",
 									"mvd_maxstreams",  0, "This is the maximum number of QTV clients/proxies that may be directly connected to the server. If empty then there is no limit. 0 disallows any streaming.");
 
-cvar_t			sv_demoAutoPrefix = CVAR("sv_demoAutoPrefix", "auto_");
-cvar_t			sv_demoPrefix = CVAR("sv_demoPrefix", "");
-cvar_t			sv_demoSuffix = CVAR("sv_demoSuffix", "");
-cvar_t			sv_demotxt = CVAR("sv_demotxt", "1");
+cvar_t			sv_demoAutoPrefix = CVARD("sv_demoAutoPrefix", "auto_", "The start of the name for demos recorded automatically.");
+cvar_t			sv_demoPrefix = CVARD("sv_demoPrefix", "", "The start of the name for server demos.");
+cvar_t			sv_demoSuffix = CVARD("sv_demoSuffix", "", "The end of the name for server demos.");
+cvar_t			sv_demotxt = CVARD("sv_demotxt", "1", "Save a text file of match details with each server demo.");
 
 void SV_WriteMVDMessage (sizebuf_t *msg, int type, int to, float time);
 void SV_WriteRecordMVDMessage (sizebuf_t *msg);

@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #ifdef QWSKINS
 cvar_t		baseskin = CVARD("baseskin", "", "The name of the player skin to use as a fallback.");
-cvar_t		noskins = CVAR("noskins", "0");
+cvar_t		noskins = CVARD("noskins", "0", "0: use other players' skins, and download missing ones. 1: don't use them. 2: use them, but don't download any.");
 
 extern cvar_t	cl_teamskin;
 extern cvar_t	cl_enemyskin;

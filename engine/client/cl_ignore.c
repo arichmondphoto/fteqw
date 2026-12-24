@@ -90,8 +90,8 @@ char *Player_MyName (void)
 
 
 cvar_t		ignore_spec				= CVARD("ignore_spec", "0", "0: Never ignore spectators.\n1: Ignore spectators only when playing.\n2: Always ignore spectators even when spectating.");
-cvar_t		ignore_qizmo_spec		= CVAR("ignore_qizmo_spec", "0");
-cvar_t		ignore_mode				= CVAR("ignore_mode", "0");
+cvar_t		ignore_qizmo_spec		= CVARD("ignore_qizmo_spec", "0", "Ignore chat from people watching through a Qizmo proxy.");
+cvar_t		ignore_mode				= CVARD("ignore_mode", "0", "0: only ignore people in public chat. 1: ignore them in team chat too.");
 cvar_t		ignore_flood_duration	= CVARD("ignore_flood_duration", "4", "Time limit for inbound messages to be considered duplicates.");
 cvar_t		ignore_flood			= CVARD("ignore_flood", "0", "Provides a way to reduce inbound spam from flooding out your chat (dupe messages are ignored).\n0: No inbound flood protection.\n1: Duplicate non-team messages will be filtered.\n2: ALL duplicate messages will be filtered");
 cvar_t		ignore_opponents		= CVARD("ignore_opponents", "0", "0: Don't ignore chat from enemies.\n1: Always ignore chat from opponents (note: can also ignore f_ruleset checks).\n2: Ignore chat from opponents only during a match (requires servers that actually reports match state).\n");

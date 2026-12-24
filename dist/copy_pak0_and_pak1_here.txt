@@ -1,0 +1,5 @@
+Copy pak0.pak and pak1.pak from the id1 folder of your Quake install (Steam, GOG or CD)
+into this folder. The file names must be lower case: pak0.pak and pak1.pak.
+
+The game keeps your settings (fte.cfg) in this folder too. Saved games and screenshots go in the
+fte folder next to it.

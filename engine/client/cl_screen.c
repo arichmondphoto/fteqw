@@ -212,8 +212,8 @@ extern cvar_t			scr_sshot_type;
 extern cvar_t			scr_sshot_prefix;
 extern cvar_t			crosshair;
 extern cvar_t			scr_consize;
-cvar_t			scr_neticontimeout = CVAR("scr_neticontimeout", "0.3");
-cvar_t			scr_diskicontimeout = CVAR("scr_diskicontimeout", "0.3");
+cvar_t			scr_neticontimeout = CVARD("scr_neticontimeout", "0.3", "Show the network problem picture after this many seconds without hearing from the server.");
+cvar_t			scr_diskicontimeout = CVARD("scr_diskicontimeout", "0.3", "How long scr_showdisk's picture stays after a file is read, in seconds.");
 
 qboolean        scr_initialized;                // ready to draw
 
@@ -233,29 +233,29 @@ float           scr_disabled_time;
 
 cvar_t	con_stayhidden = CVARFD("con_stayhidden", "1", CVAR_NOTFROMSERVER, "0: allow console to pounce on the user\n1: console stays hidden unless explicitly invoked\n2:toggleconsole command no longer works\n3: shift+escape key no longer works");
 cvar_t	show_fps	= CVARAFD("show_fps"/*qw*/, "0", "scr_showfps"/*qs*/, CVAR_ARCHIVE, "Displays the current framerate on-screen.\n0: Off.\n1: framerate average over a second.\n2: Show a frametimes graph (with additional timing info).\n-1: Normalized graph that focuses on the variation ignoring base times.");
-cvar_t	show_fps_x	= CVAR("show_fps_x", "-1");
-cvar_t	show_fps_y	= CVAR("show_fps_y", "-1");
-cvar_t	show_clock	= CVAR("cl_clock", "0");
-cvar_t	show_clock_x	= CVAR("cl_clock_x", "0");
-cvar_t	show_clock_y	= CVAR("cl_clock_y", "-1");
-cvar_t	show_gameclock	= CVAR("cl_gameclock", "0");
-cvar_t	show_gameclock_x	= CVAR("cl_gameclock_x", "0");
-cvar_t	show_gameclock_y	= CVAR("cl_gameclock_y", "-1");
-cvar_t	show_speed	= CVAR("show_speed", "0");
-cvar_t	show_speed_x	= CVAR("show_speed_x", "-1");
-cvar_t	show_speed_y	= CVAR("show_speed_y", "-9");
-cvar_t	scr_showdisk	= CVAR("scr_showdisk", "0");
-cvar_t	scr_showdisk_x	= CVAR("scr_showdisk_x", "-24");
-cvar_t	scr_showdisk_y	= CVAR("scr_showdisk_y", "0");
-cvar_t	scr_showobituaries = CVAR("scr_showobituaries", "0");
+cvar_t	show_fps_x	= CVARD("show_fps_x", "-1", "Where show_fps is, across the screen. Negative counts from the right.");
+cvar_t	show_fps_y	= CVARD("show_fps_y", "-1", "Where show_fps is, down the screen. Negative counts from the bottom.");
+cvar_t	show_clock	= CVARD("cl_clock", "0", "Show the time of day. 0: off, 1: 24 hour, 2: 12 hour.");
+cvar_t	show_clock_x	= CVARD("cl_clock_x", "0", "Where cl_clock is, across the screen. Negative counts from the right.");
+cvar_t	show_clock_y	= CVARD("cl_clock_y", "-1", "Where cl_clock is, down the screen. Negative counts from the bottom.");
+cvar_t	show_gameclock	= CVARD("cl_gameclock", "0", "Show the match time. 0: off, 1: time played, 2: time left.");
+cvar_t	show_gameclock_x	= CVARD("cl_gameclock_x", "0", "Where cl_gameclock is, across the screen. Negative counts from the right.");
+cvar_t	show_gameclock_y	= CVARD("cl_gameclock_y", "-1", "Where cl_gameclock is, down the screen. Negative counts from the bottom.");
+cvar_t	show_speed	= CVARD("show_speed", "0", "Show how fast you're moving.");
+cvar_t	show_speed_x	= CVARD("show_speed_x", "-1", "Where show_speed is, across the screen. Negative counts from the right.");
+cvar_t	show_speed_y	= CVARD("show_speed_y", "-9", "Where show_speed is, down the screen. Negative counts from the bottom.");
+cvar_t	scr_showdisk	= CVARD("scr_showdisk", "0", "Show a picture while files are being read.");
+cvar_t	scr_showdisk_x	= CVARD("scr_showdisk_x", "-24", "Where scr_showdisk's picture is, across the screen. Negative counts from the right.");
+cvar_t	scr_showdisk_y	= CVARD("scr_showdisk_y", "0", "Where scr_showdisk's picture is, down the screen. Negative counts from the bottom.");
+cvar_t	scr_showobituaries = CVARD("scr_showobituaries", "0", "Show your kills and deaths in the middle of the screen.");
 
 cvar_t	scr_loadingrefresh = CVARD("scr_loadingrefresh", "0", "Force redrawing of the loading screen, in order to display EVERY resource that is loaded");
-cvar_t	scr_showloading	= CVAR("scr_showloading", "1");
+cvar_t	scr_showloading	= CVARD("scr_showloading", "1", "Show a loading picture while maps load.");
 //things to configure the legacy loading screen
-cvar_t	scr_loadingscreen_picture = CVAR("scr_loadingscreen_picture", "gfx/loading");
+cvar_t	scr_loadingscreen_picture = CVARD("scr_loadingscreen_picture", "gfx/loading", "The picture to show while maps load.");
 cvar_t	scr_loadingscreen_aspect = CVARD("scr_loadingscreen_aspect", "0", "Controls the aspect of levelshot images.\n0: Use source image's aspect.\n1: Force 4:3 aspect (ignore image's aspect), for best q3 compat.\n2: Ignore aspect considerations and just smear it over the entire screen.\n-1: Disable levelshot use.");
-cvar_t	scr_loadingscreen_scale = CVAR("scr_loadingscreen_scale", "1");
-cvar_t	scr_loadingscreen_scale_limit = CVAR("scr_loadingscreen_scale_limit", "2");
+cvar_t	scr_loadingscreen_scale = CVARD("scr_loadingscreen_scale", "1", "Size of the loading picture. 2 is twice as big.");
+cvar_t	scr_loadingscreen_scale_limit = CVARD("scr_loadingscreen_scale_limit", "2", "What the loading picture's size is limited by. 0: nothing, 1: the tighter of the screen's width and height, 2: the looser of them, 3: width, 4: height.");
 
 void *scr_curcursor;
 

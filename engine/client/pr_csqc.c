@@ -65,12 +65,12 @@ static qboolean csqc_worldchanged;	/*make sure any caches are rebuilt properly b
 static char csqc_printbuffer[8192];
 
 #define CSQCPROGSGROUP "CSQC progs control"
-cvar_t	pr_csqc_maxedicts = CVAR("pr_csqc_maxedicts", "65536");	//not tied to protocol nor server. can be set arbitrarily high, except for memory allocations.
-cvar_t	pr_csqc_memsize = CVAR("pr_csqc_memsize", "-1");
-cvar_t	cl_csqcdebug = CVAR("cl_csqcdebug", "0");	//prints entity numbers which arrive (so I can tell people not to apply it to players...)
+cvar_t	pr_csqc_maxedicts = CVARD("pr_csqc_maxedicts", "65536", "The most objects that a mod's client code (csqc) can have.");	//not tied to protocol nor server. can be set arbitrarily high, except for memory allocations.
+cvar_t	pr_csqc_memsize = CVARD("pr_csqc_memsize", "-1", "Memory for a mod's client code (csqc). -1 picks a size.");
+cvar_t	cl_csqcdebug = CVARD("cl_csqcdebug", "0", "Show what the server sends to a mod's client code (csqc). For mod makers.");	//prints entity numbers which arrive (so I can tell people not to apply it to players...)
 static cvar_t	cl_csqc_nodeprecate = CVARAD("cl_csqc_nodeprecate", "0", "dpcompat_nocsqcwarnings", "When set, disables deprecation warnings.");
-cvar_t  cl_nocsqc = CVAR("cl_nocsqc", "0");
-cvar_t  pr_csqc_coreonerror = CVAR("pr_csqc_coreonerror", "1");
+cvar_t  cl_nocsqc = CVARD("cl_nocsqc", "0", "Don't run mods' client code (csqc).");
+cvar_t  pr_csqc_coreonerror = CVARD("pr_csqc_coreonerror", "1", "Save a crash report when a mod's client code (csqc) fails.");
 #if defined(NOBUILTINMENUS) && !defined(MENU_DAT)
 cvar_t  pr_csqc_formenus = CVARF("pr_csqc_formenus", "1", CVAR_NOSET);
 #else

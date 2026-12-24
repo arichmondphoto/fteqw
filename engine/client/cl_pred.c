@@ -26,7 +26,7 @@ cvar_t	cl_lerp_smooth = CVARD("cl_lerp_smooth", "2", "If 2, will act as 1 when p
 static cvar_t	cl_lerp_driftbias = CVARD("cl_lerp_driftbias", "0", "Additional bias, can be set to a negative value to hold interpolation in the past.");
 static cvar_t	cl_lerp_driftfrac = CVARD("cl_lerp_driftfrac", "0", "Proportion of the latest time vs the older time to favour drifting towards.");
 cvar_t	cl_nopred = CVARD("cl_nopred","0", "Disables clientside movement prediction.");
-static cvar_t	cl_pushlatency = CVAR("pushlatency","-999");
+static cvar_t	cl_pushlatency = CVARD("pushlatency","-999", "How far ahead to predict your movement, in milliseconds. Must be negative.");
 
 extern float	pm_airaccelerate;
 

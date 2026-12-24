@@ -73,35 +73,35 @@ static cvar_t	cl_rollalpha			= CVARD("cl_rollalpha", "20", "Controls the speed a
 static cvar_t	v_deathtilt				= CVARD("v_deathtilt", "1", "Specifies whether to tilt the view when dead.");
 
 static cvar_t	cl_bob					= CVARD("cl_bob","0.02", "Controls how much the camera position should bob up down as the player runs around.");
-static cvar_t	cl_bobcycle				= CVAR("cl_bobcycle","0.6");
-static cvar_t	cl_bobup				= CVAR("cl_bobup","0.5");
+static cvar_t	cl_bobcycle				= CVARD("cl_bobcycle","0.6", "How long each bob of cl_bob takes, in seconds.");
+static cvar_t	cl_bobup				= CVARD("cl_bobup","0.5", "How much of each bob of cl_bob is spent rising, from 0 to 1.");
 
 static cvar_t	cl_bobmodel				= CVARD("cl_bobmodel", "0", "Controls whether the viewmodel should bob up and down as the player runs around.");
-static cvar_t	cl_bobmodel_side		= CVAR("cl_bobmodel_side", "0.15");
-static cvar_t	cl_bobmodel_up			= CVAR("cl_bobmodel_up", "0.06");
-static cvar_t	cl_bobmodel_speed		= CVAR("cl_bobmodel_speed", "7");
+static cvar_t	cl_bobmodel_side		= CVARD("cl_bobmodel_side", "0.15", "How far cl_bobmodel moves your weapon from side to side.");
+static cvar_t	cl_bobmodel_up			= CVARD("cl_bobmodel_up", "0.06", "How far cl_bobmodel moves your weapon up and down.");
+static cvar_t	cl_bobmodel_speed		= CVARD("cl_bobmodel_speed", "7", "How fast cl_bobmodel moves your weapon.");
 
 static cvar_t	v_kicktime				= CVARD("v_kicktime", "0.5", "This controls how long viewangle changes from taking damage will last.");
 static cvar_t	v_kickroll				= CVARD("v_kickroll", "0.6", "This controls part of the strength of viewangle changes from taking damage.");
 static cvar_t	v_kickpitch				= CVARD("v_kickpitch", "0.6", "This controls part of the strength of viewangle changes from taking damage.");
 
-static cvar_t	v_iyaw_cycle			= CVAR("v_iyaw_cycle", "2");
-static cvar_t	v_iroll_cycle			= CVAR("v_iroll_cycle", "0.5");
-static cvar_t	v_ipitch_cycle			= CVAR("v_ipitch_cycle", "1");
-static cvar_t	v_iyaw_level			= CVAR("v_iyaw_level", "0.3");
-static cvar_t	v_iroll_level			= CVAR("v_iroll_level", "0.1");
-static cvar_t	v_ipitch_level			= CVAR("v_ipitch_level", "0.3");
+static cvar_t	v_iyaw_cycle			= CVARD("v_iyaw_cycle", "2", "How fast v_idlescale sways the view left and right.");
+static cvar_t	v_iroll_cycle			= CVARD("v_iroll_cycle", "0.5", "How fast v_idlescale rolls the view.");
+static cvar_t	v_ipitch_cycle			= CVARD("v_ipitch_cycle", "1", "How fast v_idlescale sways the view up and down.");
+static cvar_t	v_iyaw_level			= CVARD("v_iyaw_level", "0.3", "How far v_idlescale sways the view left and right.");
+static cvar_t	v_iroll_level			= CVARD("v_iroll_level", "0.1", "How far v_idlescale rolls the view.");
+static cvar_t	v_ipitch_level			= CVARD("v_ipitch_level", "0.3", "How far v_idlescale sways the view up and down.");
 static cvar_t	v_idlescale				= CVARD("v_idlescale", "0", "Enable swishing of the view (whether idle or otherwise). Often used for concussion effects.");
 
-cvar_t	crosshair				= CVARF("crosshair", "1", CVAR_ARCHIVE);
-cvar_t	crosshaircolor			= CVARF("crosshaircolor", "255 255 255", CVAR_ARCHIVE); //QSSM misnamed it...
-cvar_t	crosshairsize			= CVARF("crosshairsize", "8", CVAR_ARCHIVE);	//QS has scr_crosshairscale, but its a multiplier rather than (vritual) size.
+cvar_t	crosshair				= CVARFD("crosshair", "1", CVAR_ARCHIVE, "The crosshair's style. 0 is off, 1 is Quake's own.");
+cvar_t	crosshaircolor			= CVARFD("crosshaircolor", "255 255 255", CVAR_ARCHIVE, "The crosshair's colour, as red green blue from 0 to 255."); //QSSM misnamed it...
+cvar_t	crosshairsize			= CVARFD("crosshairsize", "8", CVAR_ARCHIVE, "The crosshair's size.");	//QS has scr_crosshairscale, but its a multiplier rather than (vritual) size.
 
-cvar_t	cl_crossx				= CVARF("cl_crossx", "0", CVAR_ARCHIVE);
-cvar_t	cl_crossy				= CVARF("cl_crossy", "0", CVAR_ARCHIVE);
+cvar_t	cl_crossx				= CVARFD("cl_crossx", "0", CVAR_ARCHIVE, "Moves the crosshair to the right. Negative is left.");
+cvar_t	cl_crossy				= CVARFD("cl_crossy", "0", CVAR_ARCHIVE, "Moves the crosshair down. Negative is up.");
 cvar_t	crosshaircorrect		= CVARFD("crosshaircorrect", "0", CVAR_SEMICHEAT, "Moves the crosshair around to represent the impact point of a weapon positioned below the actual view position.");
 cvar_t	crosshairimage			= CVARD("crosshairimage", "", "Enables the use of an external/custom crosshair image");
-cvar_t	crosshairalpha			= CVAR("crosshairalpha", "1");
+cvar_t	crosshairalpha			= CVARD("crosshairalpha", "1", "How solid the crosshair is, from 0 to 1.");
 
 static qboolean v_skyroom_set;
 static vec4_t v_skyroom_origin;
@@ -134,7 +134,7 @@ static void QDECL V_Skyroom_Changed(struct cvar_s *var, char *oldvalue)
 }
 cvar_t	v_skyroom		= CVARFCD("skyroom", "", CVAR_SEMICHEAT, V_Skyroom_Changed, "Specifies the center position of the skyroom's view. Skyrooms are drawn instead of skyboxes (typically with their own skybox around them). Entities in skyrooms will be drawn only when r_ignoreentpvs is 0. Can also be set with the _skyroom worldspawn key. This is overriden by csqc's VF_SKYROOM_CAMERA.");
 
-static cvar_t	gl_cshiftpercent		= CVAR("gl_cshiftpercent", "100");
+static cvar_t	gl_cshiftpercent		= CVARD("gl_cshiftpercent", "100", "How strong screen tints are, such as damage flashes and being underwater, as a percentage.");
 cvar_t	gl_cshiftenabled		= CVARFD("gl_polyblend", "1", CVAR_ARCHIVE, "Controls whether temporary whole-screen colour changes should be honoured or not. Change gl_cshiftpercent if you want to adjust the intensity.\nThis does not affect v_cshift commands sent from the server.");
 cvar_t	gl_cshiftborder			= CVARD("gl_polyblend_edgesize", "128", "This constrains colour shifts to the edge of the screen, with the value specifying the size of those borders.");
 
@@ -150,7 +150,7 @@ static cvar_t	v_gunkick				= CVARD("v_gunkick", "0", "Controls the strength of v
 cvar_t	v_gunkick_q2			= CVARD("v_gunkick_q2", "1", "Controls the strength of view angle changes when firing weapons (in Quake2).");
 static cvar_t	v_viewmodel_quake		= CVARD("r_viewmodel_quake", "0", "Controls whether to use weird viewmodel movements from vanilla quake.");	//name comes from MarkV.
 
-cvar_t	v_viewheight			= CVARF("v_viewheight", "0", CVAR_ARCHIVE);
+cvar_t	v_viewheight			= CVARFD("v_viewheight", "0", CVAR_ARCHIVE, "Moves the view up or down, from -7 to 4.");
 //static cvar_t	v_projectionmode		= CVARF("v_projectionmode", "0", CVAR_ARCHIVE);
 
 static cvar_t	v_depthsortentities		= CVARAD("v_depthsortentities", "0", "v_reorderentitiesrandomly", "Reorder entities for transparency such that the furthest entities are drawn first, allowing nearer transparent entities to draw over the top of them.");
@@ -166,10 +166,10 @@ static cvar_t	scr_autoid_teamcolour	= CVARD("scr_autoid_teamcolour", STRINGIFY(C
 static cvar_t	scr_autoid_enemycolour	= CVARD("scr_autoid_enemycolour", STRINGIFY(COLOR_WHITE), "The colour for the text on the nametags of non-team members.");
 #endif
 
-cvar_t	chase_active			= CVAR("chase_active", "0");
-cvar_t	chase_back				= CVAR("chase_back", "48");
-cvar_t	chase_up				= CVAR("chase_up", "24");
-cvar_t	chase_right				= CVAR("chase_right", "0");
+cvar_t	chase_active			= CVARD("chase_active", "0", "See your character from behind. Only when cheats are allowed.");
+cvar_t	chase_back				= CVARD("chase_back", "48", "How far behind you chase_active's camera is.");
+cvar_t	chase_up				= CVARD("chase_up", "24", "How far above you chase_active's camera is.");
+cvar_t	chase_right				= CVARD("chase_right", "0", "How far to your right chase_active's camera is.");
 
 
 extern cvar_t cl_chasecam;
@@ -255,8 +255,8 @@ float V_CalcBob (playerview_t *pv, qboolean queryold)
 //=============================================================================
 
 
-static cvar_t	v_centermove = CVAR("v_centermove", "0.15");
-static cvar_t	v_centerspeed = CVAR("v_centerspeed","500");
+static cvar_t	v_centermove = CVARD("v_centermove", "0.15", "How long you have to move before lookspring levels the view, in seconds.");
+static cvar_t	v_centerspeed = CVARD("v_centerspeed","500", "How fast the view levels itself.");
 
 
 void V_StartPitchDrift (playerview_t *pv)

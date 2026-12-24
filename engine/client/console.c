@@ -60,21 +60,21 @@ qterm_t *activeqterm;
 static float		con_cursorspeed = 4;
 
 
-static cvar_t		con_numnotifylines = CVAR("con_notifylines","4");		//max lines to show
-static cvar_t		con_notifytime = CVAR("con_notifytime","3");		//seconds
-static cvar_t		con_notify_x = CVAR("con_notify_x","0");
-static cvar_t		con_notify_y = CVAR("con_notify_y","0");
-static cvar_t		con_notify_w = CVAR("con_notify_w","1");
-static cvar_t		con_centernotify = CVAR("con_centernotify", "0");
-static cvar_t		con_displaypossibilities = CVAR("con_displaypossibilities", "1");
-static cvar_t		con_showcompletion = CVAR("con_showcompletion", "1");
-static cvar_t		con_maxlines = CVAR("con_maxlines", "1024");
+static cvar_t		con_numnotifylines = CVARD("con_notifylines","4", "How many console lines to show at the top of the screen while playing.");		//max lines to show
+static cvar_t		con_notifytime = CVARD("con_notifytime","3", "How long console lines stay at the top of the screen, in seconds.");		//seconds
+static cvar_t		con_notify_x = CVARD("con_notify_x","0", "Where console lines start across the screen, from 0 to 1.");
+static cvar_t		con_notify_y = CVARD("con_notify_y","0", "Where console lines start down the screen, from 0 to 1.");
+static cvar_t		con_notify_w = CVARD("con_notify_w","1", "How much of the screen's width console lines can use, from 0 to 1.");
+static cvar_t		con_centernotify = CVARD("con_centernotify", "0", "Centre the console lines shown while playing.");
+static cvar_t		con_displaypossibilities = CVARD("con_displaypossibilities", "1", "List matching commands and settings as you type in the console.");
+static cvar_t		con_showcompletion = CVARD("con_showcompletion", "1", "Show how the word you're typing in the console would be completed.");
+static cvar_t		con_maxlines = CVARD("con_maxlines", "1024", "How many lines the console remembers.");
 cvar_t				cl_chatmode = CVARD("cl_chatmode", "2", "0(nq) - everything is assumed to be a console command. prefix with 'say', or just use a messagemode bind\n1(q3) - everything is assumed to be chat, unless its prefixed with a /\n2(qw) - anything explicitly recognised as a command will be used as a command, anything unrecognised will be a chat message.\n/ prefix is supported in all cases.\nctrl held when pressing enter always makes any implicit chat into team chat instead.");
-static cvar_t		con_numnotifylines_chat = CVAR("con_numnotifylines_chat", "8");
-static cvar_t		con_notifytime_chat = CVAR("con_notifytime_chat", "8");
-cvar_t				con_separatechat = CVAR("con_separatechat", "0");
-static cvar_t		con_timestamps = CVAR("con_timestamps", "0");
-static cvar_t		con_timeformat = CVAR("con_timeformat", "(%H:%M:%S) ");
+static cvar_t		con_numnotifylines_chat = CVARD("con_numnotifylines_chat", "8", "How many lines of chat to show, with con_separatechat.");
+static cvar_t		con_notifytime_chat = CVARD("con_notifytime_chat", "8", "How long chat stays on screen, in seconds, with con_separatechat.");
+cvar_t				con_separatechat = CVARD("con_separatechat", "0", "Show chat separately from other messages. 0: together, 1: separate, 2: separate and also with the other messages.");
+static cvar_t		con_timestamps = CVARD("con_timestamps", "0", "Show the time beside each line in the console. See con_timeformat.");
+static cvar_t		con_timeformat = CVARD("con_timeformat", "(%H:%M:%S) ", "How con_timestamps shows the time. %H, %M and %S are hours, minutes and seconds.");
 cvar_t				con_textsize = CVARD("con_textsize", "8", "Resize the console text to be a different height, scaled separately from the hud. The value is the height in (virtual) pixels.");
 static cvar_t		con_savehistory = CVARD("con_savehistory", "1", "Write/update conhistory.txt");
 extern cvar_t log_developer;

@@ -8,23 +8,23 @@ static void QDECL Log_Name_Callback (struct cvar_s *var, char *oldvalue);
 
 // cvars
 #define CONLOGGROUP "Console logging"
-cvar_t		log_enable[LOG_TYPES]	= {	CVARF("log_enable", "0", CVAR_NOTFROMSERVER),
+cvar_t		log_enable[LOG_TYPES]	= {	CVARFD("log_enable", "0", CVAR_NOTFROMSERVER, "Save everything in the console to a file. See log_name."),
 										CVARF("log_enable_players", "0", CVAR_NOTFROMSERVER),
 										CVARF("log_enable_rcon", "1", CVAR_NOTFROMSERVER)
 								};
-cvar_t		log_name[LOG_TYPES] = { CVARFC("log_name", "qconsole", CVAR_NOTFROMSERVER, Log_Name_Callback),
+cvar_t		log_name[LOG_TYPES] = { CVARFCD("log_name", "qconsole", CVAR_NOTFROMSERVER, Log_Name_Callback, "The console log's file name, without .log."),
 									CVARFC("log_name_players", "players", CVAR_NOTFROMSERVER, Log_Name_Callback),
 									CVARFC("log_name_rcon", "rcon", CVAR_NOTFROMSERVER, Log_Name_Callback)};
 cvar_t		log_dir_var = CVARAFC("log_dir", "", "sv_logdir", CVAR_NOTFROMSERVER, Log_Dir_Callback);
 cvar_t		log_readable = CVARFD("log_readable", "7", CVAR_NOTFROMSERVER, "Bitfield describing what to convert/strip. If 0, exact byte representation will be used.\n&1: Dequakify text.\n&2: Strip special markup.\n&4: Strip ansi control codes.");
 cvar_t		log_developer = CVARFD("log_developer", "0", CVAR_NOTFROMSERVER, "Enables logging of console prints when set to 1. Otherwise unimportant messages will not fill up your log files.");
-cvar_t		log_rotate_files = CVARF("log_rotate_files", "0", CVAR_NOTFROMSERVER);
-cvar_t		log_rotate_size = CVARF("log_rotate_size", "131072", CVAR_NOTFROMSERVER);
-cvar_t		log_timestamps = CVARF("log_timestamps", "1", CVAR_NOTFROMSERVER);
+cvar_t		log_rotate_files = CVARFD("log_rotate_files", "0", CVAR_NOTFROMSERVER, "How many old console logs to keep. 0 keeps writing to one file.");
+cvar_t		log_rotate_size = CVARFD("log_rotate_size", "131072", CVAR_NOTFROMSERVER, "Start a new console log once it reaches this many bytes, if log_rotate_files is set.");
+cvar_t		log_timestamps = CVARFD("log_timestamps", "1", CVAR_NOTFROMSERVER, "Put the date and time on each line of the console log.");
 #ifdef _WIN32
-cvar_t		log_dosformat = CVARF("log_dosformat", "1", CVAR_NOTFROMSERVER);
+cvar_t		log_dosformat = CVARFD("log_dosformat", "1", CVAR_NOTFROMSERVER, "Write logs with Windows line endings.");
 #else
-cvar_t		log_dosformat = CVARF("log_dosformat", "0", CVAR_NOTFROMSERVER);
+cvar_t		log_dosformat = CVARFD("log_dosformat", "0", CVAR_NOTFROMSERVER, "Write logs with Windows line endings.");
 #endif
 qboolean	log_newline[LOG_TYPES];
 

@@ -57,7 +57,7 @@ cvar_t cl_hightrack			= CVARD("cl_hightrack", "0", "Obsolete. If you want hightr
 
 //cvar_t cl_camera_maxpitch = {"cl_camera_maxpitch", "10" };
 //cvar_t cl_camera_maxyaw = {"cl_camera_maxyaw", "30" };
-cvar_t cl_chasecam			= CVAR("cl_chasecam", "1");
+cvar_t cl_chasecam			= CVARD("cl_chasecam", "1", "When spectating a player: 1 sees through their eyes, 0 watches from nearby.");
 cvar_t cl_selfcam			= CVAR("cl_selfcam", "1");
 
 void Cam_AutoTrack_Update(const char *mode)

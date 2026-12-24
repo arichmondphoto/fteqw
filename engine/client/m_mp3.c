@@ -90,7 +90,7 @@ static qboolean qacmStartup(void)
 #endif
 
 static char media_currenttrack[MAX_QPATH];
-static cvar_t music_fade = CVAR("music_fade", "1");
+static cvar_t music_fade = CVARD("music_fade", "1", "Fade music out when it changes.");
 
 //higher bits have priority (if they have something to play).
 #define MEDIA_GAMEMUSIC (1u<<0)	//cd music. also music command etc.
@@ -102,7 +102,7 @@ static unsigned int media_playlistcurrent;
 
 //cvar abuse
 static int music_playlist_last;
-static cvar_t music_playlist_index = CVAR("music_playlist_index", "-1");
+static cvar_t music_playlist_index = CVARD("music_playlist_index", "-1", "Which music_playlist_list to play. -1 is none.");
 //	created dynamically: CVAR("music_playlist_list0+", ""),
 //	created dynamically: CVAR("music_playlist_sampleposition0+", "-1"),
 
@@ -121,10 +121,10 @@ static char media_friendlyname[MAX_QPATH];
 
 int lasttrackplayed;
 
-cvar_t media_shuffle = CVAR("media_shuffle", "1");
-cvar_t media_repeat = CVAR("media_repeat", "1");
+cvar_t media_shuffle = CVARD("media_shuffle", "1", "Play music in a random order.");
+cvar_t media_repeat = CVARD("media_repeat", "1", "Start the music list again when it ends.");
 #ifdef WINAMP
-cvar_t media_hijackwinamp = CVAR("media_hijackwinamp", "0");
+cvar_t media_hijackwinamp = CVARD("media_hijackwinamp", "0", "Control Winamp instead of playing music in the game. Windows only.");
 #endif
 
 int selectedoption=-1;
@@ -2926,9 +2926,9 @@ cvar_t captureheight = CVARD("capturedemoheight", "0", "When using capturedemo, 
 cvar_t capturedriver = CVARD("capturedriver", "", "The driver to use to capture the demo. Use the capture command with no arguments for a list of drivers.");
 cvar_t capturecodec = CVARD("capturecodec", CAPTURECODECDESC_DEFAULT, "the compression/encoding codec to use.\n"CAPTURECODECDESC_AVI"With raw capturing, this should be one of tga,png,jpg,pcx (ie: screenshot extensions).");
 cvar_t capturesound = CVARD("capturesound", "1", "Enables the capturing of game voice. If not using capturedemo, this can be combined with cl_voip_test to capture your own voice.");
-cvar_t capturesoundchannels = CVAR("capturesoundchannels", "2");
-cvar_t capturesoundbits = CVAR("capturesoundbits", "16");
-cvar_t capturemessage = CVAR("capturemessage", "");
+cvar_t capturesoundchannels = CVARD("capturesoundchannels", "2", "Sound channels in captured videos. 2 is stereo.");
+cvar_t capturesoundbits = CVARD("capturesoundbits", "16", "Sound bits per sample in captured videos.");
+cvar_t capturemessage = CVARD("capturemessage", "", "Text to show in the corner of captured videos.");
 cvar_t capturethrottlesize = CVARD("capturethrottlesize", "0", "If set, capturing will slow down significantly if there is less disk space available than this cvar (in mb). This is useful when recording a stream to (ram)disk while another program is simultaneously consuming frames.");
 qboolean recordingdemo;
 
