@@ -281,6 +281,7 @@ struct vk_rendertarg
 	VkSemaphore presentsemaphore;
 	qboolean firstuse;
 	qboolean externalimage;
+	qboolean nested;		//other passes might get drawn partway through this one (the scene, with its reflections etc). see VK_CBUF_SIMPLE.
 
 	image_t *copytexture;		//if set, the colour buffer is blitted into this texture at VKBE_RT_End (used for script-driven render targets).
 	qboolean preloadtexture;	//if set, copytexture's current contents are blitted into the colour buffer at VKBE_RT_Begin.
@@ -479,6 +480,10 @@ extern struct vulkaninfo_s
 	qboolean khr_present_wait;
 	struct vk_frameend *frameendjobs;
 	uint32_t backbuf_count;
+
+//vkBeginCommandBuffer flag: this command buffer gets recorded and submitted without starting any others in the meantime.
+//vulkan ignores this bit for ordinary command buffers. metal/mtl_vulkan.m uses it to know what it can safely send to the gpu in one go.
+#define VK_CBUF_SIMPLE	VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT
 
 #define RP_RESUME		0
 #define RP_DEPTHCLEAR	1	//

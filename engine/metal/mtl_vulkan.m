@@ -38,7 +38,8 @@ how things map:
 #define MTL_MAXSAMPLERS		16
 #define MTL_MAXCOLOUR		8
 #define MTL_QUEUES			4
-#define MTL_MAXVERTEX		VK_BUFF_MAX
+#define MTL_MAXSAMPLES		4096	//the most that metal allows
+#define MTL_MAXBATCH		64		//command buffers sharing one of metal's
 
 static const struct mtlshadersrc
 {
@@ -79,6 +80,7 @@ static const struct mtlshadersrc
 	VkFormat fmt;
 	VkDeviceSize memsize, memalign;
 	bool swapchain, acquired;
+	CAMetalLayer *layer;	//swapchain images only
 }
 @end
 @implementation FTEImage @end
@@ -92,9 +94,13 @@ static const struct mtlshadersrc
 }
 @end
 @implementation FTEView @end
+static void MTL_GetDrawable(__unsafe_unretained FTEImage *img);
 static inline __unsafe_unretained id<MTLTexture> MTL_ViewTex(__unsafe_unretained FTEView *v)
 {
-	return v->tex?v->tex:v->image->tex;
+	if (v->tex)
+		return v->tex;
+	MTL_GetDrawable(v->image);
+	return v->image->tex;
 }
 
 @interface FTESampler : NSObject
@@ -159,17 +165,15 @@ struct mtlbinding
 @end
 @implementation FTEDescPool @end
 
-struct mtlquery
-{
-	bool written;
-	bool isend;
-};
+//the passes in one of the game's command buffers, for working out how long they took.
+@interface FTETimed : NSObject
+{@public unsigned int first[64], num; id<MTLCommandBuffer> cb;}
+@end
+@implementation FTETimed @end
 @interface FTEQueryPool : NSObject
-{@public unsigned int count; struct mtlquery *q; NSMutableArray *cb;}
+{@public unsigned int count; NSMutableArray *timed;}
 @end
-@implementation FTEQueryPool
--(void)dealloc {free(q);}
-@end
+@implementation FTEQueryPool @end
 
 @interface FTESemaphore : NSObject
 {@public bool timeline; uint64_t value;}
@@ -180,15 +184,32 @@ struct mtlquery
 @end
 @implementation FTEFence @end
 
+//several of the game's command buffers can share one of metal's, as each one costs the cpu and gpu something. see MTL_JoinBatch.
+@interface FTEBatch : NSObject
+{@public
+	id<MTLCommandBuffer> cb;
+	unsigned int open;			//still being recorded
+	unsigned int ended;			//recorded but not submitted yet
+	unsigned int total;
+	bool committed;
+	NSMutableArray<FTEFence*> *fences;	//to signal when it finishes
+	FTESemaphore *sem;
+	uint64_t semvalue;
+}
+@end
+@implementation FTEBatch @end
+
 @interface FTECmdPool : NSObject
-{@public id<MTLCommandQueue> q; NSMutableSet *cbufs;}
+{@public id<MTLCommandQueue> q; bool mainqueue; NSMutableSet *cbufs;}
 @end
 @implementation FTECmdPool @end
 
 @interface FTECmd : NSObject
 {@public
 	__unsafe_unretained FTECmdPool *pool;
-	id<MTLCommandBuffer> cb;
+	FTEBatch *batch;
+	id<MTLCommandBuffer> cb;	//the batch's
+	bool simple;
 	id<MTLRenderCommandEncoder> re;
 	id<MTLBlitCommandEncoder> be;
 	id<MTLComputeCommandEncoder> ce;
@@ -220,6 +241,8 @@ struct mtlquery
 	uint32_t cdynoffset[4];
 	unsigned char push[256];
 	unsigned int pushsize;
+
+	FTETimed *timed;
 }
 @end
 @implementation FTECmd @end
@@ -248,6 +271,15 @@ static struct
 	pthread_mutex_t lock;	//fences and semaphores, which are signalled from metal's own threads.
 	pthread_cond_t cond;
 	unsigned int inflight;	//submitted command buffers that haven't finished
+
+	pthread_t mainthread;	//only things recorded by this thread share batches
+	FTEBatch *joinable;		//what the next command buffer may be added to
+	FTEBatch *pending;		//submitted by the game, but held back in case there's more to come
+	unsigned int numopen;	//how many the main thread is recording
+
+	//r_profile
+	id<MTLCounterSampleBuffer> samples;
+	unsigned int nextsample;
 	id<MTLBuffer> zeros;	//stands in for vertex streams that a mesh doesn't have
 
 	//for clears and stretched copies in the middle of things
@@ -566,6 +598,23 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateDevice(VkPhysicalDevice gpu, con
 		}
 		mtl.lost = mtl.reportederror = false;
 		mtl.inflight = 0;
+		mtl.mainthread = pthread_self();
+		mtl.joinable = mtl.pending = nil;
+		mtl.numopen = 0;
+		mtl.nextsample = 0;
+		if (@available(macOS 11.0, *))
+		{
+			if ([mtl.dev supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary])
+				for (id<MTLCounterSet> set in mtl.dev.counterSets)
+					if ([set.name isEqualToString:MTLCommonCounterSetTimestamp])
+					{
+						MTLCounterSampleBufferDescriptor *cd = [MTLCounterSampleBufferDescriptor new];
+						cd.counterSet = set;
+						cd.storageMode = MTLStorageModeShared;
+						cd.sampleCount = MTL_MAXSAMPLES;
+						mtl.samples = [mtl.dev newCounterSampleBufferWithDescriptor:cd error:&err];
+					}
+		}
 		mtl.zeros = [mtl.dev newBufferWithLength:65536*sizeof(vec4_t) options:MTLResourceStorageModeShared];
 		memset(mtl.zeros.contents, 0, mtl.zeros.length);
 		mtl.utilpipes = [NSMutableDictionary new];
@@ -587,8 +636,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateDevice(VkPhysicalDevice gpu, con
 	*out = (VkDevice)&mtl;
 	return VK_SUCCESS;
 }
+static void MTL_FlushPending(void);
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_DeviceWaitIdle(VkDevice dev)
 {
+	MTL_FlushPending();
 	pthread_mutex_lock(&mtl.lock);
 	while (mtl.inflight)
 		pthread_cond_wait(&mtl.cond, &mtl.lock);
@@ -608,6 +659,8 @@ static VKAPI_ATTR void VKAPI_CALL MTL_DestroyDevice(VkDevice dev, const VkAlloca
 		mtl.queue[i] = nil;
 		mtl.queueobj[i] = nil;
 	}
+	mtl.joinable = mtl.pending = nil;
+	mtl.samples = nil;
 	mtl.zeros = nil;
 	mtl.utillib = nil;
 	mtl.utilpipes = nil;
@@ -1299,6 +1352,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateCommandPool(VkDevice dev, const 
 {
 	FTECmdPool *p = [FTECmdPool new];
 	p->q = mtl.queue[info->queueFamilyIndex%MTL_QUEUES];
+	p->mainqueue = !(info->queueFamilyIndex%MTL_QUEUES);
 	p->cbufs = [NSMutableSet new];
 	*out = NEWHANDLE(VkCommandPool, p);
 	return VK_SUCCESS;
@@ -1334,18 +1388,59 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_ResetCommandBuffer(VkCommandBuffer cbu
 {
 	return VK_SUCCESS;
 }
+//each of metal's command buffers costs the cpu and gpu some time to hand over, so the game's little ones (uploads, fog, each step of ssao and bloom...)
+//get recorded into a shared one where possible. the rules:
+//	a simple command buffer (VK_CBUF_SIMPLE) may join the last batch, if nothing else is being recorded into that.
+//	anything else (the scene, the screen) starts its own batch, as others get recorded and submitted while it's still going.
+//	once something in a different batch has ended, nothing more may join the older one. so batches can be sent in the order that the game submits them.
+static FTEBatch *MTL_JoinBatch(__unsafe_unretained FTECmd *c)
+{
+	FTEBatch *b = nil;
+	bool shareable = c->pool->mainqueue && pthread_equal(pthread_self(), mtl.mainthread);
+	pthread_mutex_lock(&mtl.lock);
+	if (shareable && c->simple && mtl.joinable && !mtl.joinable->open && !mtl.joinable->committed && mtl.joinable->total < MTL_MAXBATCH)
+		b = mtl.joinable;
+	else
+	{
+		b = [FTEBatch new];
+		b->fences = [NSMutableArray new];
+	}
+	b->open++;
+	b->total++;
+	if (shareable)
+		mtl.numopen++;
+	pthread_mutex_unlock(&mtl.lock);
+	if (!b->cb)
+	{	//unretained: the game already keeps everything alive until the gpu has finished with it.
+		b->cb = [c->pool->q commandBufferWithUnretainedReferences];
+	}
+	return b;
+}
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_BeginCommandBuffer(VkCommandBuffer cbuf, const VkCommandBufferBeginInfo *info)
 {
 	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
+	c->simple = !!(info->flags & VK_CBUF_SIMPLE);
 	@autoreleasepool
 	{
-		//unretained: the game already keeps everything alive until the gpu has finished with it.
-		c->cb = [c->pool->q commandBufferWithUnretainedReferences];
+		c->batch = MTL_JoinBatch(c);
+		c->cb = c->batch->cb;
 	}
 	c->pipe = c->cpipe = nil;
 	c->cset = nil;
 	c->pushsize = 0;
+	c->timed = nil;
 	return c->cb?VK_SUCCESS:VK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+//r_profile: a pair of samples for an encoder that's about to be created. returns the first's index, or -1 if we're not timing.
+static int MTL_TimeEncoder(__unsafe_unretained FTECmd *c)
+{
+	unsigned int i;
+	if (!c->timed || !mtl.samples || c->timed->num == countof(c->timed->first))
+		return -1;
+	i = mtl.nextsample;
+	mtl.nextsample = (mtl.nextsample+2) % MTL_MAXSAMPLES;
+	c->timed->first[c->timed->num++] = i;
+	return i;
 }
 //stops copies and compute (or, with inpass, drawing) so that something else can start.
 static void MTL_EndEncoders(__unsafe_unretained FTECmd *c, bool inpass)
@@ -1373,14 +1468,38 @@ static __unsafe_unretained id<MTLBlitCommandEncoder> MTL_Blitter(__unsafe_unreta
 		MTL_EndEncoders(c, true);
 		@autoreleasepool
 		{
-			c->be = [c->cb blitCommandEncoder];
+			int t = MTL_TimeEncoder(c);
+			if (t >= 0)
+			{
+				if (@available(macOS 11.0, *))
+				{
+					MTLBlitPassDescriptor *d = [MTLBlitPassDescriptor blitPassDescriptor];
+					d.sampleBufferAttachments[0].sampleBuffer = mtl.samples;
+					d.sampleBufferAttachments[0].startOfEncoderSampleIndex = t;
+					d.sampleBufferAttachments[0].endOfEncoderSampleIndex = t+1;
+					c->be = [c->cb blitCommandEncoderWithDescriptor:d];
+				}
+			}
+			else
+				c->be = [c->cb blitCommandEncoder];
 		}
 	}
 	return c->be;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_EndCommandBuffer(VkCommandBuffer cbuf)
 {
-	MTL_EndEncoders(H2O(FTECmd, cbuf), true);
+	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
+	MTL_EndEncoders(c, true);
+	pthread_mutex_lock(&mtl.lock);
+	c->batch->open--;
+	c->batch->ended++;
+	if (c->pool->mainqueue && pthread_equal(pthread_self(), mtl.mainthread))
+	{
+		mtl.numopen--;
+		//(the frame itself is the outermost, and gets sent as soon as it's submitted)
+		mtl.joinable = (c->simple || mtl.numopen)?c->batch:nil;
+	}
+	pthread_mutex_unlock(&mtl.lock);
 	return VK_SUCCESS;
 }
 
@@ -1488,6 +1607,20 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdBeginRenderPass(VkCommandBuffer cbuf, c
 			d.depthAttachment.clearDepth = cv->depthStencil.depth;
 			c->passdepth = t.pixelFormat;
 			c->passsamples = (unsigned int)t.sampleCount;
+		}
+		{	//(only the pixels: the next pass's vertices are often done at the same time, which would get counted twice)
+			int t = MTL_TimeEncoder(c);
+			if (t >= 0)
+			{
+				if (@available(macOS 11.0, *))
+				{
+					d.sampleBufferAttachments[0].sampleBuffer = mtl.samples;
+					d.sampleBufferAttachments[0].startOfVertexSampleIndex = MTLCounterDontSample;
+					d.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+					d.sampleBufferAttachments[0].startOfFragmentSampleIndex = t;
+					d.sampleBufferAttachments[0].endOfFragmentSampleIndex = t+1;
+				}
+			}
 		}
 		c->re = [c->cb renderCommandEncoderWithDescriptor:d];
 	}
@@ -1676,7 +1809,20 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdDispatch(VkCommandBuffer cbuf, uint32_t
 		MTL_EndEncoders(c, true);
 		@autoreleasepool
 		{
-			c->ce = [c->cb computeCommandEncoder];
+			int t = MTL_TimeEncoder(c);
+			if (t >= 0)
+			{
+				if (@available(macOS 11.0, *))
+				{
+					MTLComputePassDescriptor *d = [MTLComputePassDescriptor computePassDescriptor];
+					d.sampleBufferAttachments[0].sampleBuffer = mtl.samples;
+					d.sampleBufferAttachments[0].startOfEncoderSampleIndex = t;
+					d.sampleBufferAttachments[0].endOfEncoderSampleIndex = t+1;
+					c->ce = [c->cb computeCommandEncoderWithDescriptor:d];
+				}
+			}
+			else
+				c->ce = [c->cb computeCommandEncoder];
 		}
 	}
 	[c->ce setComputePipelineState:c->cpipe->cs];
@@ -1848,6 +1994,7 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdCopyImage(VkCommandBuffer cbuf, VkImage
 	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
 	__unsafe_unretained FTEImage *s = H2O(FTEImage, src), *d = H2O(FTEImage, dst);
 	uint32_t i;
+	MTL_GetDrawable(d);
 	for (; num --> 0; r++)
 	{
 		MTLSize size = MTLSizeMake(r->extent.width, r->extent.height, r->extent.depth);
@@ -1960,15 +2107,16 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdBlitImage(VkCommandBuffer cbuf, VkImage
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 //gpu timings
 
+//the renderer asks for the start and end of each of its command buffers. passes overlap on this kind of gpu, so that'd count things twice.
+//instead we add up how long each pass inside it spent on pixels (or compute, or copies), and make the start time fit that.
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateQueryPool(VkDevice dev, const VkQueryPoolCreateInfo *info, const VkAllocationCallbacks *cb, VkQueryPool *out)
 {
 	FTEQueryPool *p = [FTEQueryPool new];
 	uint32_t i;
-	p->count = info->queryCount;
-	p->q = calloc(p->count, sizeof(*p->q));
-	p->cb = [NSMutableArray arrayWithCapacity:p->count];
+	p->count = info->queryCount/2;	//one for each start+end pair
+	p->timed = [NSMutableArray arrayWithCapacity:p->count];
 	for (i = 0; i < p->count; i++)
-		[p->cb addObject:[NSNull null]];
+		[p->timed addObject:[NSNull null]];
 	*out = NEWHANDLE(VkQueryPool, p);
 	return VK_SUCCESS;
 }
@@ -1979,41 +2127,63 @@ static VKAPI_ATTR void VKAPI_CALL MTL_DestroyQueryPool(VkDevice dev, VkQueryPool
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdResetQueryPool(VkCommandBuffer cbuf, VkQueryPool pool, uint32_t first, uint32_t num)
 {
 	__unsafe_unretained FTEQueryPool *p = H2O(FTEQueryPool, pool);
-	for (; num --> 0 && first < p->count; first++)
-	{
-		p->q[first].written = false;
-		p->cb[first] = [NSNull null];
-	}
+	if (first/2 < p->count)
+		p->timed[first/2] = [NSNull null];
 }
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdWriteTimestamp(VkCommandBuffer cbuf, VkPipelineStageFlagBits stage, VkQueryPool pool, uint32_t query)
-{	//the renderer only ever asks for the start and end of a whole command buffer, which metal records anyway.
+{
 	__unsafe_unretained FTEQueryPool *p = H2O(FTEQueryPool, pool);
-	if (query >= p->count)
-		return;
-	p->q[query].written = true;
-	p->q[query].isend = (stage == VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-	p->cb[query] = H2O(FTECmd, cbuf)->cb;
+	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
+	if (query/2 >= p->count || (query&1))
+		return;	//(the end is the end of whatever's in it by then)
+	c->timed = [FTETimed new];
+	c->timed->cb = c->cb;
+	p->timed[query/2] = c->timed;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetQueryPoolResults(VkDevice dev, VkQueryPool pool, uint32_t first, uint32_t num, size_t size, void *data, VkDeviceSize stride, VkQueryResultFlags flags)
-{	//(always 64bit with availability)
+{	//(always pairs, 64bit with availability)
 	__unsafe_unretained FTEQueryPool *p = H2O(FTEQueryPool, pool);
-	uint64_t *out = data;
-	VkResult r = VK_SUCCESS;
-	for (; num --> 0 && first < p->count; first++, out = (uint64_t*)((char*)out + stride))
+	uint64_t *start = data, *end;
+	uint32_t i;
+	if (!mtl.samples)
+		return VK_NOT_READY;
+	if (@available(macOS 11.0, *))
 	{
-		id cb = p->cb[first];
-		out[0] = out[1] = 0;
-		if (p->q[first].written && cb != [NSNull null] && ((id<MTLCommandBuffer>)cb).status == MTLCommandBufferStatusCompleted)
+		@autoreleasepool
 		{
-			id<MTLCommandBuffer> c = cb;
-			out[0] = (uint64_t)((p->q[first].isend?c.GPUEndTime:c.GPUStartTime)*1000000000.0);
-			out[1] = 1;
-			p->cb[first] = [NSNull null];
+			NSData *d = [mtl.samples resolveCounterRange:NSMakeRange(0, MTL_MAXSAMPLES)];
+			const MTLCounterResultTimestamp *ts = d.bytes;
+			for (first /= 2, num /= 2; num --> 0 && first < p->count; first++, start = (uint64_t*)((char*)start + stride*2))
+			{
+				id o = p->timed[first];
+				uint64_t total = 0, last = 0;
+				end = (uint64_t*)((char*)start + stride);
+				start[0] = start[1] = end[0] = end[1] = 0;
+				if (o == [NSNull null] || !ts)
+					continue;
+				{
+					FTETimed *t = o;
+					if (t->cb.status != MTLCommandBufferStatusCompleted)
+						continue;
+					for (i = 0; i < t->num; i++)
+					{
+						uint64_t a = ts[t->first[i]].timestamp, b = ts[t->first[i]+1].timestamp;
+						if (a == MTLCounterErrorValue || b == MTLCounterErrorValue || b < a)
+							continue;	//(passes that drew nothing don't have any)
+						total += b-a;
+						last = max(last, b);
+					}
+					if (!last)
+						last = (uint64_t)(t->cb.GPUEndTime*1000000000.0);
+					end[0] = last;
+					start[0] = last - total;
+					start[1] = end[1] = 1;
+					p->timed[first] = [NSNull null];
+				}
+			}
 		}
-		else
-			r = VK_NOT_READY;
 	}
-	return r;
+	return VK_SUCCESS;
 }
 
 
@@ -2091,6 +2261,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_WaitForFences(VkDevice dev, uint32_t n
 	const struct timespec *until = MTL_Deadline(&ts, timeout);
 	__unsafe_unretained FTEFence *fence = H2O(FTEFence, *f);	//only ever one at a time
 	bool ok = true;
+	MTL_FlushPending();
 	pthread_mutex_lock(&mtl.lock);
 	while (!fence->signalled && ok)
 		ok = MTL_WaitUntil(until);
@@ -2112,27 +2283,54 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_WaitSemaphores(VkDevice dev, const VkS
 	return ok?VK_SUCCESS:VK_TIMEOUT;
 }
 
-static void MTL_Finished(id<MTLCommandBuffer> cb, FTEFence *fence, FTESemaphore *sem, uint64_t semvalue)
-{	//called on one of metal's threads.
-	if (cb && cb.status == MTLCommandBufferStatusError)
+static void MTL_Error(id<MTLCommandBuffer> cb)
+{
+	if (cb.status != MTLCommandBufferStatusError)
+		return;
+	if (!mtl.reportederror)
 	{
-		if (!mtl.reportederror)
-		{
-			mtl.reportederror = true;
-			fprintf(stderr, "Metal: the gpu reported an error: %s\n", cb.error.localizedDescription.UTF8String);
-			NSLog(@"FTE: metal command buffer error: %@", cb.error);
-		}
-		mtl.lost = true;
+		mtl.reportederror = true;
+		fprintf(stderr, "Metal: the gpu reported an error: %s\n", cb.error.localizedDescription.UTF8String);
+		NSLog(@"FTE: metal command buffer error: %@", cb.error);
 	}
-	pthread_mutex_lock(&mtl.lock);
-	if (cb)
+	mtl.lost = true;
+}
+//hands a batch to the gpu. call with the lock held.
+static void MTL_Commit(FTEBatch *b)
+{
+	b->committed = true;
+	mtl.inflight++;
+	if (mtl.joinable == b)
+		mtl.joinable = nil;
+	if (mtl.pending == b)
+		mtl.pending = nil;
+	[b->cb addCompletedHandler:^(id<MTLCommandBuffer> cb)
+	{	//called on one of metal's threads.
+		MTL_Error(cb);
+		pthread_mutex_lock(&mtl.lock);
 		mtl.inflight--;
-	if (fence)
-		fence->signalled = true;
-	if (sem && sem->value < semvalue)
-		sem->value = semvalue;
-	pthread_cond_broadcast(&mtl.cond);
-	pthread_mutex_unlock(&mtl.lock);
+		for (FTEFence *f in b->fences)
+			f->signalled = true;
+		if (b->sem && b->sem->value < b->semvalue)
+			b->sem->value = b->semvalue;
+		b->cb = nil;
+		pthread_cond_broadcast(&mtl.cond);
+		pthread_mutex_unlock(&mtl.lock);
+	}];
+	[b->cb commit];
+}
+//something's going to wait for the gpu, so stop holding back.
+static void MTL_FlushPending(void)
+{
+	if (!pthread_equal(pthread_self(), mtl.mainthread))
+		return;
+	@autoreleasepool
+	{
+		pthread_mutex_lock(&mtl.lock);
+		if (mtl.pending && !mtl.pending->open && !mtl.pending->ended)
+			MTL_Commit(mtl.pending);
+		pthread_mutex_unlock(&mtl.lock);
+	}
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueueSubmit(VkQueue q, uint32_t num, const VkSubmitInfo *info, VkFence vfence)
 {
@@ -2140,12 +2338,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueueSubmit(VkQueue q, uint32_t num, c
 	uint32_t i, j;
 	@autoreleasepool
 	{
+		pthread_mutex_lock(&mtl.lock);
 		for (i = 0; i < num; i++)
 		{
 			FTESemaphore *sem = nil;
 			uint64_t semvalue = 0;
 			const VkTimelineSemaphoreSubmitInfo *t;
-			bool last = (i == num-1);
 			for (t = info[i].pNext; t; t = t->pNext)
 				if (t->sType == VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO && t->signalSemaphoreValueCount)
 				{
@@ -2153,33 +2351,49 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueueSubmit(VkQueue q, uint32_t num, c
 					semvalue = t->pSignalSemaphoreValues[0];
 				}
 			//(ordinary semaphores need nothing: work on a queue runs in the order it's committed, and a drawable can be drawn to as soon as we have it)
-			if (!info[i].commandBufferCount && (sem || (last && fence)))
-			{	//nothing to wait for but whatever came before, so give the queue something to finish.
-				id<MTLCommandBuffer> cb = [H2O(FTEQueue, q)->q commandBufferWithUnretainedReferences];
-				FTEFence *f = last?fence:nil;
-				pthread_mutex_lock(&mtl.lock);
-				mtl.inflight++;
-				pthread_mutex_unlock(&mtl.lock);
-				[cb addCompletedHandler:^(id<MTLCommandBuffer> done){MTL_Finished(done, f, sem, semvalue);}];
-				[cb commit];
-			}
 			for (j = 0; j < info[i].commandBufferCount; j++)
 			{
 				__unsafe_unretained FTECmd *c = H2O(FTECmd, info[i].pCommandBuffers[j]);
-				id<MTLCommandBuffer> cb = c->cb;
-				bool lastcb = (j == info[i].commandBufferCount-1);
-				FTEFence *f = (last && lastcb)?fence:nil;
-				FTESemaphore *s = lastcb?sem:nil;
-				pthread_mutex_lock(&mtl.lock);
-				mtl.inflight++;
-				pthread_mutex_unlock(&mtl.lock);
-				[cb addCompletedHandler:^(id<MTLCommandBuffer> done){MTL_Finished(done, f, s, semvalue);}];
+				FTEBatch *b = c->batch;
+				bool last = (j == info[i].commandBufferCount-1);
+				c->batch = nil;
 				c->cb = nil;
-				[cb commit];
+				b->ended--;
+				if (last && sem)
+				{
+					b->sem = sem;
+					b->semvalue = semvalue;
+				}
+				if (last && i == num-1 && fence)
+				{
+					[b->fences addObject:fence];
+					fence = nil;
+				}
+				if (!c->pool->mainqueue)
+				{
+					MTL_Commit(b);
+					continue;
+				}
+				if (mtl.pending && mtl.pending != b && !mtl.pending->open)
+					MTL_Commit(mtl.pending);	//everything in it was submitted before this
+				//(if it's still open then this was made partway through something that shares a batch with older work, like a texture that got
+				//loaded when something first needed it. that has to go first, so just leave the older one waiting)
+				if (!b->open && !b->ended && mtl.joinable != b)
+					MTL_Commit(b);	//nothing else can be added.
+				else if (!mtl.pending || !mtl.pending->open)
+					mtl.pending = b;
 			}
 		}
-		if (!num && fence)
-			MTL_Finished(nil, fence, nil, 0);
+		if (fence)
+		{	//nothing left to wait for but whatever's already been submitted.
+			FTEBatch *b = [FTEBatch new];
+			if (mtl.pending && !mtl.pending->open && !mtl.pending->ended)
+				MTL_Commit(mtl.pending);
+			b->fences = [NSMutableArray arrayWithObject:fence];
+			b->cb = [H2O(FTEQueue, q)->q commandBufferWithUnretainedReferences];
+			MTL_Commit(b);
+		}
+		pthread_mutex_unlock(&mtl.lock);
 	}
 	return mtl.lost?VK_ERROR_DEVICE_LOST:VK_SUCCESS;
 }
@@ -2286,6 +2500,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateSwapchainKHR(VkDevice dev, const
 		FTEImage *img = [FTEImage new];
 		img->swapchain = true;
 		img->fmt = info->imageFormat;
+		img->layer = l;
 		[sc->images addObject:img];
 	}
 	*out = NEWHANDLE(VkSwapchainKHR, sc);
@@ -2305,6 +2520,28 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetSwapchainImagesKHR(VkDevice dev, Vk
 	*count = (uint32_t)sc->images.count;
 	return VK_SUCCESS;
 }
+//the real screen images are only asked for when something's about to be drawn to them. there's only three, and holding on to them early halves the framerate with vsync.
+static void MTL_GetDrawable(__unsafe_unretained FTEImage *img)
+{
+	if (img->drawable || !img->swapchain)
+		return;
+	@autoreleasepool
+	{
+		img->drawable = [img->layer nextDrawable];	//waits for the screen if they're all in use
+		if (img->drawable)
+			img->tex = img->drawable.texture;
+		else
+		{	//waited a whole second without getting one (the window's probably hidden). draw to nowhere.
+			MTLTextureDescriptor *d = [MTLTextureDescriptor new];
+			d.pixelFormat = img->layer.pixelFormat;
+			d.width = img->layer.drawableSize.width;
+			d.height = img->layer.drawableSize.height;
+			d.usage = MTLTextureUsageShaderRead|MTLTextureUsageRenderTarget;
+			d.storageMode = MTLStorageModePrivate;
+			img->tex = [mtl.dev newTextureWithDescriptor:d];
+		}
+	}
+}
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_AcquireNextImageKHR(VkDevice dev, VkSwapchainKHR s, uint64_t timeout, VkSemaphore sem, VkFence fence, uint32_t *idx)
 {
 	__unsafe_unretained FTESwapchain *sc = H2O(FTESwapchain, s);
@@ -2312,32 +2549,29 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_AcquireNextImageKHR(VkDevice dev, VkSw
 	uint32_t i;
 	@autoreleasepool
 	{
-		FTEImage *img;
-		id<CAMetalDrawable> d;
 		CGSize now;
 		pthread_mutex_lock(&mtl.lock);
 		for (i = 0; i < sc->images.count; i++)
 			if (!sc->images[(sc->next+i)%sc->images.count]->acquired)
 				break;
+		if (i < sc->images.count)
+		{
+			i = (sc->next+i)%sc->images.count;
+			sc->images[i]->acquired = true;
+			sc->next = (i+1)%sc->images.count;
+			if (fence)
+				H2O(FTEFence, fence)->signalled = true;	//it's usable straight away. (nobody can be waiting for it yet)
+		}
+		else
+			i = ~0u;
 		pthread_mutex_unlock(&mtl.lock);
-		if (i == sc->images.count)
+		if (i == ~0u)
 			return timeout?VK_TIMEOUT:VK_NOT_READY;
-		i = (sc->next+i)%sc->images.count;
-		img = sc->images[i];
-		d = [sc->surface->layer nextDrawable];	//waits for the screen if they're all in use
-		if (!d)
-			return VK_TIMEOUT;
-		img->drawable = d;
-		img->tex = d.texture;
-		img->acquired = true;
-		sc->next = (i+1)%sc->images.count;
 		*idx = i;
 		now = MTL_NaturalSize(sc->surface);
 		if (now.width != sc->natural.width || now.height != sc->natural.height)
 			r = VK_SUBOPTIMAL_KHR;	//the window changed size
 	}
-	if (fence)
-		MTL_Finished(nil, H2O(FTEFence, fence), nil, 0);
 	return r;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
@@ -2347,16 +2581,25 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueuePresentKHR(VkQueue q, const VkPre
 	CGSize now;
 	@autoreleasepool
 	{
-		id<MTLCommandBuffer> cb = [H2O(FTEQueue, q)->q commandBuffer];
-		if (img->drawable)
-			[cb presentDrawable:img->drawable];
 		pthread_mutex_lock(&mtl.lock);
-		mtl.inflight++;
-		pthread_mutex_unlock(&mtl.lock);
-		[cb addCompletedHandler:^(id<MTLCommandBuffer> done){MTL_Finished(done, nil, nil, 0);}];
-		[cb commit];
+		if (img->drawable)
+		{
+			id<MTLCommandBuffer> cb = [H2O(FTEQueue, q)->q commandBuffer];
+			[cb presentDrawable:img->drawable];
+			mtl.inflight++;
+			[cb addCompletedHandler:^(id<MTLCommandBuffer> done)
+			{
+				MTL_Error(done);
+				pthread_mutex_lock(&mtl.lock);
+				mtl.inflight--;
+				pthread_cond_broadcast(&mtl.cond);
+				pthread_mutex_unlock(&mtl.lock);
+			}];
+			[cb commit];
+		}
 		img->drawable = nil;	//(tex stays, as the last command buffer may still be drawing to it)
 		img->acquired = false;
+		pthread_mutex_unlock(&mtl.lock);
 		now = MTL_NaturalSize(sc->surface);
 	}
 	if (now.width != sc->natural.width || now.height != sc->natural.height)

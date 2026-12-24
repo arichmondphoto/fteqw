@@ -5602,7 +5602,7 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 	{
 		VkCommandBufferBeginInfo begininf = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 		VkCommandBufferInheritanceInfo inh = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
-		begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT | (targ->nested?0:VK_CBUF_SIMPLE);
 		begininf.pInheritanceInfo = &inh;
 		inh.renderPass = VK_NULL_HANDLE;	//unused
 		inh.subpass = 0;					//unused
@@ -5754,6 +5754,7 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		r_refdef.vrect.width = max(1, vid.fbvwidth*bs->portalfboscale);
 		r_refdef.vrect.height = max(1, vid.fbvheight*bs->portalfboscale);
 		VKBE_RT_Gen(&shaderstate.rt_reflection, NULL, r_refdef.vrect.width, r_refdef.vrect.height, false, RT_IMAGEFLAGS);
+		shaderstate.rt_reflection.nested = true;
 		VKBE_RT_Begin(&shaderstate.rt_reflection);
 		R_DrawPortal(batch, cl.worldmodel->batches, NULL, 1);
 		VKBE_RT_End(&shaderstate.rt_reflection);
@@ -5773,6 +5774,7 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 			r_refdef.vrect.width = vid.fbvwidth/2;
 			r_refdef.vrect.height = vid.fbvheight/2;
 			VKBE_RT_Gen(&shaderstate.rt_refraction, NULL, r_refdef.vrect.width, r_refdef.vrect.height, false, RT_IMAGEFLAGS);
+			shaderstate.rt_refraction.nested = true;
 			VKBE_RT_Begin(&shaderstate.rt_refraction);
 			R_DrawPortal(batch, cl.worldmodel->batches, NULL, ((bs->flags & SHADER_HASREFRACTDEPTH)?3:2));	//fixme
 			VKBE_RT_End(&shaderstate.rt_refraction);
@@ -8458,7 +8460,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 	}
 
 	cbuf = VK_AllocFrameCBuf();
-	begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	begininf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT|VK_CBUF_SIMPLE;
 	begininf.pInheritanceInfo = &inh;
 	vkBeginCommandBuffer(cbuf, &begininf);
 	if (r_profile.ival)

@@ -2142,7 +2142,7 @@ void *VK_FencedBegin(void (*passed)(void *work), size_t worksize)
 	cbai.commandBufferCount = 1;
 	VkAssert(vkAllocateCommandBuffers(vk.device, &cbai, &w->cbuf));
 	DebugSetName(VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)w->cbuf, "VK_FencedBegin");
-	cmdinf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	cmdinf.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT|VK_CBUF_SIMPLE;
 	cmdinf.pInheritanceInfo = &cmdinh;
 	vkBeginCommandBuffer(w->cbuf, &cmdinf);
 
@@ -3137,6 +3137,7 @@ static qboolean VK_R_RenderScene_Cubemap(struct vk_rendertarg *fb)
 		if (!(facemask & (1<<i)))
 			continue;
 
+		rtc->face[i].nested = true;
 		VKBE_RT_Begin(&rtc->face[i]);
 
 		r_refdef.fov_x = 90;
@@ -3191,6 +3192,7 @@ static qboolean VK_R_RenderScene_Cubemap(struct vk_rendertarg *fb)
 	VectorCopy(saveorg, r_refdef.vieworg);
 	r_refdef.stereomethod = osm;
 
+	fb->nested = true;
 	VKBE_RT_Begin(fb);
 
 	r_refdef.flipcull = 0;
@@ -3236,6 +3238,7 @@ void VK_R_RenderEye(texid_t image, const pxrect_t *viewport, const vec4_t fovove
 	rt = &postproc[postproc_buf++%countof(postproc)];
 	rt->rpassflags |= RP_VR;
 	VKBE_RT_Gen(rt, image?image->vkimage:NULL, 320, 200, false, RT_IMAGEFLAGS);
+	rt->nested = true;
 	VKBE_RT_Begin(rt);
 
 
@@ -3288,6 +3291,7 @@ static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, q
 	rt = &postproc[postproc_buf++%countof(postproc)];
 	rt->rpassflags = 0;
 	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
+	rt->nested = false;
 	VKBE_RT_Begin(rt);
 	rect->x = 0;
 	rect->y = 0;
@@ -3506,7 +3510,10 @@ void	VK_R_RenderView				(void)
 		VK_SetupViewPortProjection(false, NULL, NULL, NULL);
 
 		if (rt != rtscreen)
+		{
+			rt->nested = true;	//water etc draws its reflections as it comes to them.
 			VKBE_RT_Begin(rt);
+		}
 		else
 		{
 			VkViewport vp[1];
@@ -5056,6 +5063,7 @@ static qboolean VK_RT_Script_Start(unsigned int w, unsigned int h, image_t *colo
 		vk_rt_script.mrtcopytexture[m] = (m < nummrt)?mrttex[m]:NULL;
 	vk_rt_script.depthcopytexture = depthtex;
 	vk_rt_script.preloadtexture = !!colourtex;	//drawing composites on top of whatever was there before, like gl.
+	vk_rt_script.nested = true;
 	VKBE_RT_Begin(&vk_rt_script);
 	vk_rt_script_active = true;
 
