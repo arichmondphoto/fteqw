@@ -192,6 +192,7 @@ struct mtlbinding
 	unsigned int ended;			//recorded but not submitted yet
 	unsigned int total;
 	bool committed;
+	bool solo;					//can't be shared, and gets sent as soon as it's submitted
 	NSMutableArray<FTEFence*> *fences;	//to signal when it finishes
 	FTESemaphore *sem;
 	uint64_t semvalue;
@@ -276,6 +277,7 @@ static struct
 	FTEBatch *joinable;		//what the next command buffer may be added to
 	FTEBatch *pending;		//submitted by the game, but held back in case there's more to come
 	unsigned int numopen;	//how many the main thread is recording
+	unsigned int numsimple;	//how many of those are simple ones
 
 	//r_profile
 	id<MTLCounterSampleBuffer> samples;
@@ -600,7 +602,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateDevice(VkPhysicalDevice gpu, con
 		mtl.inflight = 0;
 		mtl.mainthread = pthread_self();
 		mtl.joinable = mtl.pending = nil;
-		mtl.numopen = 0;
+		mtl.numopen = mtl.numsimple = 0;
 		mtl.nextsample = 0;
 		if (@available(macOS 11.0, *))
 		{
@@ -613,7 +615,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateDevice(VkPhysicalDevice gpu, con
 						cd.storageMode = MTLStorageModeShared;
 						cd.sampleCount = MTL_MAXSAMPLES;
 						mtl.samples = [mtl.dev newCounterSampleBufferWithDescriptor:cd error:&err];
+						if (!mtl.samples)
+							Con_Printf(CON_WARNING"Metal: no gpu timings for r_profile: %s\n", err.localizedDescription.UTF8String);
 					}
+			if (!mtl.samples && !err)
+				Con_DPrintf("Metal: this gpu can't time its passes, so r_profile won't have gpu timings\n");
 		}
 		mtl.zeros = [mtl.dev newBufferWithLength:65536*sizeof(vec4_t) options:MTLResourceStorageModeShared];
 		memset(mtl.zeros.contents, 0, mtl.zeros.length);
@@ -1392,6 +1398,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_ResetCommandBuffer(VkCommandBuffer cbu
 //get recorded into a shared one where possible. the rules:
 //	a simple command buffer (VK_CBUF_SIMPLE) may join the last batch, if nothing else is being recorded into that.
 //	anything else (the scene, the screen) starts its own batch, as others get recorded and submitted while it's still going.
+//	something that turns up partway through a simple one (a texture getting loaded when it's first needed) can't join anything. it's sent by itself,
+//		ahead of the batch that it interrupted, which is where it's needed.
 //	once something in a different batch has ended, nothing more may join the older one. so batches can be sent in the order that the game submits them.
 static FTEBatch *MTL_JoinBatch(__unsafe_unretained FTECmd *c)
 {
@@ -1404,11 +1412,16 @@ static FTEBatch *MTL_JoinBatch(__unsafe_unretained FTECmd *c)
 	{
 		b = [FTEBatch new];
 		b->fences = [NSMutableArray new];
+		b->solo = !shareable || mtl.numsimple;
 	}
 	b->open++;
 	b->total++;
 	if (shareable)
+	{
 		mtl.numopen++;
+		if (c->simple)
+			mtl.numsimple++;
+	}
 	pthread_mutex_unlock(&mtl.lock);
 	if (!b->cb)
 	{	//unretained: the game already keeps everything alive until the gpu has finished with it.
@@ -1496,8 +1509,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_EndCommandBuffer(VkCommandBuffer cbuf)
 	if (c->pool->mainqueue && pthread_equal(pthread_self(), mtl.mainthread))
 	{
 		mtl.numopen--;
+		if (c->simple)
+			mtl.numsimple--;
 		//(the frame itself is the outermost, and gets sent as soon as it's submitted)
-		mtl.joinable = (c->simple || mtl.numopen)?c->batch:nil;
+		if (!c->batch->solo)
+			mtl.joinable = (c->simple || mtl.numopen)?c->batch:nil;
 	}
 	pthread_mutex_unlock(&mtl.lock);
 	return VK_SUCCESS;
@@ -2151,15 +2167,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetQueryPoolResults(VkDevice dev, VkQu
 	{
 		@autoreleasepool
 		{
-			NSData *d = [mtl.samples resolveCounterRange:NSMakeRange(0, MTL_MAXSAMPLES)];
-			const MTLCounterResultTimestamp *ts = d.bytes;
 			for (first /= 2, num /= 2; num --> 0 && first < p->count; first++, start = (uint64_t*)((char*)start + stride*2))
 			{
 				id o = p->timed[first];
 				uint64_t total = 0, last = 0;
 				end = (uint64_t*)((char*)start + stride);
 				start[0] = start[1] = end[0] = end[1] = 0;
-				if (o == [NSNull null] || !ts)
+				if (o == [NSNull null])
 					continue;
 				{
 					FTETimed *t = o;
@@ -2167,7 +2181,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetQueryPoolResults(VkDevice dev, VkQu
 						continue;
 					for (i = 0; i < t->num; i++)
 					{
-						uint64_t a = ts[t->first[i]].timestamp, b = ts[t->first[i]+1].timestamp;
+						//(one pair at a time, as asking for any that were never written gets nothing at all)
+						NSData *d = [mtl.samples resolveCounterRange:NSMakeRange(t->first[i], 2)];
+						const MTLCounterResultTimestamp *ts = d.bytes;
+						uint64_t a, b;
+						if (!ts)
+							continue;
+						a = ts[0].timestamp;
+						b = ts[1].timestamp;
 						if (a == MTLCounterErrorValue || b == MTLCounterErrorValue || b < a)
 							continue;	//(passes that drew nothing don't have any)
 						total += b-a;
@@ -2298,6 +2319,8 @@ static void MTL_Error(id<MTLCommandBuffer> cb)
 //hands a batch to the gpu. call with the lock held.
 static void MTL_Commit(FTEBatch *b)
 {
+	if (b->committed)
+		return;	//can't happen, but metal aborts if it did.
 	b->committed = true;
 	mtl.inflight++;
 	if (mtl.joinable == b)
@@ -2327,6 +2350,7 @@ static void MTL_FlushPending(void)
 	@autoreleasepool
 	{
 		pthread_mutex_lock(&mtl.lock);
+		mtl.joinable = nil;	//the submission thread might not have caught up yet. this lets it send the last one when it does.
 		if (mtl.pending && !mtl.pending->open && !mtl.pending->ended)
 			MTL_Commit(mtl.pending);
 		pthread_mutex_unlock(&mtl.lock);
@@ -2369,18 +2393,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_QueueSubmit(VkQueue q, uint32_t num, c
 					[b->fences addObject:fence];
 					fence = nil;
 				}
-				if (!c->pool->mainqueue)
+				if (b->solo)
 				{
 					MTL_Commit(b);
 					continue;
 				}
-				if (mtl.pending && mtl.pending != b && !mtl.pending->open)
+				if (mtl.pending && mtl.pending != b && !mtl.pending->open && !mtl.pending->ended)
 					MTL_Commit(mtl.pending);	//everything in it was submitted before this
-				//(if it's still open then this was made partway through something that shares a batch with older work, like a texture that got
-				//loaded when something first needed it. that has to go first, so just leave the older one waiting)
 				if (!b->open && !b->ended && mtl.joinable != b)
 					MTL_Commit(b);	//nothing else can be added.
-				else if (!mtl.pending || !mtl.pending->open)
+				else
 					mtl.pending = b;
 			}
 		}

@@ -1,14 +1,15 @@
 # Renderers
 
-The game can draw with **Vulkan** or **OpenGL**. They're made to look the same, except that lit and volumetric fog need Vulkan.
+The game can draw with **Vulkan** or **OpenGL**, and on Macs also with **Metal**. They're made to look the same, except that OpenGL has no lit or volumetric fog.
 
-| | Vulkan (default) | OpenGL |
-|---|---|---|
-| macOS, Linux, Windows | Yes | Yes |
-| Bloom, ambient occlusion, normal maps | Yes | Yes |
-| Standard fog | Yes | Yes |
-| Lit and volumetric fog | Yes | No |
-| Present skipping | Yes | No |
+| | Vulkan (default) | Metal | OpenGL |
+|---|---|---|---|
+| Runs on | macOS, Linux, Windows | macOS | macOS, Linux, Windows |
+| Bloom, ambient occlusion, normal maps | Yes | Yes | Yes |
+| Standard fog | Yes | Yes | Yes |
+| Lit and volumetric fog | Yes | Yes | No |
+| Present skipping | Yes | Yes | No |
+| Mods with their own Vulkan shaders | Yes | No | No |
 
 **To switch:** choose one in **Options > Video Options > Renderer**, then **Apply Settings**. Or in the console:
 
@@ -17,7 +18,7 @@ vid_renderer gl
 vid_restart
 ```
 
-Use `vk` for Vulkan.
+Use `vk` for Vulkan, or `metal` for Metal.
 
 **If the game won't start in one of them,** choose the other when you launch it:
 
@@ -27,11 +28,15 @@ Use `vk` for Vulkan.
 
 On Windows, add `+set vid_renderer gl` to the end of the shortcut's target.
 
+## Metal
+
+On a Mac, Vulkan runs through a translator called MoltenVK. The Metal renderer does without it and talks to the Mac's graphics directly. It's new and still being tested, so Vulkan is the default.
+
 ## Present skipping
 
 `vk_presentskip` is for Macs. macOS normally makes the game wait for the screen, which limits the frame rate. With present skipping on, the game never waits, and the screen always shows the newest finished frame. That gives higher frame rates and less delay.
 
 - It's on by default on Macs, and off elsewhere. Linux and Windows don't need it: turning VSync off is enough.
-- It needs Vulkan, with VSync off (`vid_vsync 0`).
+- It needs Vulkan or Metal, with VSync off (`vid_vsync 0`).
 - To change it, type `vk_presentskip 0` or `1`, then `vid_restart`.
 - It makes the computer work as hard as it can. For a cooler, quieter laptop, set a limit such as `cl_maxfps 120`.
