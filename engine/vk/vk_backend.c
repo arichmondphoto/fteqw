@@ -1758,6 +1758,8 @@ static void T_Gen_CurrentRender(void)
 	if (!src)
 		return;
 
+	if (!VK_InterruptPass(rt, img->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
+		return;	//can't interrupt this pass without losing its depth. make do with the previous copy, just this once.
 	vkCmdEndRenderPass(rt->cbuf);
 
 	//the layout rt->colour is left in by the pass we just ended (see VK_GetRenderPass). the resume pass expects the same.
@@ -5081,6 +5083,8 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 	depth_imginfo = colour_imginfo;
 	depth_imginfo.format = vk.depthformat;
 	depth_imginfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	if (targ->rpassflags&RP_TILEDEPTH)
+		depth_imginfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 	if (targ->rpassflags&RP_MULTISAMPLE)
 	{
 		mscolour_imginfo = colour_imginfo;
@@ -5096,7 +5100,10 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 		memset(&targ->colour.mem, 0, sizeof(targ->colour.mem));
 	else
 		VK_AllocateBindImageMemory(&targ->colour, true);
-	VK_AllocateBindImageMemory(&targ->depth, true);
+	if (targ->rpassflags&RP_TILEDEPTH)
+		VK_AllocateBindTileMemory(&targ->depth);
+	else
+		VK_AllocateBindImageMemory(&targ->depth, true);
 
 	for (m = 0; m < nummrt; m++)
 	{	//extra colour targets, identical to the main one.
@@ -5652,6 +5659,7 @@ void VKBE_RT_Begin(struct vk_rendertarg *targ)
 	VKBE_SelectMode(shaderstate.mode);
 
 	vkCmdBeginRenderPass(vk.rendertarg->cbuf, &targ->restartinfo, VK_SUBPASS_CONTENTS_INLINE);
+	targ->discards = targ->restartinfo.clearValueCount && (targ->rpassflags&RP_DISCARD);
 	//future reuse shouldn't clear stuff
 	if (targ->restartinfo.clearValueCount)
 	{
@@ -6565,6 +6573,11 @@ static void VK_TerminateShadowMap(void)
 	}
 }
 
+//asked before anything gets set up for it: if this pass can't be interrupted without losing its depth then the light has to wait for the next frame.
+qboolean VKBE_CanShadowmap(void)
+{
+	return VK_InterruptPass(vk.rendertarg, true);
+}
 qboolean VKBE_BeginShadowmap(qboolean isspot, uint32_t width, uint32_t height)
 {
 	struct shadowmaps_s *shad = &shaderstate.shadow[isspot];
@@ -6973,7 +6986,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	mesh = R_SSAO_Mesh();
 
 	//occlusion
-	ssao_rt[0].rpassflags = 0;
+	ssao_rt[0].rpassflags = RP_TILEDEPTH;
 	VKBE_RT_Gen(&ssao_rt[0], NULL, w, h, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(&ssao_rt[0]);
 	aoshader->defaulttextures->base = &ssao_prepass.q_depth;
@@ -6985,7 +6998,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	//blur it horizontally, then vertically, without blurring across depth discontinuities.
 	for (i = 1; i <= 2; i++)
 	{
-		ssao_rt[i].rpassflags = 0;
+		ssao_rt[i].rpassflags = RP_TILEDEPTH;
 		VKBE_RT_Gen(&ssao_rt[i], NULL, w, h, false, RT_IMAGEFLAGS);
 		VKBE_RT_Begin(&ssao_rt[i]);
 		blurshader->defaulttextures->base = &ssao_rt[i-1].q_colour;

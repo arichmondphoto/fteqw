@@ -275,6 +275,7 @@ struct vk_rendertarg
 	uint32_t height;
 
 	uint32_t rpassflags;
+	qboolean discards;		//the pass that's currently active won't store its depth, so can't be ended and resumed without losing it. see VK_InterruptPass.
 	qboolean depthcleared;	//starting a new gameview needs cleared depth relative to other views, but the first probably won't.
 
 	VkRenderPassBeginInfo restartinfo;
@@ -492,7 +493,9 @@ extern struct vulkaninfo_s
 #define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
 #define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
 #define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
-	VkRenderPass renderpass[1u<<10];
+#define RP_DISCARD		(1u<<10)	//the depth (and the msaa colour) isn't needed once the pass ends, so don't write it to memory. ignored for RP_RESUME and RP_DEPTHONLY.
+#define RP_TILEDEPTH	(1u<<11)	//our own offscreen target: nothing ever reads its depth nor resumes it, so it's a transient image that needn't have any memory. implies RP_DISCARD.
+	VkRenderPass renderpass[1u<<12];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 
@@ -607,6 +610,7 @@ struct vk_shadowbuffer *VKBE_GenerateShadowBuffer(vecV_t *verts, int numverts, i
 void VKBE_DestroyShadowBuffer(struct vk_shadowbuffer *buf);
 void VKBE_RenderShadowBuffer(struct vk_shadowbuffer *buf);
 void VKBE_SetupForShadowMap(dlight_t *dl, int texwidth, int texheight, float shadowscale);
+qboolean VKBE_CanShadowmap(void);
 qboolean VKBE_BeginShadowmap(qboolean isspot, uint32_t width, uint32_t height);
 void VKBE_BeginShadowmapFace(void);
 void VKBE_DoneShadows(void);
@@ -625,6 +629,7 @@ qboolean VK_AllocatePoolMemory(uint32_t pooltype, VkDeviceSize memsize, VkDevice
 void VK_ReleasePoolMemory(vk_poolmem_t *mem);
 qboolean VK_AllocateImageMemory(VkImage image, qboolean dedicated, vk_poolmem_t *mem);	//dedicated should normally be TRUE for render targets
 qboolean VK_AllocateBindImageMemory(vk_image_t *image, qboolean dedicated);	//dedicated should normally be TRUE for render targets
+qboolean VK_AllocateBindTileMemory(vk_image_t *image);	//for transient attachments: only exists inside the gpu's tile memory, where supported.
 struct stagingbuf
 {
 	VkBuffer buf;
@@ -664,6 +669,8 @@ qboolean	VK_SCR_UpdateScreen			(void);
 
 void	VKBE_RenderToTextureUpdate2d(qboolean destchanged);
 VkRenderPass VK_GetRenderPass(int pass);
+qboolean VK_InterruptPass(struct vk_rendertarg *rt, qboolean canskip);
+int VK_DiscardDepth(void);
 
 //improved rgb get that calls the callback when the data is actually available. used for video capture.
 void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, qintptr_t bytestride, size_t width, size_t height, enum uploadfmt fmt));
