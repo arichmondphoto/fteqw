@@ -31,7 +31,7 @@ float in_sensitivityscale = 1;
 static cvar_t	cl_movement = CVARD("cl_movement","1", "Specifies whether to send movement sequence info over DPP7 protocols (other protocols are unaffected). Unlike cl_nopred, this can result in different serverside behaviour.");
 #endif
 
-cvar_t	cl_nodelta = CVAR("cl_nodelta","0");
+cvar_t	cl_nodelta = CVARD("cl_nodelta","0", "Ask the server for complete updates, rather than only what changed. Uses far more bandwidth. For testing.");
 
 cvar_t	cl_c2sdupe = CVARD("cl_c2sdupe", "0", "Send duplicate copies of packets to the server. This avoids extra latency caused by packetloss, but could also make the problem worse.");
 cvar_t	cl_c2spps = CVARD("cl_c2spps", "0", "Reduces outgoing packet rates by dropping up to a third of outgoing packets.");
@@ -46,12 +46,12 @@ cvar_t	cl_fastaccel = CVARD("cl_fastaccel", "1", "Begin moving at full speed ins
 extern cvar_t cl_rollspeed;
 static cvar_t cl_sendchatstate = CVARD("cl_sendchatstate", "1", "Announce your chat state to the server in a privacy-violating kind of way. This allows other players to see your afk/at-console status.");
 
-cvar_t	cl_prydoncursor = CVAR("cl_prydoncursor", "");	//for dp protocol
-cvar_t	cl_instantrotate = CVARF("cl_instantrotate", "1", CVAR_SEMICHEAT);
-cvar_t in_xflip = CVAR("in_xflip", "0");
+cvar_t	cl_prydoncursor = CVARD("cl_prydoncursor", "", "Aim with an on-screen cursor instead of turning, for mods that support it. Blank leaves it up to the mod.");	//for dp protocol
+cvar_t	cl_instantrotate = CVARFD("cl_instantrotate", "1", CVAR_SEMICHEAT, "Make the rotate command turn you at once, rather than over several frames.");
+cvar_t in_xflip = CVARD("in_xflip", "0", "Swap left and right for the mouse and movement keys.");
 cvar_t in_vraim = CVARD("in_vraim", "1", "When set to 1, the 'view' angle sent to the server is controlled by your vr headset instead of separately. This is for fallback behaviour and blocks mouse+joy+gamepad aiming.");
 
-cvar_t	prox_inmenu = CVAR("prox_inmenu", "0");
+cvar_t	prox_inmenu = CVARD("prox_inmenu", "0", "Send movement keys to a Qizmo proxy's menu rather than moving.");
 
 usercmd_t cl_pendingcmd[MAX_SPLITS];
 
@@ -1183,17 +1183,17 @@ void CL_ProxyMenuHooks(void)
 
 //==========================================================================
 
-cvar_t	cl_upspeed = CVARF("cl_upspeed","400", CVAR_ARCHIVE);
-cvar_t	cl_forwardspeed = CVARF("cl_forwardspeed","400", CVAR_ARCHIVE);
+cvar_t	cl_upspeed = CVARFD("cl_upspeed","400", CVAR_ARCHIVE, "How fast you swim up and down.");
+cvar_t	cl_forwardspeed = CVARFD("cl_forwardspeed","400", CVAR_ARCHIVE, "How fast you run forwards. Servers limit it, normally to 320.");
 cvar_t	cl_backspeed = CVARFD("cl_backspeed","", CVAR_ARCHIVE, "The base speed that you move backwards at. If empty, uses the value of cl_forwardspeed instead.");
-cvar_t	cl_sidespeed = CVARF("cl_sidespeed","400", CVAR_ARCHIVE);
+cvar_t	cl_sidespeed = CVARFD("cl_sidespeed","400", CVAR_ARCHIVE, "How fast you run sideways. Servers limit it, normally to 320.");
 
-cvar_t	cl_movespeedkey = CVAR("cl_movespeedkey","2.0");
+cvar_t	cl_movespeedkey = CVARD("cl_movespeedkey","2.0", "Multiplies your speed while +speed is held.");
 
-cvar_t	cl_yawspeed = CVAR("cl_yawspeed","140");
-cvar_t	cl_pitchspeed = CVAR("cl_pitchspeed","150");
+cvar_t	cl_yawspeed = CVARD("cl_yawspeed","140", "How fast the turning keys turn you, in degrees per second.");
+cvar_t	cl_pitchspeed = CVARD("cl_pitchspeed","150", "How fast the look up and down keys turn you, in degrees per second.");
 
-cvar_t	cl_anglespeedkey = CVAR("cl_anglespeedkey","1.5");
+cvar_t	cl_anglespeedkey = CVARD("cl_anglespeedkey","1.5", "Multiplies the turning keys' speed while +speed is held.");
 
 
 #define GATHERBIT(bname,bit)	do{if (bname.state[pnum] & 3)	{bits |=   (1u<<(bit));} bname.state[pnum]	&= ~2;}while(0)

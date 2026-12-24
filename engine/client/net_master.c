@@ -852,8 +852,8 @@ void SV_Master_Shutdown (void)
 
 //the number of servers should be limited only by memory.
 
-cvar_t slist_cacheinfo = CVAR("slist_cacheinfo", "0");	//this proves dangerous, memory wise.
-cvar_t slist_writeserverstxt = CVAR("slist_writeservers", "1");
+cvar_t slist_cacheinfo = CVARD("slist_cacheinfo", "0", "Keep every server's full details, rather than only the selected one's. 2 fetches them all.");	//this proves dangerous, memory wise.
+cvar_t slist_writeserverstxt = CVARD("slist_writeservers", "1", "Save your favourite servers.");
 
 static void MasterInfo_RemoveAllPlayers(void);
 

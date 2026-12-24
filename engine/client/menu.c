@@ -693,8 +693,8 @@ void M_Menu_ModelViewer_c(int argn, const char *partial, struct xcommandargcompl
 
 void M_ConfigureNetSubsystem(void);
 
-cvar_t m_helpismedia = CVAR("m_helpismedia", "0");
-cvar_t m_preset_chosen = CVARF("m_preset_chosen", "0", CVAR_ARCHIVE);
+cvar_t m_helpismedia = CVARD("m_helpismedia", "0", "Make the main menu's Help item open the media player.");
+cvar_t m_preset_chosen = CVARFD("m_preset_chosen", "0", CVAR_ARCHIVE, "Set once you've picked a graphics preset. Until then, the menu highlights the presets.");
 
 //=============================================================================
 /* Support Routines */

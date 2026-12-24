@@ -12,7 +12,7 @@
 
 extern qboolean mouse_active;
 
-static cvar_t m_filter = CVARF("m_filter", "0", CVAR_ARCHIVE);
+static cvar_t m_filter = CVARFD("m_filter", "0", CVAR_ARCHIVE, "Smooth the mouse by averaging it with the previous frame. 0 is off, 1 is a full average. Adds a little lag.");
 static cvar_t m_forcewheel = CVARD("m_forcewheel", "1", "0: ignore mousewheels in apis where it is abiguous.\n1: Use mousewheel when it is treated as a third axis. Motion above a threshold is ignored, to avoid issues with an unknown threshold.\n2: Like 1, but excess motion is retained. The threshold specifies exact z-axis distance per notice.");
 static cvar_t m_forcewheel_threshold = CVARD("m_forcewheel_threshold", "32", "Mousewheel graduations smaller than this will not trigger mousewheel deltas.");
 static cvar_t m_touchstrafe = CVARAFD("m_touchstrafe", "0", "m_strafeonright", CVAR_ARCHIVE, "0: entire screen changes angles only.\n1: right hand side controls strafing.\n2:left hand side strafes.");
@@ -109,7 +109,7 @@ static cvar_t	joy_anglesens[3] =
 };
 static cvar_t	joy_movesens[3] =
 {
-	CVAR("joyforwardsensitivity", "1.0"),
+	CVARD("joyforwardsensitivity", "1.0", "How fast the gamepad moves you forwards."),
 	CVAR("joysidesensitivity", "1.0"),
 	CVAR("joyupsensitivity", "1.0")
 };
@@ -123,7 +123,7 @@ static cvar_t	joy_anglethreshold[3] =
 };
 static cvar_t	joy_movethreshold[3] =
 {
-	CVAR("joyforwardthreshold", "0.17"),//7849/32767 (left thumb)
+	CVARD("joyforwardthreshold", "0.17", "How far the gamepad's stick has to move forwards or back before it counts, from 0 to 1."),//7849/32767 (left thumb)
 	CVAR("joysidethreshold", "0.17"),	//7849/32767 (left thumb)
 	CVAR("joyupthreshold", "0.118"),	//30/255	 (trigger)
 };

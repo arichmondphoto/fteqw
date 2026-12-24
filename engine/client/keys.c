@@ -57,7 +57,7 @@ char *releasecommand[K_MAX][MAX_INDEVS];	//this is the console command to be inv
 qbyte releasecommandlevel[K_MAX][MAX_INDEVS];	//and this is the cbuf level it is to be run at.
 
 extern cvar_t con_displaypossibilities;
-cvar_t con_echochat = CVAR("con_echochat", "0");
+cvar_t con_echochat = CVARD("con_echochat", "0", "Also show chat exactly as you typed it into the console.");
 extern cvar_t cl_chatmode;
 
 static int KeyModifier (unsigned int shift, unsigned int alt, unsigned int ctrl, unsigned int devbit)

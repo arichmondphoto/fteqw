@@ -58,18 +58,18 @@ static void QDECL rulesetcallback(cvar_t *var, char *oldval)
 	Validation_Apply_Ruleset();
 }
 
-cvar_t allow_f_version		= CVAR("allow_f_version", "1");
-cvar_t allow_f_server		= CVAR("allow_f_server", "1");
-cvar_t allow_f_skins		= CVAR("allow_f_skins", "1");
+cvar_t allow_f_version		= CVARD("allow_f_version", "1", "Reply when someone types f_version, with your game's version.");
+cvar_t allow_f_server		= CVARD("allow_f_server", "1", "Reply when someone types f_server, with the server you're on.");
+cvar_t allow_f_skins		= CVARD("allow_f_skins", "1", "Reply when someone types f_skins, with how brightly you draw other players' skins.");
 cvar_t allow_f_ruleset		= CVAR("allow_f_ruleset", "1");
-cvar_t allow_f_scripts		= CVAR("allow_f_scripts", "1");
+cvar_t allow_f_scripts		= CVARD("allow_f_scripts", "1", "Reply when someone types f_scripts, with which scripted movement you allow.");
 #ifdef HAVE_LEGACY
 cvar_t allow_f_modified		= CVAR("allow_f_modified", "1");
-cvar_t allow_f_fakeshaft	= CVAR("allow_f_fakeshaft", "1");
+cvar_t allow_f_fakeshaft	= CVARD("allow_f_fakeshaft", "1", "Reply when someone types f_fakeshaft, with your cl_truelightning setting.");
 cvar_t auth_validateclients	= CVAR("auth_validateclients", "1");
 #endif
-cvar_t allow_f_system		= CVAR("allow_f_system", "0");
-cvar_t allow_f_cmdline		= CVAR("allow_f_cmdline", "0");
+cvar_t allow_f_system		= CVARD("allow_f_system", "0", "Reply when someone types f_system, saying it isn't supported.");
+cvar_t allow_f_cmdline		= CVARD("allow_f_cmdline", "0", "Reply when someone types f_cmdline, saying it isn't supported.");
 cvar_t ruleset			= CVARCD("ruleset", "none", rulesetcallback, "Known rulesets are:\nnone: no explicit rules, all 'minor cheats' are allowed.\nstrict: equivelent to the smackdown ruleset. Note that this will block certain graphical enhancements too.");
 
 #ifdef HAVE_LEGACY

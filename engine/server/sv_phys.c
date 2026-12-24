@@ -42,19 +42,19 @@ solid_edge items only clip against bsp models.
 
 */
 
-cvar_t	sv_maxvelocity = CVAR("sv_maxvelocity","10000");
+cvar_t	sv_maxvelocity = CVARD("sv_maxvelocity","10000", "The fastest that anything can move.");
 
-cvar_t	sv_gravity			 = CVAR( "sv_gravity", "800");
-cvar_t	sv_stopspeed		 = CVAR( "sv_stopspeed", "100");
-cvar_t	sv_maxspeed			 = CVAR( "sv_maxspeed", "320");
-cvar_t	sv_spectatormaxspeed = CVAR( "sv_spectatormaxspeed", "500");
-cvar_t	sv_accelerate		 = CVAR( "sv_accelerate", "10");
-cvar_t	sv_airaccelerate	 = CVAR( "sv_airaccelerate", "0.7");
-cvar_t	sv_wateraccelerate	 = CVAR( "sv_wateraccelerate", "10");
-cvar_t	sv_friction			 = CVAR( "sv_friction", "4");
-cvar_t	sv_waterfriction	 = CVAR( "sv_waterfriction", "4");
+cvar_t	sv_gravity			 = CVARD( "sv_gravity", "800", "Gravity. 800 is normal.");
+cvar_t	sv_stopspeed		 = CVARD( "sv_stopspeed", "100", "Below this speed, friction stops players as if they were moving this fast.");
+cvar_t	sv_maxspeed			 = CVARD( "sv_maxspeed", "320", "The fastest players can run.");
+cvar_t	sv_spectatormaxspeed = CVARD( "sv_spectatormaxspeed", "500", "The fastest spectators can fly.");
+cvar_t	sv_accelerate		 = CVARD( "sv_accelerate", "10", "How quickly players get up to speed on the ground.");
+cvar_t	sv_airaccelerate	 = CVARD( "sv_airaccelerate", "0.7", "How quickly players change speed in the air.");
+cvar_t	sv_wateraccelerate	 = CVARD( "sv_wateraccelerate", "10", "How quickly players get up to speed in water.");
+cvar_t	sv_friction			 = CVARD( "sv_friction", "4", "How quickly players slow down on the ground.");
+cvar_t	sv_waterfriction	 = CVARD( "sv_waterfriction", "4", "How quickly players slow down in water.");
 cvar_t	sv_wallfriction		 = CVARD( "sv_wallfriction", "1", "Additional friction when running into walls");
-cvar_t	sv_gameplayfix_noairborncorpse		= CVAR(  "sv_gameplayfix_noairborncorpse", "0");
+cvar_t	sv_gameplayfix_noairborncorpse		= CVARD(  "sv_gameplayfix_noairborncorpse", "0", "Make things that were resting on a corpse fall when it goes.");
 cvar_t	sv_gameplayfix_multiplethinks		= CVARAD("sv_gameplayfix_multiplethinks", "1", /*dp*/"sv_gameplayfix_multiplethinksperframe", "Enables multiple thinks per entity per frame so small nextthink times are accurate. QuakeWorld mods expect a value of 1, while NQ expects 0.");
 cvar_t	sv_gameplayfix_stepdown				= CVARD( "sv_gameplayfix_stepdown", "0", "Attempt to step down steps, instead of only up them. Affects non-predicted movetype_walk.");
 cvar_t	sv_gameplayfix_bouncedownslopes		= CVARD( "sv_gameplayfix_grenadebouncedownslopes", "0", "MOVETYPE_BOUNCE speeds are calculated relative to the impacted surface, instead of the vertical, reducing the chance of grenades just sitting there on slopes.");
@@ -64,8 +64,8 @@ cvar_t	sv_gameplayfix_trappedwithin		= CVARD( "sv_gameplayfix_trappedwithin", "0
 cvar_t	sv_gameplayfix_spawnbeforethinks	= CVARD( "sv_gameplayfix_spawnbeforethinks", "0", "Fixes an issue where player thinks (including Pre+Post) can be called before PutClientInServer. Unfortunately at least one mod depends upon PreThink being called first in order to correctly determine spawn positions.");
 #endif
 cvar_t	dpcompat_noretouchground	= CVARD( "dpcompat_noretouchground", "0", "Prevents entities that are already standing on an entity from touching the same entity again.");
-cvar_t	sv_sound_watersplash = CVAR( "sv_sound_watersplash", "misc/h2ohit1.wav");
-cvar_t	sv_sound_land		 = CVAR( "sv_sound_land", "demon/dland2.wav");
+cvar_t	sv_sound_watersplash = CVARD( "sv_sound_watersplash", "misc/h2ohit1.wav", "The sound of things entering and leaving water. Blank is silent.");
+cvar_t	sv_sound_land		 = CVARD( "sv_sound_land", "demon/dland2.wav", "The sound of monsters landing. Blank is silent.");
 cvar_t	sv_stepheight		 = CVARAFD("pm_stepheight", "",	/*dp*/"sv_stepheight", CVAR_SERVERINFO, "If empty, the value "STRINGIFY(PM_DEFAULTSTEPHEIGHT)" will be used instead. This is the size of the step you can step up or down.");
 extern cvar_t sv_nqplayerphysics;
 

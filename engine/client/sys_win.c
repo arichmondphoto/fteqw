@@ -1022,8 +1022,8 @@ static struct
 	BOOL (WINAPI *pUnhookWindowsHookEx) (HHOOK hhk);
 } winkeys;
 
-cvar_t	sys_disableWinKeys = CVAR("sys_disableWinKeys", "0");
-cvar_t	sys_disableTaskSwitch = CVARF("sys_disableTaskSwitch", "0", CVAR_NOTFROMSERVER);	// please don't encourage people to use this...
+cvar_t	sys_disableWinKeys = CVARD("sys_disableWinKeys", "0", "Block the Windows keys while playing. Windows only.");
+cvar_t	sys_disableTaskSwitch = CVARFD("sys_disableTaskSwitch", "0", CVAR_NOTFROMSERVER, "Block alt+tab while playing. Windows only.");	// please don't encourage people to use this...
 
 LRESULT CALLBACK LowLevelKeyboardProc (INT nCode, WPARAM wParam, LPARAM lParam)
 {

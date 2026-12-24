@@ -32,8 +32,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 extern cvar_t r_shadow_bumpscale_basetexture;
 extern cvar_t r_replacemodels;
 extern cvar_t r_lightmap_average;
-cvar_t mod_loadentfiles						= CVAR("sv_loadentfiles", "1");
-cvar_t mod_loadentfiles_dir					= CVAR("sv_loadentfiles_dir", "");
+cvar_t mod_loadentfiles						= CVARD("sv_loadentfiles", "1", "Load .ent files, which replace a map's lights, items and other objects. Used by the QHD Entities package.");
+cvar_t mod_loadentfiles_dir					= CVARD("sv_loadentfiles_dir", "", "A folder inside maps to look for .ent files in first.");
 cvar_t mod_external_vis						= CVARD("mod_external_vis", "1", "Attempt to load .vis patches for quake maps, allowing transparent water to work properly.");
 cvar_t mod_warnmodels						= CVARD("mod_warnmodels", "1", "Warn if any models failed to load. Set to 0 if your mod is likely to lack optional models (like its in development).");	//set to 0 for hexen2 and its otherwise-spammy-as-heck demo.
 cvar_t mod_litsprites_force					= CVARFD("mod_litsprites_force", "0", CVAR_RENDERERLATCH, "If set to 1, sprites will be lit according to world lighting (including rtlights), like Tenebrae. Ideally use EF_ADDITIVE or EF_FULLBRIGHT to make emissive sprites instead.");
@@ -49,8 +49,8 @@ cvar_t r_noshadow_list						= CVARAFD ("r_noshadow_list"/*qs*/, "r_noEntityCastS
 #endif
 #ifdef SERVERONLY
 cvar_t gl_overbright, gl_specular, gl_load24bit, r_replacemodels, gl_miptexLevel, r_fb_bmodels;	//all of these can/should default to 0
-cvar_t r_noframegrouplerp					= CVARF  ("r_noframegrouplerp", "0", CVAR_ARCHIVE);
-cvar_t dpcompat_psa_ungroup					= CVAR  ("dpcompat_psa_ungroup", "0");
+cvar_t r_noframegrouplerp					= CVARFD  ("r_noframegrouplerp", "0", CVAR_ARCHIVE, "Don't smooth self-animating models, such as torch flames.");
+cvar_t dpcompat_psa_ungroup					= CVARD  ("dpcompat_psa_ungroup", "0", "Load each frame of a psk/psa model's animations as a separate pose, as DarkPlaces does. For mods made for it.");
 texture_t	r_notexture_mip_real;
 texture_t	*r_notexture_mip = &r_notexture_mip_real;
 #endif

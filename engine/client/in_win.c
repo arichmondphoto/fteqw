@@ -99,17 +99,17 @@ HRESULT (WINAPI *pDirectInputCreate)(HINSTANCE hinst, DWORD dwVersion,
 // mouse variables
 static cvar_t	in_dinput = CVARFD("in_dinput","0", CVAR_ARCHIVE, "Enables the use of dinput for mouse movements");
 static cvar_t	in_xinput = CVARFD("in_xinput","1", CVAR_ARCHIVE, "Enables the use of xinput for controllers.\nNote that if you have a headset plugged in, that headset will be used for audio playback if no specific audio device is configured.");
-static cvar_t	in_builtinkeymap = CVARF("in_builtinkeymap", "0", CVAR_ARCHIVE);
-static cvar_t in_simulatemultitouch = CVAR("in_simulatemultitouch", "0");
+static cvar_t	in_builtinkeymap = CVARFD("in_builtinkeymap", "0", CVAR_ARCHIVE, "Always treat the keyboard as a US one. Windows only.");
+static cvar_t in_simulatemultitouch = CVARD("in_simulatemultitouch", "0", "Treat the mouse as a touchscreen. For testing. Windows only.");
 static cvar_t	in_nonstandarddeadkeys = CVARD("in_nonstandarddeadkeys", "1", "Discard input events that result in multiple keys. Only the last key will be used. This results in behaviour that differs from eg notepad. To use a dead key, press it twice instead of the dead key followed by space.");
 
-static cvar_t	xinput_leftvibrator = CVARF("xinput_leftvibrator","0", CVAR_ARCHIVE);
-static cvar_t	xinput_rightvibrator = CVARF("xinput_rightvibrator","0", CVAR_ARCHIVE);
+static cvar_t	xinput_leftvibrator = CVARFD("xinput_leftvibrator","0", CVAR_ARCHIVE, "How strongly the gamepad's left motor vibrates, from 0 to 1. Windows only.");
+static cvar_t	xinput_rightvibrator = CVARFD("xinput_rightvibrator","0", CVAR_ARCHIVE, "How strongly the gamepad's right motor vibrates, from 0 to 1. Windows only.");
 
-static cvar_t	m_accel_noforce = CVAR("m_accel_noforce", "0");
-static cvar_t  m_threshold_noforce = CVAR("m_threshold_noforce", "0");
+static cvar_t	m_accel_noforce = CVARD("m_accel_noforce", "0", "Leave Windows' mouse acceleration as it is.");
+static cvar_t  m_threshold_noforce = CVARD("m_threshold_noforce", "0", "Leave Windows' mouse acceleration thresholds as they are.");
 
-static cvar_t	cl_keypad = CVAR("cl_keypad", "1");
+static cvar_t	cl_keypad = CVARD("cl_keypad", "1", "Treat the number pad's keys separately from the main ones. Windows only.");
 
 extern float multicursor_x[8], multicursor_y[8];
 extern qboolean multicursor_active[8];
@@ -165,7 +165,7 @@ qboolean	mouseactive;
 // each time.  this avoids any problems with getting back to a default usage
 // or when changing from one controller to another.  this way at least something
 // works.
-static cvar_t	in_joystick				= CVARAF("joystick","0", "in_joystick", CVAR_ARCHIVE);
+static cvar_t	in_joystick				= CVARAFD("joystick","0", "in_joystick", CVAR_ARCHIVE, "Use old-style joysticks. Windows only.");
 static qboolean	joy_advancedinit;
 
 static DWORD		joy_flags = JOY_RETURNALL|JOY_RETURNCENTERED;

@@ -34,7 +34,7 @@ FORCE_DEFINE_GUID(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,	0x00000003, 0x0000, 0x0010, 0
 static cvar_t wasapi_forcerate		= CVARD("wasapi_forcerate", "0", "Attempts to force snd_khz instead of using the system's default channel count.\nFor this to work, you will need to set wasapi_exclusive 1");
 static cvar_t wasapi_forcechannels	= CVARD("wasapi_forcechannels", "0", "Attempts to force snd_numchannels instead of using the system's default channel count.\nFor this to work, you will need to set wasapi_exclusive 1");
 static cvar_t wasapi_exclusive		= CVARD("wasapi_exclusive", "0", "When set, attempts to take exclusive control of the output device, to the detriment of other programs (causing errors or even crashes in them).\nExclusive mode leaves the game free to change the hardware's playback details, instead of being required to use a single system-wide 'mixer' rate.\nIt should also reduce latency a little.");
-static cvar_t wasapi_buffersize		= CVAR("wasapi_buffersize", "0.01");
+static cvar_t wasapi_buffersize		= CVARD("wasapi_buffersize", "0.01", "Size of WASAPI's sound buffer, in seconds. Windows only.");
 static void QDECL WASAPI_RegisterCvars(void)
 {
 	Cvar_Register(&wasapi_forcerate, "WASAPI audio output");

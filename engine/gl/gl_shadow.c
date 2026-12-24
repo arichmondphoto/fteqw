@@ -50,20 +50,20 @@ texid_t crepuscular_texture_id;
 fbostate_t crepuscular_fbo;
 shader_t *crepuscular_shader;
 
-cvar_t r_shadow_shadowmapping_nearclip = CVAR("r_shadow_shadowmapping_nearclip", "1");
-cvar_t r_shadow_shadowmapping_bias = CVAR("r_shadow_shadowmapping_bias", "0.03");
+cvar_t r_shadow_shadowmapping_nearclip = CVARD("r_shadow_shadowmapping_nearclip", "1", "How close to a light things can be and still cast shadows, in quake units.");
+cvar_t r_shadow_shadowmapping_bias = CVARD("r_shadow_shadowmapping_bias", "0.03", "Fine-tuning that stops soft shadows from marking the surfaces that cast them. Too high detaches shadows from objects.");
 cvar_t r_shadow_scissor = CVARD("r_shadow_scissor", "1", "constrains stencil shadows to the onscreen box that contains the maxmium extents of the light. This avoids unnecessary work.");
 
 cvar_t r_shadow_realtime_world				= CVARFD ("r_shadow_realtime_world", "0", CVAR_ARCHIVE, "Enables the use of static/world realtime lights.");
-cvar_t r_shadow_realtime_world_shadows		= CVARF ("r_shadow_realtime_world_shadows", "1", CVAR_ARCHIVE);
+cvar_t r_shadow_realtime_world_shadows		= CVARFD ("r_shadow_realtime_world_shadows", "1", CVAR_ARCHIVE, "Let r_shadow_realtime_world's lights cast shadows.");
 cvar_t r_shadow_realtime_world_lightmaps	= CVARFD ("r_shadow_realtime_world_lightmaps", "0", 0, "Specifies how much of the map's normal lightmap to retain when using world realtime lights. 0 completely replaces lighting.");
 float r_shadow_realtime_world_lightmaps_force;
 cvar_t r_shadow_realtime_world_importlightentitiesfrommap = CVARFD ("r_shadow_realtime_world_importlightentitiesfrommap", "0", CVAR_ARCHIVE, "Controls default loading of map-based realtime lights.\n0: Load explicit .rtlight files only.\n1: Load explicit lights then try fallback to parsing the entities lump.\n2: Load only the entities lump.");
 cvar_t r_shadow_realtime_dlight				= CVARAFD ("r_shadow_realtime_dlight", "1", "r_shadow_realtime_dynamic", CVAR_ARCHIVE, "Enables the use of dynamic realtime lights, allowing explosions to use bumpmaps etc properly.");
 cvar_t r_shadow_realtime_dlight_shadows		= CVARFD ("r_shadow_realtime_dlight_shadows", "1", CVAR_ARCHIVE, "Allows dynamic realtime lights to cast shadows as they move.");
-cvar_t r_shadow_realtime_dlight_ambient		= CVAR ("r_shadow_realtime_dlight_ambient", "0");
-cvar_t r_shadow_realtime_dlight_diffuse		= CVAR ("r_shadow_realtime_dlight_diffuse", "1");
-cvar_t r_shadow_realtime_dlight_specular	= CVAR ("r_shadow_realtime_dlight_specular", "4");	//excessive, but noticable. its called stylized, okay? shiesh, some people
+cvar_t r_shadow_realtime_dlight_ambient		= CVARD ("r_shadow_realtime_dlight_ambient", "0", "How much moving lights brighten surfaces that face away from them.");
+cvar_t r_shadow_realtime_dlight_diffuse		= CVARD ("r_shadow_realtime_dlight_diffuse", "1", "How much moving lights brighten surfaces that face them.");
+cvar_t r_shadow_realtime_dlight_specular	= CVARD ("r_shadow_realtime_dlight_specular", "4", "How strong the highlights from moving lights are.");	//excessive, but noticable. its called stylized, okay? shiesh, some people
 cvar_t r_shadow_playershadows				= CVARD ("r_shadow_playershadows", "1", "Controls the presence of shadows on the local player.");
 cvar_t r_shadow_raytrace					= CVARFD ("r_shadow_raytrace", "0", CVAR_ARCHIVE, "Enables use of hardware raytracing for shadows. Consider also using with r_halfrate.");
 cvar_t r_shadow_shadowmapping				= CVARFD ("r_shadow_shadowmapping", "1", CVAR_ARCHIVE, "Enables soft shadows instead of stencil shadows.");

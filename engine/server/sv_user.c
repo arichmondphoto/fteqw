@@ -63,28 +63,28 @@ cvar_t	cl_rollangle = CVAR("cl_rollangle", "2.0");
 extern cvar_t	cl_rollspeed;
 extern cvar_t	cl_rollangle;
 #endif
-cvar_t	sv_spectalk	= CVAR("sv_spectalk", "1");
+cvar_t	sv_spectalk	= CVARD("sv_spectalk", "1", "Let players see what spectators say.");
 
 #define nqcompat_spawnbeforeready 1
 
-cvar_t	sv_mapcheck	= CVAR("sv_mapcheck", "1");
+cvar_t	sv_mapcheck	= CVARD("sv_mapcheck", "1", "Refuse players whose copy of the map is different.");
 
 cvar_t	sv_fullredirect = CVARD("sv_fullredirect", "", "This is the ip:port to redirect players to when the server is full");
 cvar_t	sv_antilag			= CVARFD("sv_antilag", "", CVAR_SERVERINFO, "Attempt to backdate impacts to compensate for lag via the MOVE_ANTILAG feature.\n0=completely off.\n1=mod-controlled (default).\n2=forced, which might break certain uses of traceline.\n3=Also attempt to recalculate trace start positions to avoid lagged knockbacks.");
-cvar_t	sv_antilag_frac		= CVARF("sv_antilag_frac", "", CVAR_SERVERINFO);
+cvar_t	sv_antilag_frac		= CVARFD("sv_antilag_frac", "", CVAR_SERVERINFO, "How much sv_antilag allows for players' lag, from 0 to 1. Blank is 1.");
 cvar_t	sv_showpredloss		= CVARD("sv_showpredloss", "0", "Print messages whenever input frames are ignored or forced serverside, to prevent speedcheats or hover cheats. Any such prints will be accompanied by prediction misses in the named client.");
 #ifndef NEWSPEEDCHEATPROT
 cvar_t	sv_cheatpc				= CVARD("sv_cheatpc", "125", "If the client tried to claim more than this percentage of time within any speed-cheat period, the client will be deemed to have cheated.");
 cvar_t	sv_cheatspeedchecktime	= CVARD("sv_cheatspeedchecktime", "30", "The interval between each speed-cheat check.");
 #endif
-cvar_t	sv_playermodelchecks	= CVAR("sv_playermodelchecks", "0");
+cvar_t	sv_playermodelchecks	= CVARD("sv_playermodelchecks", "0", "Report players whose player model has been changed.");
 cvar_t	sv_ping_ignorepl		= CVARD("sv_ping_ignorepl", "0", "If 1, ping times reported for players will ignore the effects of packetloss on ping times. 0 is slightly more honest, but less useful for connection diagnosis.");
 cvar_t	sv_protocol_nq			= CVARD("sv_protocol_nq", "", "Specifies the default protocol to use for new NQ clients. This is only relevent for clients that do not report their supported protocols. Supported values are\n0 = autodetect\n15 = vanilla\n666 = fitzquake\n999 = rmq protocol\nThe sv_bigcoords cvar forces upgrades as required.");
 
 cvar_t	sv_minpitch		 = CVARAFD("minpitch", "",	"sv_minpitch", CVAR_SERVERINFO, "Assumed to be -70");
 cvar_t	sv_maxpitch		 = CVARAFD("maxpitch", "",	"sv_maxpitch", CVAR_SERVERINFO, "Assumed to be 80");
 
-cvar_t	sv_cmdlikercon	= CVAR("sv_cmdlikercon", "0");	//set to 1 to allow a password of username:password instead of the correct rcon password.
+cvar_t	sv_cmdlikercon	= CVARD("sv_cmdlikercon", "0", "Let ranked players use commands as if they had rcon.");	//set to 1 to allow a password of username:password instead of the correct rcon password.
 cvar_t cmd_allowaccess	= CVAR("cmd_allowaccess", "0");	//set to 1 to allow cmd to execute console commands on the server.
 cvar_t cmd_gamecodelevel	= CVARF("cmd_gamecodelevel", STRINGIFY(RESTRICT_LOCAL), CVAR_NOTFROMSERVER);	//execution level which gamecode is told about (for unrecognised commands)
 
@@ -99,13 +99,13 @@ cvar_t pext_ezquake_verfortrans	= CVARD("pext_ezquake_verfortrans", "7088"/*Reki
 
 cvar_t	sv_chatfilter	= CVAR("sv_chatfilter", "0");
 
-cvar_t	sv_floodprotect				= CVAR("sv_floodprotect", "1");
-cvar_t	sv_floodprotect_messages	= CVAR("sv_floodprotect_messages", "4");
-cvar_t	sv_floodprotect_interval	= CVAR("sv_floodprotect_interval", "4");
-cvar_t  sv_floodprotect_silencetime	= CVAR("sv_floodprotect_silencetime", "10");
-cvar_t	sv_floodprotect_suicide		= CVAR("sv_floodprotect_suicide", "1");
-cvar_t	sv_floodprotect_sendmessage	= CVARAF("sv_floodprotect_sendmessage", "",
-											 "floodprotmsg", 0);
+cvar_t	sv_floodprotect				= CVARD("sv_floodprotect", "1", "Silence players who send messages too quickly.");
+cvar_t	sv_floodprotect_messages	= CVARD("sv_floodprotect_messages", "4", "How many messages sv_floodprotect allows within sv_floodprotect_interval.");
+cvar_t	sv_floodprotect_interval	= CVARD("sv_floodprotect_interval", "4", "The time that sv_floodprotect counts messages over, in seconds.");
+cvar_t  sv_floodprotect_silencetime	= CVARD("sv_floodprotect_silencetime", "10", "How long sv_floodprotect silences players for, in seconds.");
+cvar_t	sv_floodprotect_suicide		= CVARD("sv_floodprotect_suicide", "1", "Limit how often players can use the kill command.");
+cvar_t	sv_floodprotect_sendmessage	= CVARAFD("sv_floodprotect_sendmessage", "",
+											 "floodprotmsg", 0, "A message for players that sv_floodprotect silences.");
 
 cvar_t	votelevel	= CVARD("votelevel", "0", "This is the restriction level of commands that players may vote for. You can reconfigure commands, cvars, or aliases individually. Additionally, aliases can be configured via aliaslevel to be executed at a different level from their restriction level. This can be used to indirectly allow voting for 'map dm4' for instance, without allowing people to vote for every map.");
 cvar_t	voteminimum	= CVARD("voteminimum", "4", "At least this many players must vote the same way for the vote to pass.");
@@ -129,7 +129,7 @@ extern cvar_t	pm_walljump;
 extern cvar_t	pm_watersinkspeed;
 extern cvar_t	pm_flyfriction;
 extern cvar_t	pm_edgefriction;
-cvar_t sv_pushplayers = CVAR("sv_pushplayers", "0");
+cvar_t sv_pushplayers = CVARD("sv_pushplayers", "0", "How strongly players push each other when they collide. 0 is off.");
 
 //yes, realip cvars need to be fully initialised or realip will be disabled
 cvar_t sv_getrealip = CVARD("sv_getrealip", "0", "Attempt to obtain a more reliable IP for clients, rather than just their proxy.\n0: Don't attempt.\n1: Unreliable checks.\n2: Validate if possible.\n3: Mandatory validation.");

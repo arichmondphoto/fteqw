@@ -391,10 +391,10 @@ typedef struct cminfo_s
 
 static q2mapsurface_t	nullsurface;
 
-cvar_t		map_noareas			= CVAR("map_noareas", "0");	//1 for lack of mod support.
-cvar_t		map_noCurves		= CVARF("map_noCurves", "0", CVAR_CHEAT);
+cvar_t		map_noareas			= CVARD("map_noareas", "0", "Ignore closed area doors in Quake 2 and 3 maps, so what's behind them is always drawn.");	//1 for lack of mod support.
+cvar_t		map_noCurves		= CVARFD("map_noCurves", "0", CVAR_CHEAT, "Leave out curved surfaces in Quake 3 maps.");
 cvar_t		map_autoopenportals	= CVARD("map_autoopenportals", "0", "When set to 1, force-opens all area portals. Normally these start closed and are opened by doors when they move, but this requires the gamecode to signal this.");	//1 for lack of mod support.
-cvar_t		r_subdivisions		= CVAR("r_subdivisions", "2");
+cvar_t		r_subdivisions		= CVARD("r_subdivisions", "2", "How finely curves in Quake 3 maps are divided. Lower is smoother. Takes effect when a map loads.");
 
 static int		CM_NumInlineModels (model_t *model);
 static cmodel_t	*CM_InlineModel (model_t *model, char *name);

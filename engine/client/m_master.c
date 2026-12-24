@@ -5,29 +5,29 @@
 #include "shader.h"
 
 //filtering
-static cvar_t	sb_sortcolumn		= CVARF("sb_sortcolumn",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_filtertext		= CVARF("sb_filtertext",	"",		CVAR_NOSAVE);
-static cvar_t	sb_hideempty		= CVARF("sb_hideempty",		"0",	CVAR_ARCHIVE);
-static cvar_t	sb_hidenotempty		= CVARF("sb_hidenotempty",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_hidefull			= CVARF("sb_hidefull",		"0",	CVAR_ARCHIVE);
-static cvar_t	sb_hidedead			= CVARF("sb_hidedead",		"1",	CVAR_ARCHIVE);
-static cvar_t	sb_hidenetquake		= CVARF("sb_hidenetquake",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_hidequakeworld	= CVARF("sb_hidequakeworld","0",	CVAR_ARCHIVE);
-static cvar_t	sb_hideproxies		= CVARF("sb_hideproxies",	"1",	CVAR_ARCHIVE);
+static cvar_t	sb_sortcolumn		= CVARFD("sb_sortcolumn",	"0",	CVAR_ARCHIVE, "Which column sorts the server browser.");
+static cvar_t	sb_filtertext		= CVARFD("sb_filtertext",	"",		CVAR_NOSAVE, "Only show servers with this in their name.");
+static cvar_t	sb_hideempty		= CVARFD("sb_hideempty",		"0",	CVAR_ARCHIVE, "Hide servers with nobody on them.");
+static cvar_t	sb_hidenotempty		= CVARFD("sb_hidenotempty",	"0",	CVAR_ARCHIVE, "Does nothing in this version.");
+static cvar_t	sb_hidefull			= CVARFD("sb_hidefull",		"0",	CVAR_ARCHIVE, "Hide servers with no room.");
+static cvar_t	sb_hidedead			= CVARFD("sb_hidedead",		"1",	CVAR_ARCHIVE, "Does nothing in this version.");
+static cvar_t	sb_hidenetquake		= CVARFD("sb_hidenetquake",	"0",	CVAR_ARCHIVE, "Hide NetQuake servers.");
+static cvar_t	sb_hidequakeworld	= CVARFD("sb_hidequakeworld","0",	CVAR_ARCHIVE, "Hide QuakeWorld servers.");
+static cvar_t	sb_hideproxies		= CVARFD("sb_hideproxies",	"1",	CVAR_ARCHIVE, "Hide proxies.");
 
 #ifdef FTE_TARGET_WEB
-static cvar_t	sb_showping			= CVARF("sb_showping",		"0",	CVAR_ARCHIVE);	//not really much point showing pings.
+static cvar_t	sb_showping			= CVARFD("sb_showping",		"0",	CVAR_ARCHIVE, "Show the ping column in the server browser.");	//not really much point showing pings.
 #else
-static cvar_t	sb_showping			= CVARF("sb_showping",		"1",	CVAR_ARCHIVE);
+static cvar_t	sb_showping			= CVARFD("sb_showping",		"1",	CVAR_ARCHIVE, "Show the ping column in the server browser.");
 #endif
-static cvar_t	sb_showaddress		= CVARF("sb_showaddress",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_showmap			= CVARF("sb_showmap",		"0",	CVAR_ARCHIVE);
-static cvar_t	sb_showgamedir		= CVARF("sb_showgamedir",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_showplayers		= CVARF("sb_showplayers",	"1",	CVAR_ARCHIVE);
-static cvar_t	sb_showfraglimit	= CVARF("sb_showfraglimit",	"0",	CVAR_ARCHIVE);
-static cvar_t	sb_showtimelimit	= CVARF("sb_showtimelimit",	"0",	CVAR_ARCHIVE);
+static cvar_t	sb_showaddress		= CVARFD("sb_showaddress",	"0",	CVAR_ARCHIVE, "Show the address column in the server browser.");
+static cvar_t	sb_showmap			= CVARFD("sb_showmap",		"0",	CVAR_ARCHIVE, "Show the map column in the server browser.");
+static cvar_t	sb_showgamedir		= CVARFD("sb_showgamedir",	"0",	CVAR_ARCHIVE, "Show the mod column in the server browser.");
+static cvar_t	sb_showplayers		= CVARFD("sb_showplayers",	"1",	CVAR_ARCHIVE, "Show the players column in the server browser.");
+static cvar_t	sb_showfraglimit	= CVARFD("sb_showfraglimit",	"0",	CVAR_ARCHIVE, "Show the frag limit column in the server browser.");
+static cvar_t	sb_showtimelimit	= CVARFD("sb_showtimelimit",	"0",	CVAR_ARCHIVE, "Show the time limit column in the server browser.");
 
-static cvar_t	sb_alpha	= CVARF("sb_alpha",	"0.7",	CVAR_ARCHIVE);
+static cvar_t	sb_alpha	= CVARFD("sb_alpha",	"0.7",	CVAR_ARCHIVE, "How solid the server browser's background is, from 0 to 1.");
 
 vrect_t joinbutton, streambutton, specbutton;
 static float refreshedtime;

@@ -407,7 +407,7 @@ static cvar_t s_al_distancemodel = CVARFCD("s_al_distancemodel", legacyval("2","
 //static cvar_t s_al_rolloff_factor = CVAR("s_al_rolloff_factor", "1");
 static cvar_t s_al_reference_distance = CVARD("s_al_reference_distance", "120", "This is the distance at which the sound is audiable with standard volume in the inverse distance models. Nearer sounds will be louder than the original sample.");
 static cvar_t s_al_velocityscale = CVARD("s_al_velocityscale", "1", "Rescales velocity values, before doppler can be calculated.");
-static cvar_t s_al_static_listener = CVAR("s_al_static_listener", "0");	//cheat
+static cvar_t s_al_static_listener = CVARD("s_al_static_listener", "0", "Hear everything from one fixed place. Cheat.");	//cheat
 extern cvar_t snd_doppler;
 
 enum distancemodel_e

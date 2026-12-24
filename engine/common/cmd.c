@@ -23,11 +23,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "fs.h"
 #include "cl_master.h"
 
-cvar_t ruleset_allow_in		= CVAR("ruleset_allow_in", "1");
-cvar_t rcon_level			= CVAR("rcon_level", "20");
+cvar_t ruleset_allow_in		= CVARD("ruleset_allow_in", "1", "Allow the in command, which runs a command after a delay. Set by rulesets.");
+cvar_t rcon_level			= CVARD("rcon_level", "20", "The access level needed for commands that don't have their own.");
 cvar_t cmd_maxbuffersize	= CVAR("cmd_maxbuffersize", "65536");
 #ifdef HAVE_LEGACY
-cvar_t dpcompat_set         = CVAR("dpcompat_set", "0");
+cvar_t dpcompat_set         = CVARD("dpcompat_set", "0", "Read a third value for the set command as a description, as DarkPlaces does.");
 cvar_t dpcompat_console     = CVARD("dpcompat_console", "0", "Enables hacks to emulate DP's console.");
 #else
 static const cvar_t dpcompat_set = {0};
@@ -63,11 +63,11 @@ cvar_t	cfg_save_aliases = CVARFD("cfg_save_aliases", "1", CVAR_ARCHIVE|CVAR_NOTF
 cvar_t	cfg_save_binds = CVARFD("cfg_save_binds", "1", CVAR_ARCHIVE|CVAR_NOTFROMSERVER, "If 1, saves all key bindings to configs.");
 cvar_t	cfg_save_buttons = CVARFD("cfg_save_buttons", "0", CVAR_ARCHIVE|CVAR_NOTFROMSERVER, "If 1, saves the state of things such as +mlook or +forward to configs.");
 
-cvar_t cl_warncmd			= CVARF("cl_warncmd", "1", CVAR_NOSAVE|CVAR_NORESET);
+cvar_t cl_warncmd			= CVARFD("cl_warncmd", "1", CVAR_NOSAVE|CVAR_NORESET, "Warn about unknown commands and settings.");
 cvar_t cl_aliasoverlap		= CVARFD("cl_aliasoverlap", "1", CVAR_NOTFROMSERVER, "Rename new aliases if they would override cvar names.");
 
 #ifdef HAVE_CLIENT
-cvar_t tp_disputablemacros	= CVARF("tp_disputablemacros", "1", CVAR_SEMICHEAT);
+cvar_t tp_disputablemacros	= CVARFD("tp_disputablemacros", "1", CVAR_SEMICHEAT, "Allow team chat macros that some leagues ban. Set by rulesets.");
 #endif
 
 

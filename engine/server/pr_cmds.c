@@ -47,19 +47,19 @@ int PR_EnableEBFSBuiltin(const char *name, int binum);
 int PR_CSQC_BuiltinValid(const char *name, int num);
 
 /*cvars for the gamecode only*/
-cvar_t	nomonsters = CVAR("nomonsters", "0");
-cvar_t	gamecfg = CVAR("gamecfg", "0");
-cvar_t	scratch1 = CVAR("scratch1", "0");
-cvar_t	scratch2 = CVAR("scratch2", "0");
-cvar_t	scratch3 = CVAR("scratch3", "0");
-cvar_t	scratch4 = CVAR("scratch4", "0");
-cvar_t	savedgamecfg = CVARF("savedgamecfg", "0", CVAR_ARCHIVE);
-cvar_t	saved1 = CVARF("saved1", "0", CVAR_ARCHIVE);
-cvar_t	saved2 = CVARF("saved2", "0", CVAR_ARCHIVE);
-cvar_t	saved3 = CVARF("saved3", "0", CVAR_ARCHIVE);
-cvar_t	saved4 = CVARF("saved4", "0", CVAR_ARCHIVE);
-cvar_t	temp1 = CVARF("temp1", "0", CVAR_ARCHIVE);
-cvar_t	noexit = CVAR("noexit", "0");
+cvar_t	nomonsters = CVARD("nomonsters", "0", "Don't spawn monsters. Takes effect when a map loads. Depends on the mod.");
+cvar_t	gamecfg = CVARD("gamecfg", "0", "A spare setting for mods.");
+cvar_t	scratch1 = CVARD("scratch1", "0", "A spare setting for mods.");
+cvar_t	scratch2 = CVARD("scratch2", "0", "A spare setting for mods.");
+cvar_t	scratch3 = CVARD("scratch3", "0", "A spare setting for mods.");
+cvar_t	scratch4 = CVARD("scratch4", "0", "A spare setting for mods.");
+cvar_t	savedgamecfg = CVARFD("savedgamecfg", "0", CVAR_ARCHIVE, "A spare setting for mods, which is kept between games.");
+cvar_t	saved1 = CVARFD("saved1", "0", CVAR_ARCHIVE, "A spare setting for mods, which is kept between games.");
+cvar_t	saved2 = CVARFD("saved2", "0", CVAR_ARCHIVE, "A spare setting for mods, which is kept between games.");
+cvar_t	saved3 = CVARFD("saved3", "0", CVAR_ARCHIVE, "A spare setting for mods, which is kept between games.");
+cvar_t	saved4 = CVARFD("saved4", "0", CVAR_ARCHIVE, "A spare setting for mods, which is kept between games.");
+cvar_t	temp1 = CVARFD("temp1", "0", CVAR_ARCHIVE, "A spare setting for mods.");
+cvar_t	noexit = CVARD("noexit", "0", "Stop players from leaving the map in deathmatch. 1: exits kill you, 2: except on the start map. Depends on the mod.");
 extern cvar_t sv_specprint;
 
 //cvar_t	sv_aim = {"sv_aim", "0.93"};
@@ -86,13 +86,13 @@ extern cvar_t pr_sourcedir;
 cvar_t	pr_ssqc_progs = CVARAFD("sv_progs", "", "progs", CVAR_ARCHIVE | CVAR_SERVERINFO | CVAR_NOTFROMSERVER, "Specifies the filename of the gamecode to use serverside. Empty means autodetect - typically loading either progs or qwprogs depending on gamedir priority, then based upon deathmatch settings.");
 static cvar_t	pr_nonetaccess = CVARD("pr_nonetaccess", "0", "Block all direct access to network buffers (the writebyte builtin and friends will ignore the call).");	//prevent write_... builtins from doing anything. This means we can run any mod, specific to any engine, on the condition that it also has a qw or nq crc.
 
-static cvar_t pr_overridebuiltins = CVAR("pr_overridebuiltins", "1");
+static cvar_t pr_overridebuiltins = CVARD("pr_overridebuiltins", "1", "Let mods replace the game's built-in functions with others.");
 
 static cvar_t pr_compatabilitytest = CVARFD("pr_compatabilitytest", "0", CVAR_MAPLATCH, "Only enables builtins if the extension they are part of was queried.");
 
-cvar_t pr_ssqc_coreonerror = CVAR("pr_coreonerror", "1");
+cvar_t pr_ssqc_coreonerror = CVARD("pr_coreonerror", "1", "Save a crash report when a mod's game code fails.");
 
-static cvar_t sv_gameplayfix_honest_tracelines = CVAR("sv_gameplayfix_honest_tracelines", "1");
+static cvar_t sv_gameplayfix_honest_tracelines = CVARD("sv_gameplayfix_honest_tracelines", "1", "Report exactly where a trace that starts inside a wall ends. 0 acts like the original game.");
 #ifndef HAVE_LEGACY
 static cvar_t sv_gameplayfix_setmodelrealbox = CVARD("sv_gameplayfix_setmodelrealbox", "1", "Vanilla setmodel will setsize the entity to a hardcoded size for non-bsp models. This cvar will always use the real size of the model instead, but will require that the server actually loads the model.");
 #else

@@ -42,7 +42,7 @@ qboolean SV_MayCheat(void)
 cvar_t sv_autooffload = CVARD("sv_autooffload", "0", "Automatically start the server in a separate process, so that sporadic or persistent gamecode slowdowns do not affect visual framerates (equivelent to the mapcluster command). Note: Offloaded servers have separate cvar+command states which may complicate usage.");
 #endif
 extern cvar_t cl_warncmd;
-cvar_t sv_cheats = CVARF("sv_cheats", "0", CVAR_MAPLATCH);
+cvar_t sv_cheats = CVARFD("sv_cheats", "0", CVAR_MAPLATCH, "Allow cheats, such as god, noclip and fly. Takes effect when a map loads.");
 	extern		redirect_t	sv_redirected;
 
 extern cvar_t sv_public;

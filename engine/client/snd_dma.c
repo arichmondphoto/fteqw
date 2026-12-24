@@ -87,8 +87,8 @@ cvar_t volume					= CVARAFD(	"volume", "0.7", /*q3*/"s_volume",CVAR_ARCHIVE,
 
 cvar_t nosound					= CVARFD(	"nosound", "0", CVAR_ARCHIVE,
 											"Disable all sound from the engine. Cannot be overriden by configs or anything if set via the -nosound commandline argument.");
-cvar_t snd_precache				= CVARAF(	"s_precache", "1",
-											"precache", 0);
+cvar_t snd_precache				= CVARAFD(	"s_precache", "1",
+											"precache", 0, "Load sounds with the map, rather than when they're first heard.");
 cvar_t snd_loadas8bit			= CVARAFD(	"s_loadas8bit", "0",
 											"loadas8bit", CVAR_ARCHIVE,
 											"Downsample sounds on load as lower quality 8-bit sound, to save memory.");
@@ -97,12 +97,12 @@ cvar_t snd_loadasstereo			= CVARD(	"snd_loadasstereo", "0",
 cvar_t ambient_level			= CVARAFD(	"s_ambientlevel", "0.3",
 											"ambient_level", CVAR_ARCHIVE,
 											"This controls the volume levels of automatic area-based sounds (like water or sky), and is quite annoying. If you're playing deathmatch you'll definitely want this OFF.");
-cvar_t ambient_fade				= CVARAF(	"s_ambientfade", "100",
-											"ambient_fade", CVAR_ARCHIVE);
-cvar_t snd_noextraupdate		= CVARAF(	"s_noextraupdate", "0",
-											"snd_noextraupdate", 0);
-cvar_t snd_show					= CVARAF(	"s_show", "0",
-											"snd_show", 0);
+cvar_t ambient_fade				= CVARAFD(	"s_ambientfade", "100",
+											"ambient_fade", CVAR_ARCHIVE, "How quickly the sounds of water and sky fade in and out as you move.");
+cvar_t snd_noextraupdate		= CVARAFD(	"s_noextraupdate", "0",
+											"snd_noextraupdate", 0, "Only update the sound once per frame. May crackle at low framerates.");
+cvar_t snd_show					= CVARAFD(	"s_show", "0",
+											"snd_show", 0, "List the sounds that are playing. 2 has more detail. For testing.");
 #ifdef __DJGPP__
 #define DEFAULT_SND_KHZ "11"
 #else
@@ -117,20 +117,20 @@ cvar_t	snd_inactive			= CVARAFD(	"s_inactive", "1",
 											);	//set if you want sound even when tabbed out.
 cvar_t _snd_mixahead			= CVARAFD(	"s_mixahead", "0.1",
 											"_snd_mixahead", CVAR_ARCHIVE, "Specifies how many seconds to prebuffer audio. Lower values give less latency, but might result in crackling. Different hardware/drivers have different tolerances, and this setting may be ignored completely where drivers are expected to provide their own tolerances.");
-cvar_t snd_leftisright			= CVARAF(	"s_swapstereo", "0",
-											"snd_leftisright", CVAR_ARCHIVE);
+cvar_t snd_leftisright			= CVARAFD(	"s_swapstereo", "0",
+											"snd_leftisright", CVAR_ARCHIVE, "Swap the left and right speakers.");
 cvar_t snd_eax					= CVARAF(	"s_eax", "0",
 											"snd_eax", 0);
 cvar_t snd_speakers				= CVARAFD(	"s_numspeakers", "2",
 											"snd_numspeakers", CVAR_ARCHIVE, "Number of hardware audio channels to use. "FULLENGINENAME" supports up to 6.");
-cvar_t snd_buffersize			= CVARAF(	"s_buffersize", "0",
-											"snd_buffersize", 0);
+cvar_t snd_buffersize			= CVARAFD(	"s_buffersize", "0",
+											"snd_buffersize", 0, "Size of the sound buffer, in samples. 0 picks one. Higher crackles less but adds lag.");
 #if defined(MIXER_F32) && defined(FTE_TARGET_WEB)	//let emscripten have float audio
-cvar_t snd_samplebits			= CVARAF(	"s_bits", "32",
-											"snd_samplebits", CVAR_ARCHIVE);
+cvar_t snd_samplebits			= CVARAFD(	"s_bits", "32",
+											"snd_samplebits", CVAR_ARCHIVE, "Sound bits per sample. 8, 16 or 32.");
 #else
-cvar_t snd_samplebits			= CVARAF(	"s_bits", "16",
-											"snd_samplebits", CVAR_ARCHIVE);
+cvar_t snd_samplebits			= CVARAFD(	"s_bits", "16",
+											"snd_samplebits", CVAR_ARCHIVE, "Sound bits per sample. 8, 16 or 32.");
 #endif
 cvar_t snd_playersoundvolume	= CVARAFD(	"s_localvolume", "1",
 											"snd_localvolume", CVAR_ARCHIVE,
@@ -148,10 +148,10 @@ cvar_t snd_playbackrate			= CVARFD(	"snd_playbackrate", "1", CVAR_CHEAT, "Debugg
 cvar_t snd_ignoregamespeed		= CVARFD(	"snd_ignoregamespeed", "0", 0, "When set, allows sounds to desynchronise with game time or demo speeds.");
 
 cvar_t snd_ignorecueloops		= CVARD(	"snd_ignorecueloops", "0", "Ignores cue commands in wav files, for q3 compat.");
-cvar_t snd_linearresample		= CVARAF(	"s_linearresample", "1",
-											"snd_linearresample", 0);
-cvar_t snd_linearresample_stream = CVARAF(	"s_linearresample_stream", "0",
-											"snd_linearresample_stream", 0);
+cvar_t snd_linearresample		= CVARAFD(	"s_linearresample", "1",
+											"snd_linearresample", 0, "Smooth sounds when converting them to the speakers' rate.");
+cvar_t snd_linearresample_stream = CVARAFD(	"s_linearresample_stream", "0",
+											"snd_linearresample_stream", 0, "Smooth music when converting it to the speakers' rate.");
 
 cvar_t snd_mixerthread			= CVARAD(	"s_mixerthread", "1",
 											"snd_mixerthread", "When enabled sound mixing will be run on a separate thread. Currently supported only by directsound. Other drivers may unconditionally thread audio. Set to 0 only if you have issues.");
@@ -161,7 +161,7 @@ cvar_t snd_device_opts			= CVARFD(	"_s_device_opts", "", CVAR_NOSET|CVAR_NOSAVE,
 
 #ifdef VOICECHAT
 static void QDECL S_Voip_Play_Callback(cvar_t *var, char *oldval);
-cvar_t snd_voip_capturedevice	= CVARF("cl_voip_capturedevice", "", CVAR_ARCHIVE);
+cvar_t snd_voip_capturedevice	= CVARFD("cl_voip_capturedevice", "", CVAR_ARCHIVE, "The microphone to use for voice chat. Blank uses the default. Easiest to set in Audio Options.");
 cvar_t snd_voip_capturedevice_opts	= CVARFD("_cl_voip_capturedevice_opts", "", CVAR_NOSET|CVAR_NOSAVE, "The possible audio capture devices, in \"value\" \"description\" pairs, for gamecode to read.");
 int voipbutton;	//+voip, no longer part of cl_voip_send to avoid it getting saved
 cvar_t snd_voip_send			= CVARFD("cl_voip_send", "0", CVAR_ARCHIVE|CVAR_NOTFROMSERVER, "Sends voice-over-ip data to the server whenever it is set.\n0: only send voice if +voip is pressed.\n1: voice activation.\n2: constantly send.\n+4: Do not send to game, only to rtp sessions.");

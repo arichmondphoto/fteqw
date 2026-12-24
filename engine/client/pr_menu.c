@@ -1408,9 +1408,9 @@ jmp_buf mp_abort;
 
 // cvars
 #define MENUPROGSGROUP "Menu progs control"
-cvar_t forceqmenu = CVAR("forceqmenu", "0");
-cvar_t pr_menu_coreonerror = CVAR("pr_menu_coreonerror", "1");
-cvar_t pr_menu_memsize = CVAR("pr_menu_memsize", "64m");
+cvar_t forceqmenu = CVARD("forceqmenu", "0", "Use the game's own menus even when a mod has its own.");
+cvar_t pr_menu_coreonerror = CVARD("pr_menu_coreonerror", "1", "Save a crash report when a mod's menu code fails.");
+cvar_t pr_menu_memsize = CVARD("pr_menu_memsize", "64m", "Memory for a mod's menu code.");
 
 
 //new generic functions.
