@@ -230,7 +230,7 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
   - A lift that rises out of the fog carries you above it. *(5ddff9d)*
   - There's no fog in water, slime or lava, with lit or volumetric fog on. *(43e9e32)*
 - **Transparent water and teleporters are fogged properly**, in OpenGL and Vulkan. OpenGL faded them out instead, and Vulkan applied their transparency twice. *(faedd65)*
-- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with brighter lava (5). *(c4cd92f, c5f0f04, 7d8e50d)*
+- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with brighter lights (5), less scatter (0.5) and brighter lava (5). *(c4cd92f, c5f0f04, 7d8e50d)*
 
 ## Rendering: upscaling and profiling
 

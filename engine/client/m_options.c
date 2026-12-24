@@ -1279,9 +1279,9 @@ struct
 		"seta r_fog_lit_fixture 1\n"
 		"seta r_fog_lit_flame 1\n"
 		"seta r_fog_lit_renders 4\n"
-		"seta r_fog_lit_scatter 0.8\n"
+		"seta r_fog_lit_scatter 0.5\n"
 		"seta r_fog_lit_smoothing 0.8\n"
-		"seta r_fog_lit_strength 2\n"
+		"seta r_fog_lit_strength 5\n"
 		"seta r_fog_slime_colour \"0.25 0.6 0.1\"\n"
 		"seta r_fog_slime_strength 0\n"
 		"seta r_fog_volumetric 1\n"
@@ -2527,7 +2527,7 @@ void M_Menu_Lighting_f (void)
 #ifdef VKQUAKE
 			MB_COMBOCVARRETURN("Fog Mode", r_fog_volumetric, fogmodeopts, fogmodevalues, fogitems[0], "Experimental, Vulkan only. Standard is the map's normal fog. Volumetric makes the fog's thickness vary through the space (thicker low down, drifting slowly). Greyed out with other renderers, which always use standard fog."),
 			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan only. Lights shine into the fog in their own colour, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
-			MB_SLIDERRETURN("  Lit Fog Strength", r_fog_lit_strength, 0, 3, 0.1, "How brightly lights show up in lit fog.", fogitems[2]),
+			MB_SLIDERRETURN("  Lit Fog Strength", r_fog_lit_strength, 0, 10, 0.5, "How brightly lights show up in lit fog.", fogitems[2]),
 			MB_SLIDERRETURN("  Moving Lights", r_fog_lit_dlights, 0, 4, 1, "How many moving lights (muzzle flashes, rockets, explosions) light the fog. Each one costs a shadowmap every frame.", fogitems[3]),
 #endif
 			MB_SLIDER("Stains", r_stains, 0, 1, 0.05, "Allows discolouration of world surfaces, commonly used for blood trails."),
