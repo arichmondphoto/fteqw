@@ -80,6 +80,7 @@ cvar_t	pkg_autoupdate = CVARFD("pkg_autoupdate", "-1", CVAR_NOTFROMSERVER|CVAR_N
 #define DPF_SIGNATUREUNKNOWN		(1u<<19)	//signature is unknown
 #define DPF_HIDEUNLESSPRESENT		(1u<<20)	//hidden in the ui, unless present.
 #define DPF_PENDING					(1u<<21)	//started a download (required due to threading sillyness).
+#define DPF_HELPER					(1u<<22)	//part of the package that depends on it, so it follows that one and isn't listed in the ui.
 
 #define DPF_MARKED					(DPF_USERMARKED|DPF_AUTOMARKED)	//flags that will enable it
 #define DPF_ALLMARKED				(DPF_USERMARKED|DPF_AUTOMARKED|DPF_MANIMARKED)	//flags that will download it without necessarily enabling it.
@@ -768,6 +769,7 @@ static qboolean PM_MergePackage(package_t *oldp, package_t *newp)
 		}
 		//these flags should only remain set if set in both.
 		oldp->flags &= ~(DPF_FORGETONUNINSTALL|DPF_TESTING|DPF_MANIFEST|DPF_GUESSED) | (newp->flags & (DPF_FORGETONUNINSTALL|DPF_TESTING|DPF_MANIFEST|DPF_GUESSED));
+		oldp->flags |= newp->flags & DPF_HELPER;	//it might have been installed by an engine that didn't know about these.
 
 		for (nd = newp->deps; nd ; nd = nd->next)
 		{
@@ -1288,6 +1290,8 @@ static const char *PM_ParsePackage(struct packagesourceinfo_s *source, const cha
 				flags |= DPF_TESTING;
 			else if (!strcmp(key, "guessed"))
 				flags |= DPF_GUESSED;
+			else if (!strcmp(key, "helper"))
+				flags |= DPF_HELPER;
 			else if (!strcmp(key, "trusted") && (source->parseflags&DPF_ENABLED))
 				flags |= DPF_TRUSTED;
 			else if (!strcmp(key, "stale") && source->version==2)
@@ -2535,6 +2539,43 @@ static qboolean PM_HasDependant(package_t *package, unsigned int markflag)
 	return false;
 }
 
+//helpers are part of some other package. if that one is no longer known then they're treated as normal packages, so they can still be removed.
+static qboolean PM_IsHelper(package_t *package)
+{
+	package_t *o;
+	struct packagedep_s *dep;
+	if (!(package->flags & DPF_HELPER))
+		return false;
+	for (o = availablepackages; o; o = o->next)
+	{
+		for (dep = o->deps; dep; dep = dep->next)
+			if (dep->dtype == DEP_REQUIRE && !strcmp(package->name, dep->name))
+				return true;
+	}
+	return false;
+}
+
+static qboolean PM_HasPendingChange(package_t *p)
+{
+	return !(p->flags & DPF_MARKED) != !(p->flags & DPF_ENABLED) || (p->flags & DPF_PURGE);
+}
+//true when a helper's change comes with one to the package it's part of, so there's no need to mention it separately.
+static qboolean PM_IsImpliedChange(package_t *package)
+{
+	package_t *o;
+	struct packagedep_s *dep;
+	if (!(package->flags & DPF_HELPER))
+		return false;
+	for (o = availablepackages; o; o = o->next)
+	{
+		if (PM_HasPendingChange(o))
+			for (dep = o->deps; dep; dep = dep->next)
+				if (dep->dtype == DEP_REQUIRE && !strcmp(package->name, dep->name))
+					return true;
+	}
+	return false;
+}
+
 //just flags, doesn't delete (yet)
 //markflag should be DPF_AUTOMARKED or DPF_USERMARKED
 static void PM_UnmarkPackage(package_t *package, unsigned int markflag)
@@ -2585,6 +2626,12 @@ static void PM_UnmarkPackage(package_t *package, unsigned int markflag)
 				{
 					if (!PM_HasDependant(d, DPF_MARKED))
 						PM_UnmarkPackage(d, DPF_AUTOMARKED);
+				}
+				else if (dep->dtype == DEP_REQUIRE)
+				{	//helpers have no tick of their own, so go off with us even if something said the user picked them.
+					d = PM_MarkedPackage(dep->name, DPF_MARKED);
+					if (d && (d->flags & DPF_HELPER) && !PM_HasDependant(d, DPF_MARKED))
+						PM_UnmarkPackage(d, DPF_MARKED);
 				}
 			}
 		}
@@ -2898,7 +2945,7 @@ static unsigned int PM_ChangeList(char *out, size_t outsize)
 		*out = 0;
 	for (p = availablepackages; p; p=p->next)
 	{
-		if (!(p->flags & DPF_MARKED) != !(p->flags & DPF_ENABLED) || (p->flags & DPF_PURGE))
+		if (PM_HasPendingChange(p) && !PM_IsImpliedChange(p))
 		{
 			changes++;
 			if (!out)
@@ -3350,6 +3397,8 @@ static void PM_WriteInstalledPackage_v3(package_t *p, char *buf, size_t bufsize)
 
 	if (p->flags & DPF_TESTING)
 		COM_QuotedKeyVal("test", "1", buf, bufsize);
+	if (p->flags & DPF_HELPER)
+		COM_QuotedKeyVal("helper", "1", buf, bufsize);
 
 	if ((p->flags & DPF_AUTOMARKED) && !(p->flags & DPF_USERMARKED))
 		COM_QuotedKeyVal("auto", "1", buf, bufsize);
@@ -3511,6 +3560,11 @@ static void PM_WriteInstalledPackage_v2(package_t *p, char *buf, size_t bufsize)
 		COM_QuotedConcat("test=1", buf, bufsize);
 	}
 
+	if (p->flags & DPF_HELPER)
+	{
+		Q_strncatz(buf, " ", bufsize);
+		COM_QuotedConcat("helper=1", buf, bufsize);
+	}
 	if ((p->flags & DPF_AUTOMARKED) && !(p->flags & DPF_USERMARKED))
 	{
 		Q_strncatz(buf, " ", bufsize);
@@ -5959,6 +6013,27 @@ static void MD_Draw (int x, int y, struct menucustom_s *c, struct emenu_s *m)
 	}
 }
 
+//deleting (or re-getting) a package does the same to its helpers, as they can't be picked separately.
+static void MD_PurgeHelpers(package_t *package)
+{
+	package_t *p;
+	struct packagedep_s *dep;
+	for (dep = package->deps; dep; dep = dep->next)
+	{
+		if (dep->dtype != DEP_REQUIRE)
+			continue;
+		for (p = availablepackages; p; p = p->next)
+		{
+			if (!(p->flags & DPF_HELPER) || strcmp(p->name, dep->name))
+				continue;
+			if ((package->flags & DPF_PURGE) && (p->flags & (DPF_PRESENT|DPF_ENABLED|DPF_CORRUPT)) && ((package->flags & DPF_MARKED) || !PM_HasDependant(p, DPF_MARKED)))
+				p->flags |= DPF_PURGE;
+			else
+				p->flags &= ~DPF_PURGE;
+		}
+	}
+}
+
 static qboolean MD_Key (struct menucustom_s *c, struct emenu_s *m, int key, unsigned int unicode)
 {
 	qboolean ctrl = keydown[K_LCTRL] || keydown[K_RCTRL];
@@ -5975,6 +6050,7 @@ static qboolean MD_Key (struct menucustom_s *c, struct emenu_s *m, int key, unsi
 		if (!(p->flags & DPF_MARKED))
 			p->flags |= DPF_PURGE;	//purge it when its already not marked (ie: when pressed twice)
 		PM_UnmarkPackage(p, DPF_MARKED);	//deactivate it
+		MD_PurgeHelpers(p);
 	}
 	else if (key == K_ENTER || key == K_KP_ENTER || key == K_MOUSE1 || key == K_TOUCH || key == K_GP_DIAMOND_CONFIRM)
 	{
@@ -6060,6 +6136,8 @@ static qboolean MD_Key (struct menucustom_s *c, struct emenu_s *m, int key, unsi
 				break;
 			}
 		}
+
+		MD_PurgeHelpers(p);
 
 		if (p->flags&DPF_MARKED)
 		{
@@ -6362,6 +6440,8 @@ static int MD_AddMapItems(emenu_t *m, package_t *p, int y, const char *filter)
 static int MD_DownloadMenuFiltered(package_t *p, const char *filter)
 {
 	struct packagedep_s *dep;
+	if (PM_IsHelper(p))
+		return true;
 	if ((p->flags & DPF_HIDDEN) && (p->arch || !(p->flags & DPF_ENABLED)))
 		return true;
 	if ((p->flags & DPF_HIDEUNLESSPRESENT) && !(p->flags & DPF_PRESENT))
@@ -6547,6 +6627,7 @@ static void MD_Download_UpdateStatus(struct emenu_s *m)
 	dlmenu_t *info = m->data;
 	int y;
 	package_t *p;
+	qboolean helper;
 	unsigned int totalpackages=0, selectedpackages=0, addpackages=0, rempackages=0;
 	menuoption_t *si;
 	menubutton_t *b, *d;
@@ -6589,16 +6670,21 @@ static void MD_Download_UpdateStatus(struct emenu_s *m)
 		if (p->alternative && (p->flags & DPF_HIDDEN))
 			p = p->alternative;
 
-		totalpackages++;
+		helper = PM_IsHelper(p);	//not counted as packages. nor are their changes, unless its only the helper that's changing.
+		if (!helper)
+			totalpackages++;
 #ifdef WEBCLIENT
 		if ((p->flags&DPF_PENDING) || p->trymirrors)
 			downloads++;	//downloading or pending
 #endif
+		if (helper && PM_IsImpliedChange(p))
+			continue;
 		if (p->flags & DPF_MARKED)
 		{
 			if (p->flags & DPF_ENABLED)
 			{
-				selectedpackages++;
+				if (!helper)
+					selectedpackages++;
 				if (p->flags & DPF_PURGE)
 				{
 					rempackages++;
@@ -6607,7 +6693,8 @@ static void MD_Download_UpdateStatus(struct emenu_s *m)
 			}
 			else
 			{
-				selectedpackages++;
+				if (!helper)
+					selectedpackages++;
 				if (p->flags & DPF_PURGE)
 					rempackages++;	//adding, but also deleting. how weird is that!
 				addpackages++;
