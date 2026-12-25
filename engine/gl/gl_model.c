@@ -2328,7 +2328,9 @@ qboolean Mod_LoadEntitiesBlob(struct model_s *mod, const char *entdata, size_t e
 		COM_StripExtension(mod->name, fname, sizeof(fname));
 		Q_strncatz(fname, mod_modifier, sizeof(fname));
 		Q_strncatz(fname, ".ent", sizeof(fname));
-		ents = FS_LoadMallocFile(fname, &sz);
+		//ignore it if the map itself comes from a gamedir that overrides the one the .ent is in. mission packs have their own start.bsp, and id1's ents are for id1's.
+		if (FS_FLocateFile(fname,FSLF_DONTREFERENCE|FSLF_DEEPONFAILURE, NULL) <= FS_FLocateFile(mod->name,FSLF_DONTREFERENCE|FSLF_DEEPONFAILURE, NULL))
+			ents = FS_LoadMallocFile(fname, &sz);
 	}
 	if (mod_loadentfiles.value && !ents)
 	{	//tenebrae compat
