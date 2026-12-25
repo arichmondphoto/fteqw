@@ -1296,6 +1296,7 @@ static void VK_DestroySampler(VkSampler s)
 					ref->next->link = ref->link;
 				Z_Free(ref);
 			}
+			break;	//ref might not be valid any more.
 		}
 	}
 }

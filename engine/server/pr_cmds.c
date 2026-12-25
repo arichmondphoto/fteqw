@@ -1701,7 +1701,7 @@ struct spawnents_s
 	func_t SV_OnEntityPreSpawnFunction;		//dp's more clumsy crap
 	func_t SV_OnEntityNoSpawnFunction;	//dp's more clumsy crap
 	func_t SV_OnEntityPostSpawnFunction;	//dp's more clumsy crap
-	const char *spawnwarned[32];
+	char spawnwarned[32][64];	//copies, as the qc is free to forget its strings.
 };
 static void PDECL PR_DoSpawnInitialEntity(pubprogfuncs_t *progfuncs, struct edict_s *ed, void *vctx, const char *start, const char *end)
 {
@@ -1826,13 +1826,13 @@ static void PDECL PR_DoSpawnInitialEntity(pubprogfuncs_t *progfuncs, struct edic
 			if (svs.numprogs)
 				for (i = 0; i < countof(ctx->spawnwarned); i++)
 				{
-					if (!ctx->spawnwarned[i])
+					if (!*ctx->spawnwarned[i])
 					{
 						Con_Printf("Couldn't find spawn function for %s\n", eclassname);
-						ctx->spawnwarned[i] = eclassname;
+						Q_strncpyz(ctx->spawnwarned[i], eclassname, sizeof(ctx->spawnwarned[i]));
 						break;
 					}
-					else if (!strcmp(ctx->spawnwarned[i], eclassname))
+					else if (!strncmp(ctx->spawnwarned[i], eclassname, sizeof(ctx->spawnwarned[i])-1))
 						break;
 				}
 			ED_Free(progfuncs, ed);

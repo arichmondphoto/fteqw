@@ -1723,7 +1723,7 @@ static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int sh
 		lightmapinfo_t *dlm = lightmap[surf->lightmaptexturenums[0]+1];
 		deluxedest = dlm->lightmaps + (surf->light_t[0] * dlm->width + surf->light_s[0]) * dlm->pixbytes;
 
-		Surf_BuildDeluxMap(wmodel, surf, deluxedest, lm, blocknormals);
+		Surf_BuildDeluxMap(wmodel, surf, deluxedest, dlm, blocknormals);
 	}
 
 	if (lm->fmt != PTI_L8)
@@ -1955,7 +1955,7 @@ static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int sh
 
 	if (lm->hasdeluxe)
 	{
-		lightmapinfo_t *dlm = lm+1;
+		lightmapinfo_t *dlm = lightmap[surf->lightmaptexturenums[0]+1];
 		theRect = &dlm->rectchange;
 		if (theRect->t > surf->light_t[0])
 			theRect->t = surf->light_t[0];
