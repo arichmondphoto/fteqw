@@ -7933,12 +7933,12 @@ static void FS_ChangeGame_f(void)
 		mod = Mods_GetMod(--i);
 		if (mod)
 		{
-#ifdef HAVE_CLIENT
-			CL_Disconnect(NULL);
-#endif
 #ifdef HAVE_SERVER
 			if (sv.state)
-				SV_UnspawnServer();
+				SV_UnspawnServer();	//before disconnecting, or the client tries to reconnect to it.
+#endif
+#ifdef HAVE_CLIENT
+			CL_Disconnect(NULL);
 #endif
 			if (mod->manifest)
 			{
