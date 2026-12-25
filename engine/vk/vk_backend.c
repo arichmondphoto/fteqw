@@ -1107,7 +1107,7 @@ static void *fte_restrict VKBE_AllocateStreamingSpace(enum dynbuf_e type, size_t
 			VK_FencedSubmit(fence);
 		}
 
-		if (!b->next)
+		if (!b->next || b->next->size < datasize)	//the next one might be from an earlier frame that didn't need as much. a bigger one goes in front of it.
 			VKBE_AllocNewStreamingBuffer(&b->next, type, datasize);
 		b = vk.dynbuf[type] = b->next;
 		b->offset = 0;
