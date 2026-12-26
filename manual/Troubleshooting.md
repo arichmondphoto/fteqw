@@ -7,6 +7,7 @@
 | It won't start, or the screen stays black | Start it with `+set vid_renderer gl`. See [Renderers](Renderers). |
 | No fog | Install QHD Entities. Lit and volumetric fog need Vulkan or Metal. |
 | Fog options are greyed out | Switch to Vulkan, or Metal on a Mac. |
+| A mod or mission pack isn't in high definition | It needs its own HD pack. See [Mission packs](QHD-and-Updates#mission-packs). |
 | Can't see through water | Install Vispatches and set `r_wateralpha 0.65`. |
 | It opens in a window, or you walk instead of run | An old `config.cfg` from another engine. See [Config files](Config-Files). |
 | A setting won't stick | Use `seta`, such as `seta cl_gunz -3`. |

@@ -5,9 +5,9 @@
 ## Installing
 
 1. Choose **Options > Updates and Packages**.
-2. The first time, choose **Enable** for the QHD packs.
+2. The first time, choose **Okay** to look for updates, then **Enable** for the QHD packs.
 3. Open the **QHD** and **Community** groups and select the packs you want. Selecting again unmarks a pack.
-4. Choose **Apply**, check the list and confirm. The textures (about 360 MB) and normal maps (about 750 MB) take a while.
+4. Choose **Apply**, check the list and confirm. The textures (about 410 MB) and normal maps (about 760 MB) take a while.
 5. Turn on the look with **Options > Graphics Presets > qhd**.
 
 You can also download the `.pk3` files from [QHD's releases](https://github.com/arichmondphoto/qhd/releases) and put them in `id1` yourself. Use one way or the other for each pack, or it may be listed twice.
@@ -24,7 +24,33 @@ You can also download the `.pk3` files from [QHD's releases](https://github.com/
 | Vispatches | Lets you see through water on the original maps | Recommended |
 | QRP HUD and menus | Sharp HUD, menu and console graphics | Optional |
 | Quake Sound Bulb | Higher-quality versions of the original sounds | Optional |
-| Deathmatch maps | Five classic community maps | Optional |
+| Deathmatch maps | Five classic community maps, with high-definition textures | Optional |
+
+## Mission packs
+
+There are QHD packs for three mission packs. Each needs the mission pack's own pak files, in a folder next to `id1`.
+
+| Pack | Mission pack | Folder | Size |
+|---|---|---|---|
+| QHD Scourge of Armagon | Mission Pack 1 | `hipnotic` | 403 MB |
+| QHD Dissolution of Eternity | Mission Pack 2 | `rogue` | 646 MB |
+| QHD Dimension of the Past | Episode 5 | `dopa` | 155 MB |
+
+Install the textures, normal maps and model skins above as well, because the mission packs use those too. The first two packs come with their own status bar graphics.
+
+To play one, choose it from **Mods** in the main menu.
+
+If you install these by hand, `qhd_hipnotic_hud.pk3` goes in `hipnotic` and `qhd_rogue_hud.pk3` in `rogue`. Everything else goes in `id1`.
+
+## Other mods
+
+A mod with its own maps shows either all high-definition textures or all of its originals, never a mix. Until there's an HD pack for it, it uses the originals. *Dimension of the Machine* is one of these.
+
+- The HD status bar stays on, unless the mod has its own.
+- High-resolution files that come with the mod still work.
+- Mods played on Quake's own maps, such as deathmatch mods, keep the QHD textures.
+
+If you make an HD pack for a mod, end its file name with the mod's folder name, such as `mypack_mymod.pk3`, or put the pictures in the mod's own `textures` folder.
 
 ## Updating and removing
 

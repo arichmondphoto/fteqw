@@ -33,11 +33,11 @@ The short version; each item is described in its section below.
 
 **Gameplay compatibility**
 
-16. **Triggers run in map order, like the original engine** (fixes DM8's tubes).
+16. **Triggers run in map order, like the original engine** (fixes DM8's tubes), and Quake's `.ent` files aren't used on a mod's own maps.
 
 **Stability**
 
-17. **No crash when quitting right after starting.**
+17. **Crash fixes**: quitting right after starting, large maps with coloured lighting, and many lights changing at once.
 
 **Vulkan rendering**
 
@@ -79,7 +79,7 @@ The short version; each item is described in its section below.
 
 **Updates menu**
 
-41. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list.
+41. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list. Mods without an HD pack show all of their original textures, not a mix.
 
 **Builds**
 
@@ -260,21 +260,26 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
   - If FTE's own source was enabled before, it's dropped, and only the QHD list is queried.
   - **Auto Update is off by default**, so the game doesn't check for new packs at startup unless you turn it on in the menu. Opening the menu loads the list, after asking the first time.
   - The console no longer prints a line for every web redirect, which filled it with long GitHub download addresses at startup. They're shown with `developer 1`; failed downloads still report their errors. *(c291c08)*
+  - A package that's only part of another isn't listed by itself. A mission pack's status bar graphics are downloaded and removed along with its textures, though they go in a different folder. *(dce00c3)*
 - **A mod shows either all HD textures or all of its originals, not a mix.** A mod with its own start map uses only original wall, water and sky textures and model skins until an HD pack for it is installed, because Quake's HD textures would cover just some of its maps, sometimes with the wrong picture.
   - An HD pack for a mod is a package whose file name ends in the mod's folder name, such as `qhd_rogue.pk3` for `rogue`, or textures in the mod's own `textures` folder.
   - The HD status bar stays, unless the mod has its own status bar pictures (its own `gfx.wad`). HD menus, particles, sounds and fog aren't affected, and neither are the high-resolution files that the mod itself comes with.
   - Mods without a start map, such as deathmatch mods, are played on Quake's maps and keep the HD textures.
-  - Switching between Quake and such a mod reloads the video, as the loaded textures are the wrong kind. The console says when a mod uses its originals.
+  - Switching between Quake and such a mod reloads the video, as the loaded textures are the wrong kind. The console says when a mod uses its originals. *(6b5a964)*
 
 ## Gameplay compatibility
 
 - **Triggers run in map order, as in the original engine.** FTE ran the triggers a player touches in reverse order. Overlapping `trigger_push`es set velocity outright, so the last one wins, and maps such as DM8 (Acrophobia) rely on the original order: players got pinned at the end of its tubes. *(009a8d8)*
+- **Quake's `.ent` files aren't used on a mod's own maps.** The mission packs each have a `start` map, and QHD Entities' file for Quake's one was used on them too, which put the player outside the map. Quake's maps still use the files when a mod is loaded. *(83947c6)*
 
 ## General
 
 - **The console reports the real rendering size.** After a video mode change, a "Rendering at W*H pixels" line shows the size actually being drawn. The "Setting mode" line only shows what was requested, which on HiDPI and Retina desktops is in points (e.g. 1710×1107 for a 3420×2214 window). *(4cdeaf5)*
 
 - **No crash when quitting moments after starting.** The loader threads' shutdown could free their locks before a newly started thread first used one. *(3ce968e)*
+- **No crash on large maps with `.lit` files** when light directions are on (`r_deluxemapping`). *Dimension of the Machine* did it every time. Two smaller memory errors are fixed too. *(a33f9e3)*
+- **No crash when a lot of lights change at once** in Vulkan or Metal. *(de5d07d)*
+- **Choosing a mod while playing** no longer says "Unable to connect to internalserver". *(524df87)*
 
 ## Settings, presets and manual
 
