@@ -422,7 +422,7 @@ cvar_t gl_lerpimages						= CVARFD  ("gl_lerpimages", "1", CVAR_ARCHIVE, "Enable
 //cvar_t gl_lightmapmode						= SCVARF("gl_lightmapmode", "",
 //												CVAR_ARCHIVE);
 cvar_t gl_load24bit							= CVARFD ("gl_load24bit", "1",
-												CVAR_ARCHIVE|CVAR_RENDERERLATCH, "Load replacement textures and images, such as the QHD packages. 0 uses only the game's originals.");
+												CVAR_ARCHIVE|CVAR_RENDERERLATCH, "Load replacement textures and images, such as the QHD packages. 0 uses only the game's originals. Mods with their own maps use their originals until an HD package for them is installed.");
 
 cvar_t	r_clear								= CVARAFD("r_clear","0",
 													 "gl_clear", 0, "Clear the screen before drawing each frame. Hides the smearing seen outside of the map.");

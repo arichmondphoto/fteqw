@@ -5254,6 +5254,85 @@ FS_ReloadPackFiles
 
 Called when the client has downloaded a new pak/pk3 file
 */
+#ifdef HAVE_CLIENT
+static qboolean fs_modoriginals;	//the active mod has its own maps, but no HD pack.
+static qboolean fs_modhud;		//...and its own status bar pictures.
+static int QDECL FS_FoundHDTexture(const char *fname, qofs_t fsize, time_t mtime, void *parm, searchpathfuncs_t *spath)
+{
+	const char *n = fname + 9;	//"textures/"
+	char ext[8];
+	if (strchr(n, '/'))
+		return true;	//textures/gfx/ is its status bar and menus, which is not what we're after.
+	COM_FileExtension(n, ext, sizeof(ext));
+	if (Q_strcasecmp(ext, "png") && Q_strcasecmp(ext, "tga") && Q_strcasecmp(ext, "jpg") && Q_strcasecmp(ext, "dds"))
+		return true;
+	*(qboolean*)parm = true;
+	return false;	//one is enough
+}
+//Works out whether the HD textures from id1 fit the active mod.
+//A mod with its own episode uses many textures that only it has, and may reuse Quake's names for other pictures. With only Quake's HD
+//textures it'd show a mix of both kinds (some of them wrong), so it gets the originals for everything until it has an HD pack too.
+//Mods without a start map are played on Quake's maps, so those are left alone.
+static void FS_CheckModTextures(void)
+{
+	searchpath_t *search, *p;
+	flocation_t loc;
+	char mod[MAX_QPATH], name[MAX_QPATH];
+	size_t ml, nl;
+	qboolean haspack = false, hud = false, was = fs_modoriginals;
+
+	fs_modoriginals = fs_modhud = false;
+	for (search = com_searchpaths; search; search = search->next)
+	{
+		if (!(search->flags & (SPF_BASEPATH|SPF_SERVER|SPF_TEMPORARY|SPF_PRIVATE)) && search->handle->FindFile(search->handle, &loc, "maps/start.bsp", NULL))
+			break;
+	}
+	if (!search)
+		return;
+	Q_strncpyz(mod, search->purepath, sizeof(mod));
+	mod[strcspn(mod, "/")] = 0;
+	ml = strlen(mod);
+
+	for (p = com_searchpaths; p && !haspack; p = p->next)
+	{
+		//a package for this mod: qhd_dopa.pk3 for dopa
+		Q_strncpyz(name, COM_SkipPath(p->purepath), sizeof(name));
+		name[strcspn(name, ".")] = 0;
+		nl = strlen(name);
+		if (!(p->flags & SPF_ISDIR) && nl > ml+1 && name[nl-ml-1] == '_' && !Q_strcasecmp(name+nl-ml, mod))
+			haspack = true;
+		else if (!(p->flags & SPF_BASEPATH))
+		{	//or textures in its own folder
+			p->handle->EnumerateFiles(p->handle, "textures/*", FS_FoundHDTexture, &haspack);
+			hud |= !!p->handle->FindFile(p->handle, &loc, "gfx.wad", NULL);
+		}
+	}
+	if (haspack)
+		return;
+	fs_modoriginals = true;
+	fs_modhud = hud;
+	if (!was)
+		Con_Printf("No HD textures are installed for \"%s\", so it uses the original ones\n", mod);
+}
+//true if this replacement picture shouldn't be used, because it is Quake's and the mod is using originals. The mod's own files are always fine.
+qboolean FS_IsUnwantedReplacement(const char *ident, const char *fname, flocation_t *loc)
+{
+	size_t lumpsize;
+	qbyte lumptype;
+	if (!fs_modoriginals || !loc->search || !(loc->search->flags & SPF_BASEPATH))
+		return false;
+	if (!Q_strncasecmp(fname, "dds/", 4))
+		fname += 4;
+	if (!Q_strncasecmp(fname, "progs/", 6) || !Q_strncasecmp(fname, "textures/models/", 16))
+		return true;	//model skins
+	if (!Q_strncasecmp(fname, "textures/", 9) && !strchr(ident, '/'))
+		return true;	//map textures have no path of their own
+	if (fs_modhud && !Q_strncasecmp(ident, "gfx/", 4) && W_GetLumpName(ident+4, &lumpsize, &lumptype))
+		return true;	//the mod has its own status bar, so Quake's HD one would only cover some of it
+	return false;
+}
+#endif
+
 static void FS_ReloadPackFilesFlags(unsigned int reloadflags)
 {
 	searchpath_t	*oldpaths;
@@ -5641,6 +5720,7 @@ static void FS_ReloadPackFilesFlags(unsigned int reloadflags)
 		FS_FlushFSHashReally(false);
 
 #ifdef HAVE_CLIENT
+	FS_CheckModTextures();
 	Shader_NeedReload(true);
 #endif
 //	Mod_ClearAll();
@@ -7165,6 +7245,7 @@ qboolean FS_ChangeGame(ftemanifest_t *man, qboolean allowreloadconfigs, qboolean
 	{
 #ifdef HAVE_CLIENT
 		int vidrestart = FS_GameIsInitialised()?false:2;
+		qboolean modoriginals = fs_modoriginals, modhud = fs_modhud;
 #endif
 
 		FS_ReloadPackFilesFlags(~0);
@@ -7192,6 +7273,8 @@ qboolean FS_ChangeGame(ftemanifest_t *man, qboolean allowreloadconfigs, qboolean
 					Con_DPrintf("Restarting video because %s has changed\n", vidfile[i]);
 				}
 			}
+			if (modoriginals != fs_modoriginals || modhud != fs_modhud)
+				vidrestart = true;	//the textures that are already loaded are the wrong kind
 		}
 #endif
 

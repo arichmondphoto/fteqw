@@ -1197,15 +1197,18 @@ void R_InitSky (shader_t *shader, const char *skyname, uploadfmt_t fmt, qbyte *s
 	{
 		size_t filesize = 0;
 		qbyte *filedata = NULL;
+		flocation_t loc;
 		if (!filedata)
 		{
 			Q_snprintfz(name, sizeof(name), "textures/%s.tga", skyname);
-			filedata = FS_LoadMallocFile(name, &filesize);
+			if (FS_FLocateFile(name, FSLF_IFFOUND, &loc) && !FS_IsUnwantedReplacement(skyname, name, &loc))
+				filedata = FS_LoadMallocFile(name, &filesize);
 		}
 		if (!filedata)
 		{
 			Q_snprintfz(name, sizeof(name), "textures/%s.png", skyname);
-			filedata = FS_LoadMallocFile(name, &filesize);
+			if (FS_FLocateFile(name, FSLF_IFFOUND, &loc) && !FS_IsUnwantedReplacement(skyname, name, &loc))
+				filedata = FS_LoadMallocFile(name, &filesize);
 		}
 
 		if (filedata)

@@ -14417,6 +14417,8 @@ qboolean Image_LocateHighResTexture(image_t *tex, flocation_t *bestloc, char *be
 		}
 	}
 
+	if (bestdepth != 0x7fffffff && FS_IsUnwantedReplacement(tex->ident, bestname, bestloc))
+		return false;
 	return bestdepth != 0x7fffffff;
 }
 

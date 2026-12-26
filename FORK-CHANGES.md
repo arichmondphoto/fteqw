@@ -260,6 +260,11 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
   - If FTE's own source was enabled before, it's dropped, and only the QHD list is queried.
   - **Auto Update is off by default**, so the game doesn't check for new packs at startup unless you turn it on in the menu. Opening the menu loads the list, after asking the first time.
   - The console no longer prints a line for every web redirect, which filled it with long GitHub download addresses at startup. They're shown with `developer 1`; failed downloads still report their errors. *(c291c08)*
+- **A mod shows either all HD textures or all of its originals, not a mix.** A mod with its own start map uses only original wall, water and sky textures and model skins until an HD pack for it is installed, because Quake's HD textures would cover just some of its maps, sometimes with the wrong picture.
+  - An HD pack for a mod is a package whose file name ends in the mod's folder name, such as `qhd_rogue.pk3` for `rogue`, or textures in the mod's own `textures` folder.
+  - The HD status bar stays, unless the mod has its own status bar pictures (its own `gfx.wad`). HD menus, particles, sounds and fog aren't affected, and neither are the high-resolution files that the mod itself comes with.
+  - Mods without a start map, such as deathmatch mods, are played on Quake's maps and keep the HD textures.
+  - Switching between Quake and such a mod reloads the video, as the loaded textures are the wrong kind. The console says when a mod uses its originals.
 
 ## Gameplay compatibility
 
