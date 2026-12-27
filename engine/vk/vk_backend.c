@@ -60,7 +60,7 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 
 #define MAX_TMUS 32
 
-extern texid_t r_whiteimage, missing_texture_gloss, missing_texture_normal;
+extern texid_t r_whiteimage, r_nossaoimage, missing_texture_gloss, missing_texture_normal;
 extern texid_t r_blackimage, r_blackcubeimage, r_whitecubeimage;
 
 static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *fte_restrict mod);
@@ -289,7 +289,7 @@ typedef struct
 	struct vk_rendertarg rt_reflection;
 	struct vk_rendertarg rt_refraction;
 	texid_t tex_refraction;	//separate from rt_reflection, because $reasons
-	texid_t tex_ssao;		//current view's ambient occlusion (NULL when inactive, which gives white)
+	texid_t tex_ssao;		//current view's ambient occlusion (NULL when inactive, which gives r_nossaoimage)
 	qboolean volfog_active;	//current view's fog goes through the froxel grid (lit/volumetric fog)
 	vec4_t volfog_rect;		//gl_FragCoord -> grid uv
 	vec4_t volfog_slice;	//near, 1/log2(far/near), far, slices
@@ -3380,7 +3380,7 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 
 		//view
 		if (p->defaulttextures & (1u<<S_SSAO))
-			BE_SetupTextureDescriptor(shaderstate.tex_ssao, r_whiteimage, set, descs, desc++, img++);
+			BE_SetupTextureDescriptor(shaderstate.tex_ssao, r_nossaoimage, set, descs, desc++, img++);
 		if (p->defaulttextures & (1u<<S_VOLFOG))
 		{
 			texid_t grid = VKBE_VolFog_Texture();
@@ -6099,6 +6099,8 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 	case 3:	/*screen copy refraction (screen depth, fucked clip planes)*/
 		/*refraction image (same view, just with things culled*/
 		r_refdef.externalview = oldrefdef.externalview;
+		if (portaltype == 2 && Shader_FogsRefraction(batch->shader))
+			r_refdef.globalfog.density = 0;
 		VectorNegate(plane.normal, plane.normal);
 		plane.dist = -plane.dist;
 

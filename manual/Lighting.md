@@ -42,6 +42,12 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 `r_loadlit` uses coloured lighting files (`.lit`) when a map has them.
 
+## Reflective water
+
+`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. `r_waterstyle 1` is the plain water that the QHD preset uses.
+
+It costs more, as the game draws much of the scene again for each pool you can see. To see through water, the original maps need the Vispatches pack.
+
 ## Flashes and moving lights
 
 `r_shadow_realtime_dlight 1` lights walls properly from rockets and muzzle flashes, and `r_shadow_realtime_dlight_shadows 1` gives those lights shadows.

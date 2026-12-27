@@ -12,12 +12,12 @@
 !!argf strength_refr=0.1	//0.1 = fairly gentle, 0.2 = big waves
 !!argf fresnel_exp=5.0	//water should be around 5
 !!argf fresnel_range=1.0
-!!argf fresnel_min=1.0
+!!argf fresnel_min=0.0
 !!argf txscale1=0.2		//wave strength
 !!argf txscale2=0.2		//wave strength
 !!argb ripplemap=0		//s_t2 contains a ripplemap
 !!arg3f tint_refr=0.7 0.8 0.7	//some colour value
-!!arg3f tint_refl=0.7 0.8 0.7	//some colour value
+!!arg3f tint_refl=1.0 1.0 1.0	//some colour value
 !!argb depth=0			//s_t3 is a depth image
 !!argf alpha=0			//blend in the alpha channel
 !!arg3f fogtint=0.2 0.3 0.2 //tints as it gets deeper
@@ -108,11 +108,14 @@ void main (void)
 	if (arg_depth)
 		refr = mix(refr, arg_fogtint, min(depth/4096.0, 1.0));
 
+	//what's underwater is drawn without any fog, so give it the surface's. (this handles lit fog too)
+	refr = fog3(refr);
+
 	//reflection/diffuse
-	if (arg_reflect)
+	if (arg_reflect)	//(this has its own fog already)
 		refl = texture2D(s_reflect, stc - n.st*arg_strength_refl*cvar_r_glsl_turbscale_reflect).rgb * arg_tint_refl;
 	else
-		refl = texture2D(s_diffuse, ntc).xyz;
+		refl = fog3(texture2D(s_diffuse, ntc).xyz);
 
 	//FIXME: add specular tints
 
@@ -122,8 +125,7 @@ void main (void)
 	if (arg_alpha != 0)
 	{
 		vec4 ts = texture2D(s_diffuse, ntc);
-		vec4 surf = fog4blend(vec4(ts.rgb, arg_alpha*ts.a));
-		refr = mix(refr, surf.rgb, surf.a);
+		refr = mix(refr, fog3(ts.rgb), arg_alpha*ts.a);
 	}
 
 	//done

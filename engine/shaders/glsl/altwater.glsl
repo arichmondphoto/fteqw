@@ -159,11 +159,14 @@ void main (void)
 	refr = mix(refr, vec3(FOGTINT), min(depth/4096.0, 1.0));
 #endif
 
+	//what's underwater is drawn without any fog, so give it the surface's.
+	refr = fog3(refr);
+
 	//reflection/diffuse
-#ifdef REFLECT
+#ifdef REFLECT	//(this has its own fog already)
 	refl = texture2D(s_reflect, stc - n.st*float(STRENGTH_REFL)*float(r_glsl_turbscale_reflect)).rgb * vec3(TINT_REFL);
 #else
-	refl = texture2D(s_diffuse, ntc).xyz * vec3(TINT_REFL);
+	refl = fog3(texture2D(s_diffuse, ntc).xyz * vec3(TINT_REFL));
 #endif
 	//interplate by fresnel
 	refr = mix(refr, refl, fres);
@@ -174,10 +177,7 @@ void main (void)
 
 #ifdef ALPHA
 	vec4 ts = texture2D(s_diffuse, ntc);
-	vec4 surf = fog4blend(vec4(ts.rgb, float(ALPHA)*ts.a));
-	refr = mix(refr, surf.rgb, surf.a);
-#else
-	refr = fog3(refr);	
+	refr = mix(refr, fog3(ts.rgb), float(ALPHA)*ts.a);
 #endif
 
 	//done

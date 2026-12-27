@@ -31,7 +31,7 @@ extern texid_t missing_texture;
 extern texid_t missing_texture_gloss;
 extern texid_t missing_texture_normal;
 extern texid_t scenepp_postproc_cube;
-extern texid_t r_whiteimage;
+extern texid_t r_whiteimage, r_nossaoimage;
 
 #ifdef GLQUAKE
 static texid_t shadowmap[3];
@@ -4159,7 +4159,7 @@ static void BE_RenderMeshProgram(const shader_t *shader, const shaderpass_t *pas
 			unit++;
 		while (i < unit)
 			GL_LazyBind(i++, r_nulltex);
-		GL_LazyBind(i++, TEXVALID(shaderstate.tex_ssao)?shaderstate.tex_ssao:r_whiteimage);
+		GL_LazyBind(i++, TEXVALID(shaderstate.tex_ssao)?shaderstate.tex_ssao:r_nossaoimage);
 	}
 	while (shaderstate.lastpasstmus > i)
 		GL_LazyBind(--shaderstate.lastpasstmus, r_nulltex);

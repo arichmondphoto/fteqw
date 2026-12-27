@@ -770,6 +770,7 @@ void Shader_DefaultBSPLM		(struct shaderparsestate_s *ps, const char *shortname,
 void Shader_DefaultBSPQ1		(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultBSPQ2		(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultWaterShader	(struct shaderparsestate_s *ps, const char *shortname, const void *args);
+qboolean Shader_FogsRefraction	(shader_t *shader);
 void Shader_DefaultSkybox		(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultCinematic	(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultScript		(struct shaderparsestate_s *ps, const char *shortname, const void *args);

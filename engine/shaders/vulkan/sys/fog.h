@@ -2,6 +2,12 @@
 	#define w_fogcolour		w_fogcolours.rgb
 	#define w_fogalpha		w_fogcolours.a
 
+	//view depth, from the near plane. (not from gl_FragCoord.z: reflections have a near plane that's tilted to match the water's surface, which changes what it means.)
+	float fogdepth(void)
+	{
+		return max(1.0 / gl_FragCoord.w - 4.0, 0.0);
+	}
+
 	//the standard fog factor (1 = no fog, 0 = fully fogged) at view depth z.
 	float fogfactor(in float z)
 	{
@@ -64,7 +70,7 @@
 			vec4 g = volfog();
 			return regularcolour * g.a + g.rgb;
 		}
-		return mix(w_fogcolour, regularcolour, fogfactor(gl_FragCoord.z / gl_FragCoord.w));
+		return mix(w_fogcolour, regularcolour, fogfactor(fogdepth()));
 	}
 	vec3 fog3additive(in vec3 regularcolour)
 	{
@@ -72,7 +78,7 @@
 			return regularcolour;
 		if (VOLFOG)
 			return regularcolour * volfog().a;
-		return regularcolour * fogfactor(gl_FragCoord.z / gl_FragCoord.w);
+		return regularcolour * fogfactor(fogdepth());
 	}
 	vec4 fog4(in vec4 regularcolour)
 	{
@@ -84,14 +90,14 @@
 	{
 		if (!FOG)
 			return regularcolour;
-		float fac = VOLFOG ? volfog().a : fogfactor(gl_FragCoord.z / gl_FragCoord.w);
+		float fac = VOLFOG ? volfog().a : fogfactor(fogdepth());
 		return regularcolour * vec4(fac, fac, fac, 1.0);
 	}
 	vec4 fog4blend(in vec4 regularcolour)
 	{
 		if (!FOG)
 			return regularcolour;
-		float fac = VOLFOG ? volfog().a : fogfactor(gl_FragCoord.z / gl_FragCoord.w);
+		float fac = VOLFOG ? volfog().a : fogfactor(fogdepth());
 		return regularcolour * vec4(1.0, 1.0, 1.0, fac);
 	}
 #endif

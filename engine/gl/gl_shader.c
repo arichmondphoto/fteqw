@@ -36,7 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <ctype.h>
 
 extern texid_t missing_texture;
-texid_t r_whiteimage, r_blackimage;
+texid_t r_whiteimage, r_blackimage, r_nossaoimage;
 qboolean shader_reload_needed;
 static qboolean shader_rescan_needed;
 
@@ -4366,6 +4366,7 @@ int QDECL Shader_InitCallback_Doom3 (const char *name, qofs_t size, time_t mtime
 qboolean Shader_Init (void)
 {
 	int wibuf[16];
+	int i;
 
 	if (!r_shaders)
 	{
@@ -4409,6 +4410,10 @@ qboolean Shader_Init (void)
 		r_whiteimage = R_LoadTexture("$whiteimage", 4, 4, TF_RGBA32, wibuf, IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
 		memset(wibuf, 0, sizeof(wibuf));
 		r_blackimage = R_LoadTexture("$blackimage", 4, 4, TF_RGBA32, wibuf, IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
+		memset(wibuf, 0x80, sizeof(wibuf));	//red is how much ambient light there is, the rest is the direction that's blocked (biased, so this is none).
+		for (i = 0; i < 4*4; i++)
+			((qbyte*)wibuf)[i*4] = 0xff;
+		r_nossaoimage = R_LoadTexture("$nossaoimage", 4, 4, TF_RGBA32, wibuf, IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
 	}
 
 	Shader_NeedReload(true);
@@ -6847,6 +6852,15 @@ void Shader_DefaultSkybox(parsestate_t *ps, const char *shortname, const void *a
 	}
 }
 
+//true when a shader adds the fog between the viewer and the water itself, so its $refraction image shouldn't have any.
+qboolean Shader_FogsRefraction(shader_t *shader)
+{
+	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
+	return prog && prog->name && !Q_strncasecmp(prog->name, "altwater", 8);
+}
+
+//see-through from above, reflective at low angles, with gentle ripples and a little of the original texture so it still looks like quake.
+#define WATER_REFLECT_ARGS "#FRESNEL_MIN=0.05#FRESNEL_EXP=3.0#FRESNEL_RANGE=0.9#STRENGTH_REFR=0.025#STRENGTH_REFL=0.04#TINT_REFL=0.7,0.8,0.7#ALPHA=0.2"
 char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buffer, size_t buffersize)
 {
 	shader_t *s = ps->s;
@@ -6999,7 +7013,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 				"surfaceparm nodlight\n"
 				"surfaceparm nomarks\n"
 				"{\n"
-					"program altwater#REFLECT#FRESNEL=4\n"
+					"program altwater#REFLECT" WATER_REFLECT_ARGS "\n"
 					"map $refraction\n"
 					"map $reflection\n"
 					"map $null\n"//$ripplemap
@@ -7029,7 +7043,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 				"surfaceparm nodlight\n"
 				"surfaceparm nomarks\n"
 				"{\n"
-					"program altwater#REFLECT#RIPPLEMAP#FRESNEL=4\n"
+					"program altwater#REFLECT#RIPPLEMAP" WATER_REFLECT_ARGS "\n"
 					"map $refraction\n"
 					"map $reflection\n"
 					"map $ripplemap\n"
