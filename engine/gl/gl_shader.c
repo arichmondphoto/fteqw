@@ -4413,7 +4413,7 @@ qboolean Shader_Init (void)
 		memset(wibuf, 0x80, sizeof(wibuf));	//red is how much ambient light there is, the rest is the direction that's blocked (biased, so this is none).
 		for (i = 0; i < 4*4; i++)
 			((qbyte*)wibuf)[i*4] = 0xff;
-		r_nossaoimage = R_LoadTexture("$nossaoimage", 4, 4, TF_RGBA32, wibuf, IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
+		r_nossaoimage = R_LoadTexture("$nossaoimage", 4, 4, TF_RGBA32, wibuf, IF_NOSRGB|IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
 	}
 
 	Shader_NeedReload(true);
@@ -6852,15 +6852,17 @@ void Shader_DefaultSkybox(parsestate_t *ps, const char *shortname, const void *a
 	}
 }
 
-//true when a shader adds the fog between the viewer and the water itself, so its $refraction image shouldn't have any.
-qboolean Shader_FogsRefraction(shader_t *shader)
+//true for the builtin reflective water.
+//it adds the fog between the viewer and the water itself, so its $refraction image shouldn't have any.
+//its images also go slightly past the surface, so there's still something there when it reads just past its edges.
+qboolean Shader_IsReflectiveWater(shader_t *shader)
 {
 	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
 	return prog && prog->name && !Q_strncasecmp(prog->name, "altwater", 8);
 }
 
 //see-through from above, reflective at low angles, with gentle ripples and a little of the original texture so it still looks like quake.
-#define WATER_REFLECT_ARGS "#FRESNEL_MIN=0.05#FRESNEL_EXP=3.0#FRESNEL_RANGE=0.9#STRENGTH_REFR=0.025#STRENGTH_REFL=0.04#TINT_REFL=0.7,0.8,0.7#ALPHA=0.2"
+#define WATER_REFLECT_ARGS "#FRESNEL_MIN=0.05#FRESNEL_EXP=3.0#FRESNEL_RANGE=0.9#STRENGTH_REFR=0.025#STRENGTH_REFL=0.04#TINT_REFR=0.95,1.0,0.95#TINT_REFL=0.7,0.8,0.7#ALPHA=0.2"
 char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buffer, size_t buffersize)
 {
 	shader_t *s = ps->s;

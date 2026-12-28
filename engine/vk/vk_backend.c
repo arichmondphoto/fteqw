@@ -5731,7 +5731,7 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 {
 	float oldil;
-	int oldbem;
+	int oldbem, i;
 //	struct vk_rendertarg *targ;
 	//these flags require rendering some view as an fbo
 	if (r_refdef.recurse)
@@ -5751,9 +5751,9 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 
 		r_refdef.vrect.x = 0;
 		r_refdef.vrect.y = 0;
-		r_refdef.vrect.width = max(1, vid.fbvwidth*bs->portalfboscale);
-		r_refdef.vrect.height = max(1, vid.fbvheight*bs->portalfboscale);
-		VKBE_RT_Gen(&shaderstate.rt_reflection, NULL, r_refdef.vrect.width, r_refdef.vrect.height, false, RT_IMAGEFLAGS);
+		r_refdef.vrect.width = max(1, vid.fbpwidth*bs->portalfboscale);	//real pixels (the virtual size is the hud's, which is a lot smaller)
+		r_refdef.vrect.height = max(1, vid.fbpheight*bs->portalfboscale);
+		VKBE_RT_Gen(&shaderstate.rt_reflection, NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
 		shaderstate.rt_reflection.nested = true;
 		VKBE_RT_Begin(&shaderstate.rt_reflection);
 		R_DrawPortal(batch, cl.worldmodel->batches, NULL, 1);
@@ -5771,9 +5771,10 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 
 			r_refdef.vrect.x = 0;
 			r_refdef.vrect.y = 0;
-			r_refdef.vrect.width = vid.fbvwidth/2;
-			r_refdef.vrect.height = vid.fbvheight/2;
-			VKBE_RT_Gen(&shaderstate.rt_refraction, NULL, r_refdef.vrect.width, r_refdef.vrect.height, false, RT_IMAGEFLAGS);
+			i = Shader_IsReflectiveWater(bs)?1:2;	//things under see-through water need to stay easy to see.
+			r_refdef.vrect.width = max(1, vid.fbpwidth/i);
+			r_refdef.vrect.height = max(1, vid.fbpheight/i);
+			VKBE_RT_Gen(&shaderstate.rt_refraction, NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
 			shaderstate.rt_refraction.nested = true;
 			VKBE_RT_Begin(&shaderstate.rt_refraction);
 			R_DrawPortal(batch, cl.worldmodel->batches, NULL, ((bs->flags & SHADER_HASREFRACTDEPTH)?3:2));	//fixme
@@ -6099,7 +6100,7 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 	case 3:	/*screen copy refraction (screen depth, fucked clip planes)*/
 		/*refraction image (same view, just with things culled*/
 		r_refdef.externalview = oldrefdef.externalview;
-		if (portaltype == 2 && Shader_FogsRefraction(batch->shader))
+		if (portaltype == 2 && Shader_IsReflectiveWater(batch->shader))
 			r_refdef.globalfog.density = 0;
 		VectorNegate(plane.normal, plane.normal);
 		plane.dist = -plane.dist;
@@ -6130,6 +6131,12 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 				if (i == batch->firstmesh)
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_REPLACE);
 				else
+					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
+			}
+			if (Shader_IsReflectiveWater(batch->shader))
+			{	//include the walls just above the surface too, which might not be visible from below it.
+				clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, r_refdef.vieworg, NULL);
+				if (clust >= 0)
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
 			}
 //			memset(newvis, 0xff, pvsbytes);
@@ -6264,6 +6271,11 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 		fp.type = PLANE_ANYZ;
 		fp.signbits = SignbitsForPlane (&fp);
 
+		if ((portaltype == 1 || portaltype == 2) && Shader_IsReflectiveWater(batch->shader))
+		{	//keep a little of what's past the surface, or the gap shows along the edges of the water. (the view must stay on the clipped side)
+			float d = fp.dist - DotProduct(r_refdef.vieworg, fp.normal);
+			fp.dist -= bound(0, d*0.5, 4);
+		}
 		if (portaltype == 1 || portaltype == 2)
 			R_ObliqueNearClip(vmat, &fp);
 

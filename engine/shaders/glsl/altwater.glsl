@@ -100,7 +100,7 @@ void main (void)
 	float depth;
 	stc = (1.0 + (tf.xy / tf.w)) * 0.5;
 	//hack the texture coords slightly so that there are less obvious gaps
-	stc.t -= 1.5*norm.z/1080.0;
+	stc.t -= 3.0*sign(eye.z)/1080.0;	//(towards the bottom of the screen for water seen from above. the normals aren't always available)
 
 #if 0//def USEMODS
 	ntc = tc;

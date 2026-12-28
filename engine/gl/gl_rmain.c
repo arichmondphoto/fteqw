@@ -1204,7 +1204,7 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 	case 3:	/*screen copy refraction (screen depth, fucked clip planes)*/
 		/*refraction image (same view, just with things culled*/
 		r_refdef.externalview = oldrefdef.externalview;
-		if (portaltype == 2 && Shader_FogsRefraction(batch->shader))
+		if (portaltype == 2 && Shader_IsReflectiveWater(batch->shader))
 			r_refdef.globalfog.density = 0;
 		VectorNegate(plane.normal, plane.normal);
 		plane.dist = -plane.dist;
@@ -1238,6 +1238,12 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 				if (i == batch->firstmesh)
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_REPLACE);
 				else
+					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
+			}
+			if (Shader_IsReflectiveWater(batch->shader))
+			{	//include the walls just above the surface too, which might not be visible from below it.
+				clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, r_refdef.vieworg, NULL);
+				if (clust >= 0)
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
 			}
 //			memset(newvis, 0xff, pvsbytes);
@@ -1411,6 +1417,11 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 		fp.type = PLANE_ANYZ;
 		fp.signbits = SignbitsForPlane (&fp);
 
+		if ((portaltype == 1 || portaltype == 2) && Shader_IsReflectiveWater(batch->shader))
+		{	//keep a little of what's past the surface, or the gap shows along the edges of the water. (the view must stay on the clipped side)
+			float d = fp.dist - DotProduct(r_refdef.vieworg, fp.normal);
+			fp.dist -= bound(0, d*0.5, 4);
+		}
 		if (portaltype == 1 || portaltype == 2)
 			R_ObliqueNearClip(vmat, &fp);
 

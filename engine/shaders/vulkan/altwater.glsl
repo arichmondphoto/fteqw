@@ -54,7 +54,7 @@ void main (void)
 	float depth;
 	stc = (1.0 + (tf.xy / tf.w)) * 0.5;
 	//hack the texture coords slightly so that there are no obvious gaps
-	stc.t -= 1.5*norm.z/1080.0;
+	float inwards = 1.5*sign(eye.z);	//in texels, towards the bottom of the screen for water seen from above. (the normals aren't always available)
 
 	//apply q1-style warp, just for kicks
 	ntc.s = tc.s + sin(tc.t+e_time)*0.125;
@@ -104,7 +104,7 @@ void main (void)
 
 
 	//refraction image (and water fog, if possible)
-	refr = texture2D(s_refract, stc + n.st*arg_strength_refr*cvar_r_glsl_turbscale_refract).rgb * arg_tint_refr;
+	refr = texture2D(s_refract, stc + vec2(0.0, inwards/float(textureSize(s_refract, 0).y)) + n.st*arg_strength_refr*cvar_r_glsl_turbscale_refract).rgb * arg_tint_refr;
 	if (arg_depth)
 		refr = mix(refr, arg_fogtint, min(depth/4096.0, 1.0));
 
@@ -113,7 +113,7 @@ void main (void)
 
 	//reflection/diffuse
 	if (arg_reflect)	//(this has its own fog already)
-		refl = texture2D(s_reflect, stc - n.st*arg_strength_refl*cvar_r_glsl_turbscale_reflect).rgb * arg_tint_refl;
+		refl = texture2D(s_reflect, stc + vec2(0.0, inwards/float(textureSize(s_reflect, 0).y)) - n.st*arg_strength_refl*cvar_r_glsl_turbscale_reflect).rgb * arg_tint_refl;
 	else
 		refl = fog3(texture2D(s_diffuse, ntc).xyz);
 
