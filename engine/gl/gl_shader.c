@@ -37,6 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 extern texid_t missing_texture;
 texid_t r_whiteimage, r_blackimage, r_nossaoimage;
+texid_t r_smaaareaimage, r_smaasearchimage;	//smaa's lookup tables
 qboolean shader_reload_needed;
 static qboolean shader_rescan_needed;
 
@@ -4414,6 +4415,9 @@ qboolean Shader_Init (void)
 		for (i = 0; i < 4*4; i++)
 			((qbyte*)wibuf)[i*4] = 0xff;
 		r_nossaoimage = R_LoadTexture("$nossaoimage", 4, 4, TF_RGBA32, wibuf, IF_NOSRGB|IF_NOMIPMAP|IF_NOPICMIP|IF_NEAREST|IF_NOGAMMA|IF_NOPURGE);
+#if defined(GLQUAKE) || defined(VKQUAKE)
+		R_SMAA_LoadImages();
+#endif
 	}
 
 	Shader_NeedReload(true);

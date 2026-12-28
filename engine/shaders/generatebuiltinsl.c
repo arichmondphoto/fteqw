@@ -51,6 +51,9 @@ char shaders[][64] =
 	"ssao_blur",
 	"fsr_easu",
 	"fsr_rcas",
+	"smaa_edge",
+	"smaa_weights",
+	"smaa_blend",
 	""
 };
 

@@ -2052,6 +2052,8 @@ void M_Menu_Render_f (void)
 
 	emenu_t *menu;
 	extern cvar_t r_renderscale, r_upscale, r_upscale_sharpness;
+	static const char *aaopts[] = {"Off", "FXAA", "SMAA", NULL};
+	static const char *aavalues[] = {"0", "1", "2", NULL};
 	static const char *upscaleopts[] = {"Plain", "FSR 1", NULL};
 	static const char *upscalevalues[] = {"0", "1", NULL};
 	extern cvar_t r_novis, cl_item_bobbing, r_waterwarp, r_nolerp, r_noframegrouplerp, r_fastsky, gl_nocolors, gl_lerpimages, r_wateralpha, r_drawviewmodel, gl_cshiftenabled, r_hdr_irisadaptation, scr_logcenterprint, r_fxaa, r_graphics;
@@ -2081,7 +2083,7 @@ void M_Menu_Render_f (void)
 		MB_CHECKBOXCVAR("Ignore Player Colors", gl_nocolors, 0),
 #endif
 		MB_COMBOCVAR("Log Centerprints", scr_logcenterprint, logcenteropts, logcentervalues, "Display centerprints in the console also."),
-		MB_CHECKBOXCVAR("FXAA", r_fxaa, 0),
+		MB_COMBOCVAR("Anti-Aliasing", r_fxaa, aaopts, aavalues, "Smooths jagged edges. FXAA is the fastest, but blurs textures a bit. SMAA gives cleaner edges and keeps textures sharp, for a little more GPU time."),
 		MB_SLIDER("Render Scale", r_renderscale, 0.5, 1, 0.05, "Draws the 3D view at a lower resolution, then scales it up to the screen. Lower is faster and softer. The HUD and menus always stay sharp."),
 		MB_COMBOCVAR("Upscaling", r_upscale, upscaleopts, upscalevalues, "How the view is scaled up when Render Scale is below 1. Plain is a simple stretch. FSR 1 keeps edges sharp, for a little more GPU time."),
 		MB_SLIDER("  Upscale Sharpness", r_upscale_sharpness, 0, 1, 0.1, "FSR 1: how much to sharpen the scaled-up view. 0 skips it, which is a bit faster."),

@@ -297,4 +297,141 @@ void R_BloomShutdown(void)
 }
 #endif
 
+/*
+smaa (r_fxaa 2):
+one pass finds the edges, and a second follows each of them to see what shape it is, which says how much each pixel should be mixed with its neighbours.
+the pass that then does that is an ordinary post-processing step, in the same place as fxaa.
+*/
+#include "gl_smaa.h"
+extern texid_t r_smaaareaimage, r_smaasearchimage;
+void R_SMAA_LoadImages(void)
+{
+	static const unsigned int flags = IF_NOSRGB|IF_NOMIPMAP|IF_NOPICMIP|IF_NOGAMMA|IF_NOPURGE|IF_CLAMP;
+	qbyte *rgba = Z_Malloc(160*80*4);
+	int i;
+	for (i = 0; i < 160*80; i++)
+	{
+		rgba[i*4+0] = smaa_area[i*2+0];
+		rgba[i*4+1] = smaa_area[i*2+1];
+		rgba[i*4+3] = 255;
+	}
+	r_smaaareaimage = R_LoadTexture("$smaaarea", 160, 80, TF_RGBA32, rgba, flags|IF_LINEAR);
+	for (i = 0; i < 64*16; i++)
+	{
+		rgba[i*4+0] = rgba[i*4+1] = rgba[i*4+2] = smaa_search[i];
+		rgba[i*4+3] = 255;
+	}
+	r_smaasearchimage = R_LoadTexture("$smaasearch", 64, 16, TF_RGBA32, rgba, flags|IF_NEAREST);
+	Z_Free(rgba);
+}
+static shader_t *R_SMAA_EdgeShader(void)
+{
+	return R_RegisterShader("fte_smaa_edge", SUF_NONE,
+		"{\n"
+			"cull none\n"
+			"program smaa_edge\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n");
+}
+static shader_t *R_SMAA_WeightShader(void)
+{
+	shader_t *s = R_RegisterShader("fte_smaa_weights", SUF_NONE,
+		"{\n"
+			"cull none\n"
+			"program smaa_weights\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+			"{\n"
+				"map $upperoverlay\n"
+				"nodepthtest\n"
+			"}\n"
+			"{\n"
+				"map $loweroverlay\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n");
+	s->defaulttextures->upperoverlay = r_smaaareaimage;
+	s->defaulttextures->loweroverlay = r_smaasearchimage;
+	return s;
+}
+//for the final pass. its source is the scene.
+shader_t *R_SMAA_BlendShader(texid_t weights)
+{
+	shader_t *s = R_RegisterShader("fte_smaa_blend", SUF_NONE,
+		"{\n"
+			"affine\n"
+			"program smaa_blend\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+			"{\n"
+				"map $upperoverlay\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n");
+	s->defaulttextures->upperoverlay = weights;
+	return s;
+}
+#ifdef VKQUAKE
+static struct vk_rendertarg vk_rt_smaa[2];
+//works out the blending weights. do this before starting whatever target the result will be drawn to.
+texid_t VK_R_SMAAWeights(texid_t source)
+{
+	int i;
+	if (R2D_Flush)
+		R2D_Flush();
+	for (i = 0; i < 2; i++)
+	{
+		vk_rt_smaa[i].rpassflags = i?RP_FP16:0;	//the screen's format might not have much of an alpha channel, and the weights need one.
+		VKBE_RT_Gen(&vk_rt_smaa[i], NULL, source->width, source->height, false, RT_IMAGEFLAGS);
+		VKBE_RT_Begin(&vk_rt_smaa[i]);
+		vk.sourcecolour = i?&vk_rt_smaa[0].q_colour:source;
+		R2D_ImageColours((vid.flags & VID_SRGB_FB_LINEAR)?1:0, 0, 0, 1);
+		R2D_ScalePic(0, 0, vid.width, vid.height, i?R_SMAA_WeightShader():R_SMAA_EdgeShader());
+		if (R2D_Flush)
+			R2D_Flush();
+		VKBE_RT_End(&vk_rt_smaa[i]);
+	}
+	R2D_ImageColours(1, 1, 1, 1);
+	return &vk_rt_smaa[1].q_colour;
+}
+void VK_R_SMAAShutdown(void)
+{
+	int i;
+	for (i = 0; i < 2; i++)
+		VKBE_RT_Gen(&vk_rt_smaa[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+}
+#endif
+#ifdef GLQUAKE
+//works out the blending weights. the caller puts the framebuffer back.
+texid_t R_SMAAWeights(texid_t source, fbostate_t *fbo)
+{
+	static const char *names[] = {"rt/$smaaedges", "rt/$smaaweights"};
+	texid_t targ = source;
+	int i;
+	if (R2D_Flush)
+		R2D_Flush();
+	for (i = 0; i < 2; i++)
+	{
+		source = targ;
+		targ = R2D_RT_Configure(names[i], source->width, source->height, PTI_RGBA8, RT_IMAGEFLAGS|IF_NOSRGB);
+		GLBE_FBO_Update(fbo, 0, &targ, 1, r_nulltex, targ->width, targ->height, 0);
+		GLBE_FBO_Sources(source, r_nulltex);
+		qglViewport(0, 0, targ->width, targ->height);
+		R2D_ImageColours((vid.flags & VID_SRGB_FB_LINEAR)?1:0, 0, 0, 1);
+		R2D_ScalePic(0, 0, vid.fbvwidth, vid.fbvheight, i?R_SMAA_WeightShader():R_SMAA_EdgeShader());
+		if (R2D_Flush)
+			R2D_Flush();
+	}
+	R2D_ImageColours(1, 1, 1, 1);
+	return targ;
+}
+#endif
+
 #endif

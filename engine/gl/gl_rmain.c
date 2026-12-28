@@ -2543,7 +2543,16 @@ void GLR_RenderView (void)
 		}
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_WATERWARP, scenepp_waterwarp, "rt/$waterwarped");
 		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_CUSTOMPOSTPROC, custompostproc, "rt/$postproced");
-		sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_ANTIALIAS, scenepp_antialias, "rt/$antialiased");
+		if ((r_refdef.flags & RDF_ANTIALIAS) && r_fxaa.ival >= 2)
+		{
+			texid_t R_SMAAWeights(texid_t source, fbostate_t *fbo);
+			shader_t *R_SMAA_BlendShader(texid_t weights);
+			texid_t weights = R_SMAAWeights(sourcetex, &fbo_postproc);
+			GLBE_RenderToTextureUpdate2d(true);
+			sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_ANTIALIAS, R_SMAA_BlendShader(weights), "rt/$antialiased");
+		}
+		else
+			sourcetex = R_RenderPostProcess (sourcetex, sourcedepth, RDF_ANTIALIAS, scenepp_antialias, "rt/$antialiased");
 		if (r_refdef.flags & RDF_BLOOM)
 		{
 			R_PROF_BEGIN(prof_bloom, "bloom");

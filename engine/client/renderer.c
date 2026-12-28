@@ -225,7 +225,7 @@ cvar_t r_stains								= CVARFCD("r_stains", IFMINIMAL("0","0"),
 cvar_t r_renderscale						= CVARFD("r_renderscale", "1", CVAR_ARCHIVE, "Provides a way to enable subsampling or super-sampling");
 cvar_t r_upscale							= CVARFD("r_upscale", "0", CVAR_ARCHIVE, "How the view gets scaled up to the screen when r_renderscale is below 1 (OpenGL, Vulkan and Metal).\n0: plain stretch, soft.\n1: AMD FSR 1. Keeps edges sharp. See r_upscale_sharpness.");
 cvar_t r_upscale_sharpness					= CVARFD("r_upscale_sharpness", "0.8", CVAR_ARCHIVE, "How much to sharpen the view after scaling it up with r_upscale 1, 0-1. 0 skips the sharpening pass, which is a bit faster.");
-cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Runs a post-procesing pass to strip the jaggies.");
+cvar_t r_fxaa								= CVARFD("r_fxaa", "0", CVAR_ARCHIVE, "Smooths jagged edges in the finished picture.\n0: off.\n1: FXAA. Fast, but it blurs textures a bit.\n2: SMAA. Cleaner edges and sharper textures, for a little more GPU time.");
 cvar_t r_graphics							= CVARFD("r_graphics", "1", CVAR_ARCHIVE, "Turning this off will result in ascii-style rendering.");
 static void R_SSAO_Changed(struct cvar_s *var, char *oldvalue)
 {	//the shaders test this with the preprocessor, so keep it a whole number in range.

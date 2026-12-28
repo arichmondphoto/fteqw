@@ -2802,6 +2802,7 @@ static void VK_Shutdown_PostProc(void)
 		memset(vk_rt_script.mrtcopytexture, 0, sizeof(vk_rt_script.mrtcopytexture));
 		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);
 		VK_R_BloomShutdown();
+		VK_R_SMAAShutdown();
 		VKBE_SSAO_Shutdown();
 	}
 
@@ -3619,13 +3620,18 @@ void	VK_R_RenderView				(void)
 		}
 		if (r_refdef.flags & RDF_ANTIALIAS)
 		{
+			shader_t *s = vk.scenepp_antialias;
+			R_PROF_BEGIN(prof_aa, "anti-aliasing");
+			if (r_fxaa.ival >= 2)
+				s = R_SMAA_BlendShader(VK_R_SMAAWeights(&rt->q_colour));
 			r_refdef.flags &= ~RDF_ANTIALIAS;
 			R2D_ImageColours(rt->width, rt->height, 1, 1);
 			vk.sourcecolour = &rt->q_colour;
 			rt = VK_PostProc_Begin(rtscreen, (r_refdef.flags & RDF_ALLPOSTPROC) || upscale, rt->width, rt->height, &rect);
-			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, vk.scenepp_antialias);
+			R2D_Image(rect.x, rect.y, rect.width, rect.height, 0, 1, 1, 0, s);
 			R2D_ImageColours(1, 1, 1, 1);
 			VK_PostProc_End(rt, rtscreen);
+			R_PROF_END(prof_aa);
 		}
 		if (r_refdef.flags & RDF_BLOOM)
 		{
@@ -6909,6 +6915,7 @@ void VK_Shutdown(void)
 		VKBE_RT_Gen(&postproc[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
 	VKBE_RT_Gen_Cube(&vk_rt_cubemap, 0, false);
 	VK_R_BloomShutdown();
+	VK_R_SMAAShutdown();
 
 	if (vk.cmdpool)
 		vkDestroyCommandPool(vk.device, vk.cmdpool, vkallocationcb);
