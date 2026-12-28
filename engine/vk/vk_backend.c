@@ -286,8 +286,10 @@ typedef struct
 
 	texid_t tex_currentrender;
 
-	struct vk_rendertarg rt_reflection;
-	struct vk_rendertarg rt_refraction;
+	struct vk_rendertarg rt_reflection[8];	//these all get drawn before anything that uses them, so each surface needs its own.
+	struct vk_rendertarg rt_refraction[8];
+	unsigned int waterview;		//the ones that the current surface uses.
+	unsigned int numwaterviews;	//how many have been used so far this frame.
 	texid_t tex_refraction;	//separate from rt_reflection, because $reasons
 	texid_t tex_ssao;		//current view's ambient occlusion (NULL when inactive, which gives r_nossaoimage)
 	qboolean volfog_active;	//current view's fog goes through the froxel grid (lit/volumetric fog)
@@ -1534,6 +1536,7 @@ static VkAccelerationStructureKHR VKBE_GenerateTLAS(void)
 void VKBE_RestartFrame(void)
 {
 	uint32_t i;
+	shaderstate.numwaterviews = 0;
 	for (i = 0; i < DB_MAX; i++)
 		vk.dynbuf[i] = NULL;
 
@@ -1584,6 +1587,17 @@ void VKBE_ShutdownFramePools(struct vkframe *frame)
 		frame->descpools = dp->next;
 		Z_Free(dp);
 	}
+}
+
+void VKBE_WaterShutdown(void)
+{
+	unsigned int i;
+	for (i = 0; i < countof(shaderstate.rt_refraction); i++)
+	{
+		VKBE_RT_Gen(&shaderstate.rt_reflection[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+		VKBE_RT_Gen(&shaderstate.rt_refraction[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+	}
+	shaderstate.tex_refraction = NULL;
 }
 
 void VKBE_Shutdown(void)
@@ -1697,11 +1711,11 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 		return shaderstate.currentshadowmap;
 
 	case T_GEN_REFLECTION:	//reflection image (mirror-as-fbo)
-		return &shaderstate.rt_reflection.q_colour;
+		return &shaderstate.rt_reflection[shaderstate.waterview].q_colour;
 	case T_GEN_REFRACTION:	//refraction image (portal-as-fbo)
 		return shaderstate.tex_refraction;
 	case T_GEN_REFRACTIONDEPTH:	//refraction image (portal-as-fbo)
-		return &shaderstate.rt_refraction.q_depth;
+		return &shaderstate.rt_refraction[shaderstate.waterview].q_depth;
 	case T_GEN_RIPPLEMAP:	//ripplemap image (water surface distortions-as-fbo)
 		return shaderstate.tex_ripplemap;
 
@@ -5740,9 +5754,18 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		return false;
 	if (shaderstate.mode != BEM_STANDARD && shaderstate.mode != BEM_DEPTHDARK)
 		return false;
+	if (batch->ent == &r_worldentity && Shader_IsReflectiveWater(bs))
+	{	//don't waste time (or one of our images) on water that's facing away from us, as it'll get culled.
+		mesh_t *mesh = batch->mesh[batch->firstmesh];
+		if (mesh->xyz_array && mesh->normals_array && DotProduct(r_refdef.vieworg, mesh->normals_array[0])-DotProduct(mesh->xyz_array[0], mesh->normals_array[0]) < -r_refdef.mindist)
+			return false;
+	}
 	oldbem = shaderstate.mode;
 	oldil = shaderstate.identitylighting;
 //	targ = vk.rendertarg;
+
+	shaderstate.waterview = min(shaderstate.numwaterviews, countof(shaderstate.rt_refraction)-1);
+	shaderstate.numwaterviews++;
 
 	if (bs->flags & SHADER_HASREFLECT)
 	{
@@ -5753,11 +5776,11 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		r_refdef.vrect.y = 0;
 		r_refdef.vrect.width = max(1, vid.fbpwidth*bs->portalfboscale);	//real pixels (the virtual size is the hud's, which is a lot smaller)
 		r_refdef.vrect.height = max(1, vid.fbpheight*bs->portalfboscale);
-		VKBE_RT_Gen(&shaderstate.rt_reflection, NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
-		shaderstate.rt_reflection.nested = true;
-		VKBE_RT_Begin(&shaderstate.rt_reflection);
+		VKBE_RT_Gen(&shaderstate.rt_reflection[shaderstate.waterview], NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
+		shaderstate.rt_reflection[shaderstate.waterview].nested = true;
+		VKBE_RT_Begin(&shaderstate.rt_reflection[shaderstate.waterview]);
 		R_DrawPortal(batch, cl.worldmodel->batches, NULL, 1);
-		VKBE_RT_End(&shaderstate.rt_reflection);
+		VKBE_RT_End(&shaderstate.rt_reflection[shaderstate.waterview]);
 		r_refdef.vrect = orect;
 		r_refdef.pxrect = oprect;
 	}
@@ -5774,15 +5797,15 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 			i = Shader_IsReflectiveWater(bs)?1:2;	//things under see-through water need to stay easy to see.
 			r_refdef.vrect.width = max(1, vid.fbpwidth/i);
 			r_refdef.vrect.height = max(1, vid.fbpheight/i);
-			VKBE_RT_Gen(&shaderstate.rt_refraction, NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
-			shaderstate.rt_refraction.nested = true;
-			VKBE_RT_Begin(&shaderstate.rt_refraction);
+			VKBE_RT_Gen(&shaderstate.rt_refraction[shaderstate.waterview], NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
+			shaderstate.rt_refraction[shaderstate.waterview].nested = true;
+			VKBE_RT_Begin(&shaderstate.rt_refraction[shaderstate.waterview]);
 			R_DrawPortal(batch, cl.worldmodel->batches, NULL, ((bs->flags & SHADER_HASREFRACTDEPTH)?3:2));	//fixme
-			VKBE_RT_End(&shaderstate.rt_refraction);
+			VKBE_RT_End(&shaderstate.rt_refraction[shaderstate.waterview]);
 			r_refdef.vrect = ovrect;
 			r_refdef.pxrect = oprect;
 
-			shaderstate.tex_refraction = &shaderstate.rt_refraction.q_colour;
+			shaderstate.tex_refraction = &shaderstate.rt_refraction[shaderstate.waterview].q_colour;
 		}
 		else
 		{
@@ -5834,7 +5857,7 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		r_refdef.vrect.y = 0;
 		r_refdef.vrect.width = vid.fbvwidth;
 		r_refdef.vrect.height = vid.fbvheight;
-		BE_RT_Begin(&shaderstate.rt_refraction, vid.fbpwidth, vid.fbpheight);
+		BE_RT_Begin(&shaderstate.rt_refraction[shaderstate.waterview], vid.fbpwidth, vid.fbpheight);
 
 		r_refdef.recurse+=1; //paranoid, should stop potential infinite loops
 		GLBE_SubmitMeshes(cl.worldmodel->batches, SHADER_SORT_RIPPLE, SHADER_SORT_RIPPLE);

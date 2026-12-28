@@ -591,6 +591,7 @@ void VKBE_RestartFrame(void);
 void VKBE_FlushDynamicBuffers(void);
 void VKBE_Set2D(qboolean twodee);
 void VKBE_ShutdownFramePools(struct vkframe *frame);
+void VKBE_WaterShutdown(void);
 void VKBE_Shutdown(void);
 void VKBE_SelectMode(backendmode_t mode);
 void VKBE_DrawMesh_List(shader_t *shader, int nummeshes, mesh_t **mesh, vbo_t *vbo, texnums_t *texnums, unsigned int beflags);

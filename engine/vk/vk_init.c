@@ -2803,6 +2803,7 @@ static void VK_Shutdown_PostProc(void)
 		VKBE_RT_Gen(&vk_rt_script, NULL, 0, 0, true, RT_IMAGEFLAGS);
 		VK_R_BloomShutdown();
 		VK_R_SMAAShutdown();
+		VKBE_WaterShutdown();
 		VKBE_SSAO_Shutdown();
 	}
 
@@ -6916,6 +6917,7 @@ void VK_Shutdown(void)
 	VKBE_RT_Gen_Cube(&vk_rt_cubemap, 0, false);
 	VK_R_BloomShutdown();
 	VK_R_SMAAShutdown();
+	VKBE_WaterShutdown();
 
 	if (vk.cmdpool)
 		vkDestroyCommandPool(vk.device, vk.cmdpool, vkallocationcb);
