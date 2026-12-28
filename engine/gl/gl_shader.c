@@ -3208,7 +3208,7 @@ static qboolean Shaderpass_MapGen (parsestate_t *ps, shaderpass_t *pass, char *t
 	}
 	else if (!Q_stricmp (tname, "$refractiondepth"))
 	{
-		shader->flags |= SHADER_HASREFRACT;
+		shader->flags |= SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH;
 		pass->texgen = T_GEN_REFRACTIONDEPTH;
 	}
 	else if (!Q_stricmp (tname, "$ripplemap"))
@@ -6913,7 +6913,10 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 	else
 		wstyle = 1;
 
-	if ((wstyle < 0 || wstyle > 1) && !cls.allow_watervis)
+	if (wstyle == 6 && type != 2)
+		wstyle = 3;	//that one's only for slime.
+
+	if ((wstyle < 0 || (wstyle > 1 && wstyle != 6)) && !cls.allow_watervis)
 		wstyle = 1;
 
 	if (wstyle > 1 && !sh_config.progs_supported)
@@ -6930,7 +6933,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 #endif
 #ifdef VKQUAKE
 	case QR_VULKAN:
-		if (wstyle > 3)
+		if (wstyle > 3 && wstyle != 6)
 			wstyle = 3;
 		break;
 #endif
@@ -7054,6 +7057,32 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 					"map $reflection\n"
 					"map $ripplemap\n"
 					"map $null\n"//$refractiondepth
+				"}\n"
+				"surfaceparm hasdiffuse\n"
+			"}\n"
+		);
+	case 6:	//thick slime
+		if (!cls.allow_watervis)
+			return (	//looks the same, except along the edges.
+				"{\n"
+					"surfaceparm nodlight\n"
+					"surfaceparm nomarks\n"
+					"{\n"
+						"program altwater_slime#OPAQUE=1\n"
+						"map $null\n"
+						"map $null\n"
+					"}\n"
+					"surfaceparm hasdiffuse\n"
+				"}\n"
+			);
+		return (
+			"{\n"
+				"surfaceparm nodlight\n"
+				"surfaceparm nomarks\n"
+				"{\n"
+					"program altwater_slime\n"
+					"map $refraction\n"
+					"map $refractiondepth\n"
 				"}\n"
 				"surfaceparm hasdiffuse\n"
 			"}\n"

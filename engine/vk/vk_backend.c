@@ -6123,7 +6123,7 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 	case 3:	/*screen copy refraction (screen depth, fucked clip planes)*/
 		/*refraction image (same view, just with things culled*/
 		r_refdef.externalview = oldrefdef.externalview;
-		if (portaltype == 2 && Shader_IsReflectiveWater(batch->shader))
+		if ((portaltype == 2 || (batch->shader->flags & SHADER_HASREFRACTDEPTH)) && Shader_IsReflectiveWater(batch->shader))
 			r_refdef.globalfog.density = 0;
 		VectorNegate(plane.normal, plane.normal);
 		plane.dist = -plane.dist;

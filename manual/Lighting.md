@@ -46,7 +46,9 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 `r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. `r_waterstyle 1` is plain water.
 
-Slime and lava have their own settings, `r_slimestyle` and `r_lavastyle`. If `r_slimestyle` is empty, slime looks like the water. To keep it plain, set it to 1, as the QHD preset does.
+Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_telestyle` (teleporters). The QHD preset makes teleporters match the water, and keeps slime and lava plain.
+
+`r_slimestyle 6` makes slime thick, with slow wet folds. You can only see a little way into it. If `r_slimestyle` is empty, slime looks like the water.
 
 To see through water, the original maps need the Vispatches pack.
 
