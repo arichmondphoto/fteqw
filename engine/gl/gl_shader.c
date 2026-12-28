@@ -1626,6 +1626,8 @@ static qboolean Shader_LoadPermutations(char *name, program_t *prog, char *scrip
 #ifdef VKQUAKE
 	if (qrenderer == QR_VULKAN && qrtype == QR_VULKAN)
 	{	//vulkan 'scripts' are just blobs. could maybe base64 the spirv but eww.
+		Z_Free(prog->name);
+		prog->name = Z_StrDup(name);	//(see Shader_IsReflectiveWater)
 		return VK_LoadBlob(prog, script, name);
 	}
 #endif

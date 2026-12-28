@@ -6108,7 +6108,6 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 	switch(portaltype)
 	{
 	case 1: /*fbo explicit mirror (fucked depth, working clip plane)*/
-		//fixme: pvs is surely wrong?
 //		r_refdef.flipcull ^= SHADER_CULL_FLIP;
 		R_MirrorMatrix(&plane);
 		Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
@@ -6117,6 +6116,33 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 		for (i = 1; i < mesh->numvertexes; i++)
 			VectorAdd(r_refdef.pvsorigin, mesh->xyz_array[i], r_refdef.pvsorigin);
 		VectorScale(r_refdef.pvsorigin, 1.0/mesh->numvertexes, r_refdef.pvsorigin);
+
+		if (Shader_IsReflectiveWater(batch->shader) && cl.worldmodel && cl.worldmodel->funcs.ClusterPVS && !r_novis.ival)
+		{	//one point isn't enough to see everything that should be reflected, and any missing walls would show what's behind them.
+			//so use what's visible from the viewer and from each part of the surface.
+			int clust, j;
+			vec3_t point;
+			newvis.buffer = alloca(newvis.buffersize=cl.worldmodel->pvsbytes);
+			clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, oldrefdef.vieworg, NULL);
+			if (clust >= 0)
+			{
+				r_refdef.forcevis = true;
+				r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_REPLACE);
+				for (i = batch->firstmesh; i < batch->meshes; i++)
+				{
+					if (!batch->mesh[i]->xyz_array || !batch->mesh[i]->numvertexes)
+						continue;
+					VectorClear(point);
+					for (j = 0; j < batch->mesh[i]->numvertexes; j++)
+						VectorAdd(point, batch->mesh[i]->xyz_array[j], point);
+					VectorScale(point, 1.0f/batch->mesh[i]->numvertexes, point);
+					VectorMA(point, 0.1, plane.normal, point);	//on the viewer's side of it.
+					clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, point, NULL);
+					if (clust >= 0)
+						r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
+				}
+			}
+		}
 		break;
 	
 	case 2:	/*fbo refraction (fucked depth, working clip plane)*/
