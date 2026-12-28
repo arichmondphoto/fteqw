@@ -203,7 +203,20 @@ jobs:
 
       - name: Attach the dev app's docs
         run: cp tools/fte-mcp/README.md engine/release/fte_macos_dev_README.md
-        if: endsWith(matrix.name, '-dev')
+        if: startsWith(matrix.os, 'macos') && endsWith(matrix.name, '-dev')
+
+      - name: Package the Linux dev build
+        if: matrix.name == 'linux64-znver4-dev'
+        run: |
+          D=FTE-Forked-Dev
+          mkdir -p "$D/id1"
+          install -m 755 engine/release/fteqw64 "$D/fte-forked-dev64"
+          cc -O2 -Wall -o "$D/fte-mcp" tools/fte-mcp/fte-mcp.c
+          install -m 755 dist/linux/dev-setup.sh "$D/dev-setup.sh"
+          install -m 644 tools/fte-mcp/README.md "$D/README.md"
+          rm -f engine/release/fte*
+          # a tar keeps the executable bits, which artifact uploads don't.
+          tar -czf engine/release/fte-forked-dev-linux64.tar.gz "$D"
 
       - name: Name and describe the Zen 4 build
         if: matrix.name == 'linux64-znver4'
@@ -245,6 +258,27 @@ jobs:
             engine/release/fte*
             !engine/release/*.db
           compression-level: 9
+
+  # FTE-Forked Dev for linux: the zen 4 build with FTE_DEVCONSOLE (a localhost-only developer console) plus fte-mcp,
+  # for driving the game from development tools. only from experimental, and never part of a release.
+  linux-dev:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' && github.ref == 'refs/heads/experimental'
+    strategy:
+      matrix:
+        include:
+          - name: linux64-znver4-dev
+            fte_target: linux64
+            make_targets: "m-rel"
+            args: "FTE_CPU=znver4 LTO=1"
+            os: ubuntu-latest
+            packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
+            cache_suffix: "-znver4"
+
+    name: make-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    steps: *make_steps
 
   # the mac apps: both renderers (merged build), with vulkan running on metal through MoltenVK.
   # (no dedicated server or qcc for macOS; the linux and windows builds have those.)

@@ -575,22 +575,35 @@ static void tool_screenshot(json_t *args, result_t *r)
 	}
 	if (!file_exists(path)) { s_printf(&r->text, "The screenshot was reported but isn't at %s", path); r->iserror = 1; goto done; }
 
-#ifdef __APPLE__
-	{	/* shrink it with macOS's own sips tool, to a jpeg small enough to send. */
-		char small[4200], sh[9000];
-		snprintf(small, sizeof(small), "%s.mcp.jpg", path);
-		snprintf(sh, sizeof(sh), "/usr/bin/sips -Z %d -s format jpeg -s formatOptions 85 '%s' --out '%s' >/dev/null 2>&1", (int)maxw, path, small);
-		if (!strchr(path, '\'') && system(sh) == 0 && (data = read_file(small, &len)))
+	if (!strchr(path, '\''))
+	{	/* shrink it to a jpeg small enough to send, with macOS's own sips tool, or whichever of these a linux machine has. */
+		static const char *shrinkers[] =
 		{
+#ifdef __APPLE__
+			"/usr/bin/sips -Z %d -s format jpeg -s formatOptions 85 '%s' --out '%s' >/dev/null 2>&1",
+#else
+			"ffmpeg -nostdin -y -loglevel error -i '%2$s' -vf 'scale=min(%1$d\\,iw):-2' -frames:v 1 -q:v 3 '%3$s' >/dev/null 2>&1",
+			"magick '%2$s' -resize '%1$dx>' -quality 85 '%3$s' >/dev/null 2>&1",
+			"convert '%2$s' -resize '%1$dx>' -quality 85 '%3$s' >/dev/null 2>&1",
+#endif
+		};
+		char small[4200], sh[9000];
+		size_t i;
+		snprintf(small, sizeof(small), "%s.mcp.jpg", path);
+		for (i = 0; i < sizeof(shrinkers)/sizeof(shrinkers[0]) && !r->image.len; i++)
+		{
+			snprintf(sh, sizeof(sh), shrinkers[i], (int)maxw, path, small);
+			if (system(sh) == 0 && (data = read_file(small, &len)))
+			{
+				b64(&r->image, data, len);
+				r->mime = "image/jpeg";
+				free(data);
+			}
 			unlink(small);
-			b64(&r->image, data, len);
-			r->mime = "image/jpeg";
-			free(data);
 		}
 	}
-#endif
 	if (!r->image.len)
-	{	/* elsewhere (or if sips failed): send it as it is, if it isn't huge. */
+	{	/* no luck. send it as it is, if it isn't huge. */
 		data = read_file(path, &len);
 		if (data && len < 4*1024*1024)
 		{
