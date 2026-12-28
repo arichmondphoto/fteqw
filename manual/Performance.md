@@ -16,4 +16,18 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 - A laptop slows down as it heats up. A limit such as `cl_maxfps 120` can feel smoother than none.
 - The **fast** preset turns most of the extras off at once.
 
+## Smoother edges
+
+Choose **Rendering Options > Anti-Aliasing**, or set `r_fxaa`.
+
+| Value | Method | What it's like |
+|---|---|---|
+| `0` | Off | The default |
+| `1` | FXAA | Fastest, but it blurs textures a bit |
+| `2` | SMAA | Cleaner edges and sharp textures, for more GPU time |
+
+SMAA also gives FSR 1 a cleaner picture to scale up.
+
+## Measuring
+
 **To measure it:** `timedemo demo1` plays a demo as fast as it can and prints the average. To see where the graphics time goes, set `r_profile 1`.

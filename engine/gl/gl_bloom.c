@@ -168,7 +168,7 @@ static struct vk_rendertarg vk_rt_bloomdown[MAXLEVELS], vk_rt_bloomup[MAXLEVELS]
 static texid_t vk_bloomtex;
 static void VK_R_BloomPass(struct vk_rendertarg *targ, int w, int h, texid_t source, float weight, shader_t *shader)
 {
-	targ->rpassflags = RP_FP16;	//8 bits aren't enough for wide faint glows.
+	targ->rpassflags = RP_FP16|RP_NODEPTH;	//8 bits aren't enough for wide faint glows.
 	VKBE_RT_Gen(targ, NULL, w, h, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(targ);
 	vk.sourcecolour = source;
@@ -388,7 +388,9 @@ texid_t VK_R_SMAAWeights(texid_t source)
 		R2D_Flush();
 	for (i = 0; i < 2; i++)
 	{
-		vk_rt_smaa[i].rpassflags = i?RP_FP16:0;	//the screen's format might not have much of an alpha channel, and the weights need one.
+		vk_rt_smaa[i].rpassflags = RP_NODEPTH;
+		if (i && vk.backbufformat != VK_FORMAT_B8G8R8A8_SRGB && vk.backbufformat != VK_FORMAT_B8G8R8A8_UNORM && vk.backbufformat != VK_FORMAT_R8G8B8A8_SRGB && vk.backbufformat != VK_FORMAT_R8G8B8A8_UNORM)
+			vk_rt_smaa[i].rpassflags |= RP_FP16;	//the weights need a proper alpha channel.
 		VKBE_RT_Gen(&vk_rt_smaa[i], NULL, source->width, source->height, false, RT_IMAGEFLAGS);
 		VKBE_RT_Begin(&vk_rt_smaa[i]);
 		vk.sourcecolour = i?&vk_rt_smaa[0].q_colour:source;

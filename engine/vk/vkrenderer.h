@@ -497,7 +497,8 @@ extern struct vulkaninfo_s
 #define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
 #define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
 #define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
-	VkRenderPass renderpass[1u<<10];
+#define RP_NODEPTH		(1u<<10)	//the depth isn't needed afterwards (eg: post-processing), so there's no need to write it out. don't resume these.
+	VkRenderPass renderpass[1u<<11];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 

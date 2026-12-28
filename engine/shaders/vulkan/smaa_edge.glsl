@@ -65,13 +65,14 @@ void main ()
 	float b = max(max(max(c.r, c.g), c.b), max(max(max(l.r, l.g), l.b), max(max(t.r, t.g), t.b)));
 	vec2 edges = step(vec2(clamp(b * 0.1, 0.012, 0.05)), d);
 	if (edges.x + edges.y > 0.0)
-	{	//ignore it if there's a much stronger edge next to it.
-		float m = max(d.x, d.y);
-		m = max(m, diff(c, tap(tc + vec2(px.x, 0.0))));
-		m = max(m, diff(c, tap(tc + vec2(0.0, px.y))));
-		m = max(m, diff(l, tap(tc - vec2(2.0*px.x, 0.0))));
-		m = max(m, diff(t, tap(tc - vec2(0.0, 2.0*px.y))));
-		edges *= step(vec2(m), 2.0 * d);
+	{	//what's either side of the edge
+		vec2 o = vec2(
+			max(diff(c, tap(tc + vec2(px.x, 0.0))), diff(l, tap(tc - vec2(2.0*px.x, 0.0)))),
+			max(diff(c, tap(tc + vec2(0.0, px.y))), diff(t, tap(tc - vec2(0.0, 2.0*px.y)))));
+		//ignore it if there's a much stronger edge next to it.
+		edges *= step(vec2(max(max(d.x, d.y), max(o.x, o.y))), 2.0 * d);
+		//faint edges have to be a single clean step, or most of the detail in high-definition textures would count (which is a lot slower, and blurs it).
+		edges *= max(step(vec2(0.12), d), step(2.5 * o, d));
 	}
 	gl_FragColor = vec4(edges, 0.0, 1.0);
 }

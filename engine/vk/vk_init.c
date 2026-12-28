@@ -3238,7 +3238,7 @@ void VK_R_RenderEye(texid_t image, const pxrect_t *viewport, const vec4_t fovove
 	VK_SetupViewPortProjection(false, eyematrix, fovoverride, projmatrix);
 
 	rt = &postproc[postproc_buf++%countof(postproc)];
-	rt->rpassflags |= RP_VR;
+	rt->rpassflags = RP_VR;
 	VKBE_RT_Gen(rt, image?image->vkimage:NULL, 320, 200, false, RT_IMAGEFLAGS);
 	rt->nested = true;
 	VKBE_RT_Begin(rt);
@@ -3291,7 +3291,7 @@ static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, q
 		return rtscreen;
 	}
 	rt = &postproc[postproc_buf++%countof(postproc)];
-	rt->rpassflags = 0;
+	rt->rpassflags = RP_NODEPTH;
 	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
 	rt->nested = false;
 	VKBE_RT_Begin(rt);
@@ -5241,7 +5241,7 @@ VkRenderPass VK_GetRenderPass(int pass)
 		attachments[depth_reference.attachment].format = vk.depthformat;
 		attachments[depth_reference.attachment].samples = (pass & RP_MULTISAMPLE)?vk.multisamplebits:VK_SAMPLE_COUNT_1_BIT;
 //		attachments[depth_reference.attachment].loadOp = pass?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_CLEAR;
-		attachments[depth_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE;//VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		attachments[depth_reference.attachment].storeOp = (pass&RP_NODEPTH)?VK_ATTACHMENT_STORE_OP_DONT_CARE:VK_ATTACHMENT_STORE_OP_STORE;
 		attachments[depth_reference.attachment].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		attachments[depth_reference.attachment].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		attachments[depth_reference.attachment].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;

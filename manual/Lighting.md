@@ -44,9 +44,11 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 ## Reflective water
 
-`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. `r_waterstyle 1` is the plain water that the QHD preset uses.
+`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. `r_waterstyle 1` is plain water.
 
-It costs more, as the game draws much of the scene again for each pool you can see. To see through water, the original maps need the Vispatches pack.
+Slime and lava have their own settings, `r_slimestyle` and `r_lavastyle`. If `r_slimestyle` is empty, slime looks like the water. To keep it plain, set it to 1, as the QHD preset does.
+
+To see through water, the original maps need the Vispatches pack.
 
 ## Flashes and moving lights
 
