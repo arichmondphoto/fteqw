@@ -8,8 +8,6 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 
 **[Download](https://github.com/arichmondphoto/fteqw/releases/latest)** · **[Manual](https://github.com/arichmondphoto/fteqw/wiki)** · **[QHD packs](https://github.com/arichmondphoto/qhd)** · **[Full list of changes](FORK-CHANGES.md)**
 
-> This page describes the newest development build. The fog, the new bloom, the new water, slime and lava, SMAA, FSR 1, the Metal renderer and the QHD preset aren't in the December 2026 download yet. They're planned for the next release.
-
 ## What's new in this fork
 
 **Vulkan renderer**
