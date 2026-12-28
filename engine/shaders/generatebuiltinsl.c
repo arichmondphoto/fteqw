@@ -8,6 +8,7 @@ char shaders[][64] =
 	"fixedemu_flat",
 	"q3terrain",
 	"altwater",
+	"altwater_lava",
 	"altwater_slime",
 	"bloom_down",
 	"bloom_filter",

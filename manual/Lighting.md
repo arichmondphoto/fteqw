@@ -50,6 +50,8 @@ Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_tele
 
 `r_slimestyle 6` makes slime thick and wet, with low, slow swells. You can only see a little way into it. If `r_slimestyle` is empty, slime looks like the water.
 
+`r_lavastyle 6` makes lava's crust drift slowly, while its glowing seams heat up and cool down.
+
 To see through water, the original maps need the Vispatches pack.
 
 ## Flashes and moving lights

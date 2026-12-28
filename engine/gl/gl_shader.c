@@ -6913,8 +6913,8 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 	else
 		wstyle = 1;
 
-	if (wstyle == 6 && type != 2)
-		wstyle = 3;	//that one's only for slime.
+	if (wstyle == 6 && type != 1 && type != 2)
+		wstyle = 3;	//that one's only for lava and slime.
 
 	if ((wstyle < 0 || (wstyle > 1 && wstyle != 6)) && !cls.allow_watervis)
 		wstyle = 1;
@@ -7061,7 +7061,20 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 				"surfaceparm hasdiffuse\n"
 			"}\n"
 		);
-	case 6:	//thick slime. it looks the same if see-through liquids aren't allowed, except along the edges.
+	case 6:
+		if (type == 1)
+		{	//flowing lava. always solid.
+			Q_snprintfz(buffer, buffersize,
+				"{\n"
+					"surfaceparm nodlight\n"
+					"surfaceparm nomarks\n"
+					"program altwater_lava%s\n"
+					"surfaceparm hasdiffuse\n"
+				"}\n",
+				(vid.flags & VID_SRGBAWARE)?"#LINEAR=1":"");
+			return buffer;
+		}
+		//thick slime. it looks the same if see-through liquids aren't allowed, except along the edges.
 		Q_snprintfz(buffer, buffersize,
 			"{\n"
 				"surfaceparm nodlight\n"
