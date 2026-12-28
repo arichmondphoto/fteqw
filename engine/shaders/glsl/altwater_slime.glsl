@@ -8,6 +8,7 @@
 #endif
 #include "sys/defs.h"
 
+//modifier: LINEAR		(textures and the screen are linear light, as with vid_srgb)
 //modifier: OPAQUE		(no see-through edges, for when the map or server doesn't allow it. doesn't need the images)
 
 varying vec2 tc;
@@ -55,6 +56,22 @@ float slime(vec2 p)
 			noise(mat2(0.50,-0.87, 0.87,0.50)*p*0.71 + vec2( t*0.3, t*0.8))*0.2;
 }
 
+//the colours below were chosen for ordinary gamma. working that way round makes it look the same with vid_srgb.
+vec3 tosrgb(vec3 c)
+{
+#ifdef LINEAR
+		c = pow(max(c, 0.0), vec3(1.0/2.2));
+#endif
+	return c;
+}
+vec3 fromsrgb(vec3 c)
+{
+#ifdef LINEAR
+		c = pow(max(c, 0.0), vec3(2.2));
+#endif
+	return c;
+}
+
 void main (void)
 {
 	vec3 v = normalize(eye);
@@ -88,7 +105,7 @@ void main (void)
 
 	//the texture, softened and carried along by the swells
 	vec2 ntc = tc + sin(tc.ts + e_time*0.2)*0.12 - slope*0.0075;
-	vec3 col = mix(texture2D(s_diffuse, ntc*0.5, 3.5).rgb, texture2D(s_diffuse, ntc, 1.2).rgb, 0.42);
+	vec3 col = mix(tosrgb(texture2D(s_diffuse, ntc*0.5, 3.5).rgb), tosrgb(texture2D(s_diffuse, ntc, 1.2).rgb), 0.42);
 	col *= vec3(0.72, 0.80, 0.52) * mix(0.72, 1.0, raised);
 	col *= 1.0 - dot(slope, vec2(0.6, 0.5));			//a little shading, or they'd be hard to see
 	col += vec3(0.010, 0.034, 0.002)*raised*raised*raised;	//faint glow from the raised parts
@@ -112,7 +129,7 @@ void main (void)
 
 		float clear = exp(-depth/THICKNESS);
 		col *= mix(1.0, 1.25, clear);
-		col = mix(col, texture2D(s_refract, btc).rgb*vec3(0.55, 0.75, 0.35), clear*0.8);
+		col = mix(col, tosrgb(texture2D(s_refract, btc).rgb)*vec3(0.55, 0.75, 0.35), clear*0.8);
 	}
 #endif
 
@@ -122,6 +139,6 @@ void main (void)
 	float rim = pow(1.0-max(dot(n, v), 0.0), 4.0);
 	col += vec3(0.50, 0.56, 0.38) * (shine*0.36 + rim*0.07);
 
-	gl_FragColor = vec4(fog3(col), 1.0);
+	gl_FragColor = vec4(fog3(fromsrgb(col)), 1.0);
 }
 #endif

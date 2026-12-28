@@ -7061,32 +7061,21 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 				"surfaceparm hasdiffuse\n"
 			"}\n"
 		);
-	case 6:	//thick slime
-		if (!cls.allow_watervis)
-			return (	//looks the same, except along the edges.
-				"{\n"
-					"surfaceparm nodlight\n"
-					"surfaceparm nomarks\n"
-					"{\n"
-						"program altwater_slime#OPAQUE=1\n"
-						"map $null\n"
-						"map $null\n"
-					"}\n"
-					"surfaceparm hasdiffuse\n"
-				"}\n"
-			);
-		return (
+	case 6:	//thick slime. it looks the same if see-through liquids aren't allowed, except along the edges.
+		Q_snprintfz(buffer, buffersize,
 			"{\n"
 				"surfaceparm nodlight\n"
 				"surfaceparm nomarks\n"
 				"{\n"
-					"program altwater_slime\n"
-					"map $refraction\n"
-					"map $refractiondepth\n"
+					"program altwater_slime%s%s\n"
+					"map %s\n"
+					"map %s\n"
 				"}\n"
 				"surfaceparm hasdiffuse\n"
-			"}\n"
-		);
+			"}\n",
+			(vid.flags & VID_SRGBAWARE)?"#LINEAR=1":"", cls.allow_watervis?"":"#OPAQUE=1",
+			cls.allow_watervis?"$refraction":"$null", cls.allow_watervis?"$refractiondepth":"$null");
+		return buffer;
 	}
 }
 
