@@ -26,10 +26,10 @@ void main (void)
 #define s_refract s_t0
 #define s_refractdepth s_t1
 
-//thick wet slime, for r_slimestyle 6.
-//the folds are procedural, so they stay the same size no matter which texture is used. the texture gives them their colour.
+//thick wet slime with low swells, for r_slimestyle 6.
+//the swells are procedural, so they stay the same size no matter which texture is used. the texture gives them their colour.
 
-#define FOLDS			(1.0/4.0)	//folds per unit, roughly. (the player is 32 units wide)
+#define SWELLS			(1.0/7.0)	//swells per unit, roughly. (the player is 32 units wide)
 #define THICKNESS		26.0		//how far you can see into it, in units.
 
 float hash(vec2 p)
@@ -46,10 +46,12 @@ float noise(vec2 p)
 				mix(hash(i+vec2(0.0,1.0)),	hash(i+vec2(1.0,1.0)), f.x), f.y);
 }
 float slime(vec2 p)
-{	//noise that gets pushed around by slower noise, so it folds over itself.
-	float t = e_time*0.06;
-	p += (vec2(noise(p*0.8+vec2(t,3.1)), noise(p*0.8+vec2(7.7,-t)))-0.5)*2.6;
-	return noise(p*1.1+vec2(-t*0.7,t))*0.72 + noise(p*2.3+vec2(t,t*0.6))*0.28;
+{	//soft swells that drift across each other, bent a little by slower ones. they're all at different angles, to hide the noise's grid.
+	float t = e_time*0.24;
+	p += (vec2(noise(p*0.45+vec2(t*0.5,3.1)), noise(p*0.45+vec2(7.7,-t*0.5)))-0.5)*0.7;
+	return	noise(mat2(0.80, 0.60,-0.60,0.80)*p      + vec2( t,    -t*0.4))*0.5 +
+			noise(mat2(0.96,-0.28, 0.28,0.96)*p*1.37 + vec2(-t*0.7, t    ))*0.3 +
+			noise(mat2(0.50,-0.87, 0.87,0.50)*p*0.71 + vec2( t*0.3, t*0.8))*0.2;
 }
 
 void main (void)
@@ -67,9 +69,9 @@ void main (void)
 	}
 	if (dot(up, eye) < 0.0)
 		up = -up;	//seen from inside
-	vec2 p = vec2(dot(pos,side), dot(pos,along))*FOLDS;
+	vec2 p = vec2(dot(pos,side), dot(pos,along))*SWELLS;
 
-	//fade the folds out when they get too small to draw properly.
+	//fade the swells out when they get too small to draw properly.
 	vec2 size = fwidth(p);
 	float fade = 1.0/(1.0 + 6.0*dot(size, size));
 	float height = 0.5;
@@ -78,16 +80,17 @@ void main (void)
 	{
 		height = slime(p);
 		slope = vec2(slime(p+vec2(0.06,0.0)), slime(p+vec2(0.0,0.06))) - height;
-		slope *= fade*0.62/0.06;
+		slope *= fade*0.32/0.06;
 	}
-	float fold = mix(0.55, smoothstep(0.25, 0.75, height), fade);
+	float raised = mix(0.55, smoothstep(0.2, 0.8, height), fade);
 	vec3 n = normalize(up - side*slope.x - along*slope.y);
 
-	//the texture, softened and carried along by the folds
+	//the texture, softened and carried along by the swells
 	vec2 ntc = tc + sin(tc.ts + e_time*0.2)*0.12 - slope*0.0075;
-	vec3 col = mix(texture2D(s_diffuse, ntc*0.5, 3.5).rgb, texture2D(s_diffuse, ntc, 1.0).rgb, 0.55);
-	col *= vec3(0.72, 0.80, 0.52) * mix(0.42, 1.0, fold);
-	col += vec3(0.010, 0.034, 0.002)*fold*fold*fold;	//faint glow from the raised parts
+	vec3 col = mix(texture2D(s_diffuse, ntc*0.5, 3.5).rgb, texture2D(s_diffuse, ntc, 1.2).rgb, 0.42);
+	col *= vec3(0.72, 0.80, 0.52) * mix(0.72, 1.0, raised);
+	col *= 1.0 - dot(slope, vec2(0.6, 0.5));			//a little shading, or they'd be hard to see
+	col += vec3(0.010, 0.034, 0.002)*raised*raised*raised;	//faint glow from the raised parts
 
 	if (!arg_opaque)
 	{
@@ -112,10 +115,10 @@ void main (void)
 	}
 
 	//soft wide highlights, rather than a mirror image.
-	float shine =	pow(max(dot(n, normalize(v+vec3( 0.30, 0.20, 1.0))), 0.0),  90.0)*0.7 +
-					pow(max(dot(n, normalize(v+vec3(-0.45, 0.40, 0.8))), 0.0), 160.0)*0.5;
+	float shine =	pow(max(dot(n, normalize(v+vec3( 0.30, 0.20, 1.0))), 0.0),   45.0)*0.42 +
+					pow(max(dot(n, normalize(v+vec3(-0.45, 0.40, 0.8))), 0.0), 110.0)*0.50;
 	float rim = pow(1.0-max(dot(n, v), 0.0), 4.0);
-	col += vec3(0.50, 0.56, 0.38) * (shine*0.55 + rim*0.07);
+	col += vec3(0.50, 0.56, 0.38) * (shine*0.36 + rim*0.07);
 
 	gl_FragColor = vec4(fog3(col), 1.0);
 }
