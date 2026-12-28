@@ -5745,7 +5745,7 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 {
 	float oldil;
-	int oldbem, i;
+	int oldbem;
 //	struct vk_rendertarg *targ;
 	//these flags require rendering some view as an fbo
 	if (r_refdef.recurse)
@@ -5794,9 +5794,8 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 
 			r_refdef.vrect.x = 0;
 			r_refdef.vrect.y = 0;
-			i = Shader_IsReflectiveWater(bs)?1:2;	//things under see-through water need to stay easy to see.
-			r_refdef.vrect.width = max(1, vid.fbpwidth/i);
-			r_refdef.vrect.height = max(1, vid.fbpheight/i);
+			r_refdef.vrect.width = max(1, vid.fbpwidth/2);	//a little blurry, but so is water.
+			r_refdef.vrect.height = max(1, vid.fbpheight/2);
 			VKBE_RT_Gen(&shaderstate.rt_refraction[shaderstate.waterview], NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
 			shaderstate.rt_refraction[shaderstate.waterview].nested = true;
 			VKBE_RT_Begin(&shaderstate.rt_refraction[shaderstate.waterview]);

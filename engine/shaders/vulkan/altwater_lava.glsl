@@ -60,16 +60,16 @@ void main (void)
 		p = (facing.x > facing.y)?pos.yz:pos.xz;
 
 	//two copies of the crust take turns at drifting along with the current, so neither gets too stretched.
-	vec2 current = vec2(noise(p/150.0+vec2(e_time*0.010,3.1)), noise(p/150.0+vec2(7.7,-e_time*0.012)))-0.5;
-	float turn = fract(e_time*0.045);
-	vec2 ntc = tc + sin(tc.ts*1.5 + e_time*0.22)*0.035;
+	vec2 current = vec2(noise(p/150.0+vec2(e_time*0.013,3.1)), noise(p/150.0+vec2(7.7,-e_time*0.016)))-0.5;
+	float turn = fract(e_time*0.058);
+	vec2 ntc = tc + sin(tc.ts*1.5 + e_time*0.28)*0.035;
 	vec3 col = mix(	tosrgb(texture2D(s_diffuse, ntc + current*(turn-0.5)).rgb),
 					tosrgb(texture2D(s_diffuse, ntc + current*(fract(turn+0.5)-0.5) + vec2(0.37,0.21)).rgb),
 					smoothstep(0.0, 1.0, abs(1.0-2.0*turn)));
 
 	//small patches of it get hotter for a while. (or all of it's lukewarm, where they're too small to see)
 	vec2 size = fwidth(p)/15.0;
-	float surge = noise(p/34.0 + vec2(e_time*0.05,-e_time*0.035))*0.65 + noise(p/15.0 - vec2(e_time*0.06,e_time*0.02))*0.35;
+	float surge = noise(p/34.0 + vec2(e_time*0.065,-e_time*0.045))*0.65 + noise(p/15.0 - vec2(e_time*0.078,e_time*0.026))*0.35;
 	surge = mix(0.5, smoothstep(0.2, 0.8, surge), 1.0/(1.0 + 4.0*dot(size, size)));
 
 	float heat = clamp(col.r*0.75 + col.g*0.9, 0.0, 1.2);

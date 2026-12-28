@@ -46,7 +46,7 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 `r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. `r_waterstyle 1` is plain water.
 
-Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_telestyle` (teleporters). The QHD preset makes teleporters match the water, and keeps slime and lava plain.
+Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_telestyle` (teleporters). In the QHD preset, teleporters match the water, and slime and lava use the styles below.
 
 `r_slimestyle 6` makes slime thick and wet, with low, slow swells. You can only see a little way into it. If `r_slimestyle` is empty, slime looks like the water.
 

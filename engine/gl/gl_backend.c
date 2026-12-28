@@ -5572,7 +5572,7 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 	{
 		if (r_refract_fboival || (bs->flags&SHADER_HASPORTAL) || ((bs->flags&SHADER_HASREFRACTDEPTH) && gl_config.ext_framebuffer_objects))
 		{
-			float renderscale = Shader_IsReflectiveWater(bs)?1:min(1, bs->portalfboscale);	//things under see-through water need to stay easy to see.
+			float renderscale = min(1, bs->portalfboscale);
 			vrect_t ovrect = r_refdef.vrect;
 			pxrect_t oprect = r_refdef.pxrect;
 			r_refdef.vrect.x = 0;
