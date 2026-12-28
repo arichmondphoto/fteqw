@@ -20,7 +20,8 @@ It switches to Vulkan, or Metal on a Mac, and turns on:
 - Modern FPS particles
 - [bloom, directional occlusion and per-pixel lighting](Lighting)
 - [volumetric and lit fog](Fog)
-- see-through water, a field of view of 110, no gun bobbing and a lowered gun
+- [reflective water, thick slime and flowing lava](Lighting#reflective-water)
+- a field of view of 110, no gun bobbing and a lowered gun
 - Always Run, and set levels for mouse speed, sound, gamma and contrast
 
 It's a complete setup, so it looks and plays the same whatever settings you had before. It leaves your name, colors, keys and sound device alone. If you change something afterwards, such as mouse speed, your change is kept until you choose the preset again.

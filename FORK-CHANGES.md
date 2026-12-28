@@ -15,83 +15,88 @@ The short version; each item is described in its section below.
 4. **New bloom**, the same in OpenGL and Vulkan, and much cheaper.
 5. **Walls are lit the same in OpenGL and Vulkan**, using the maps' light directions.
 6. **Smooth shading on original models** (`mod_smoothnormals`).
+7. **SMAA anti-aliasing** (`r_fxaa 2`): smooth edges without blurred textures.
+
+**Water, slime and lava**
+
+8. **Reflective water that you can see through** (`r_waterstyle 3`), thick slime (`r_slimestyle 6`) and flowing lava (`r_lavastyle 6`).
 
 **Fog**
 
-7. **Lit fog** (`r_fog_lit 1`, Vulkan, off by default): torches, lamps, lava, rockets and explosions light the fog, blocked by walls.
-8. **Volumetric fog** (`r_fog_volumetric 1`, Vulkan, off by default): patchy, drifting fog that lies near the floor.
-9. **Transparent water and teleporters are fogged properly** in both renderers.
+9. **Lit fog** (`r_fog_lit 1`, Vulkan, off by default): torches, lamps, lava, rockets and explosions light the fog, blocked by walls.
+10. **Volumetric fog** (`r_fog_volumetric 1`, Vulkan, off by default): patchy, drifting fog that lies near the floor.
+11. **Transparent water and teleporters are fogged properly** in both renderers.
 
 **Particles and effects**
 
-10. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
-11. **The first particle set listed keeps its model trails and effects.**
-12. **"Modern FPS" in Options > Particles.**
-13. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
-14. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
-15. **Effect models and sprites move at the right speed** at any frame rate.
+12. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
+13. **The first particle set listed keeps its model trails and effects.**
+14. **"Modern FPS" in Options > Particles.**
+15. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
+16. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
+17. **Effect models and sprites move at the right speed** at any frame rate.
 
 **Gameplay compatibility**
 
-16. **Triggers run in map order, like the original engine** (fixes DM8's tubes), and Quake's `.ent` files aren't used on a mod's own maps.
+18. **Triggers run in map order, like the original engine** (fixes DM8's tubes), and Quake's `.ent` files aren't used on a mod's own maps.
 
 **Stability**
 
-17. **Crash fixes**: quitting right after starting, large maps with coloured lighting, and many lights changing at once.
+19. **Crash fixes**: quitting right after starting, large maps with coloured lighting, and many lights changing at once.
 
 **Vulkan rendering**
 
-18. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
-19. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
-20. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
-21. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
-22. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
-23. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-24. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
+20. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
+21. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
+22. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
+23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
+24. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
+25. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
+26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
 
 **OpenGL rendering**
 
-25. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
-26. **Lightmap updates upload only the changed rectangle.**
-27. **Moving brush models are no longer see-through** until you get close.
+27. **Streamed dynamic geometry**: persistently mapped buffers (`gl_streambuffer`).
+28. **Lightmap updates upload only the changed rectangle.**
+29. **Moving brush models are no longer see-through** until you get close.
 
 **Display and resolution**
 
-28. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
-29. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
-30. **The console reports the real rendering size.**
-31. **FSR 1 upscaling** (`r_upscale 1`, off by default) for render scales below 1.
+30. **Fullscreen at a lower resolution on Wayland and macOS**, stretched by the system.
+31. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
+32. **The console reports the real rendering size.**
+33. **FSR 1 upscaling** (`r_upscale 1`, off by default) for render scales below 1.
 
 **Linux (Wayland and EGL)**
 
-32. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
-33. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
-34. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
+34. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
+35. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
+36. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
 
 **macOS**
 
-35. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
-36. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
-37. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
-38. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
-39. **HTTPS works** through Apple's TLS.
-40. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+37. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
+38. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
+39. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
+40. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
+41. **HTTPS works** through Apple's TLS.
+42. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
 **Updates menu**
 
-41. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list. Mods without an HD pack show all of their original textures, not a mix.
+43. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list. Mods without an HD pack show all of their original textures, not a mix.
 
 **Builds**
 
-42. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-43. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
-44. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
+44. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+45. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
+46. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
 
 **Settings and manual**
 
-45. **QHD graphics preset**, for use with the QHD packs only.
-46. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
-47. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and a description for every setting and command.
+47. **QHD graphics preset**, for use with the QHD packs only.
+48. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
+49. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and a description for every setting and command.
 
 ## Builds and downloads
 
@@ -219,7 +224,17 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Walls are lit the same in OpenGL and Vulkan.** *(45c6bc8)*
   - Vulkan never loaded the maps' light directions (`.lux`), so normal maps on walls didn't respond to the map's lights and `r_ssao 3` wasn't directional there. It now does, with `r_deluxemapping` as in OpenGL.
   - OpenGL drew walls twice as bright as it should whenever light directions were loaded.
+- **SMAA, `r_fxaa 2`**, in OpenGL and Vulkan. Smooths edges and keeps textures sharp, for more GPU time than FXAA (`r_fxaa 1`). It's in **Rendering Options > Anti-Aliasing**. Based on [SMAA](https://github.com/iryoku/smaa) (MIT). *(bf39fe0, 42a7642)*
 - **Smooth shading on original-format models, `mod_smoothnormals`** (on by default). The surface directions stored in `.mdl` files are very rough, so they're worked out again from the model's shape, staying close to the originals. In the menu it's **Smooth Model Shading**; it takes effect after a `vid_reload`. *(d70e5b9)*
+
+## Rendering: water, slime and lava
+
+The QHD preset uses all of these, and gives teleporters the water's style (`r_telestyle 3`).
+
+- **Reflective water, `r_waterstyle 3`.** You can now see through it, with reflections at low angles. It was a solid mirror in Vulkan. Its reflections work with fog and ambient occlusion, and don't show what's behind walls. Several pools can be in view at once. *(fbb3ee3, 46e54e0, 07f795d, 4ac2b61, 8ef492f)*
+- **Thick slime, `r_slimestyle 6`.** Low, slow swells in the original texture's colours. You can only see a little way into it. Where see-through liquids aren't allowed, it looks the same but solid. *(cb948c0, 203a5d3, 83c4df4)*
+- **Flowing lava, `r_lavastyle 6`.** Its crust drifts, while the seams heat up and cool down. *(bbf2403, 8ef492f, 740e135)*
+- **`$refractiondepth` works in shaders.** The engine never drew the depth image that it names. *(cb948c0)*
 
 ## Rendering: fog
 
@@ -283,7 +298,7 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
 
 ## Settings, presets and manual
 
-- **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan (Metal on Macs), normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and see-through water. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d)*
+- **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan (Metal on Macs), normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and the new water, slime and lava. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d, 42a7642, 8ef492f)*
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
   - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colours, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.

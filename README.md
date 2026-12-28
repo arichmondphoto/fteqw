@@ -8,7 +8,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 
 **[Download](https://github.com/arichmondphoto/fteqw/releases/latest)** · **[Manual](https://github.com/arichmondphoto/fteqw/wiki)** · **[QHD packs](https://github.com/arichmondphoto/qhd)** · **[Full list of changes](FORK-CHANGES.md)**
 
-> This page describes the newest development build. The fog, the new bloom, FSR 1, the Metal renderer and the QHD preset aren't in the December 2026 download yet. They're planned for the next release.
+> This page describes the newest development build. The fog, the new bloom, the new water, slime and lava, SMAA, FSR 1, the Metal renderer and the QHD preset aren't in the December 2026 download yet. They're planned for the next release.
 
 ## What's new in this fork
 
@@ -32,6 +32,12 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 - A new bloom system that replaces FTEQW's old one. Glows keep their own color and fade smoothly, for much less work.
 - Ambient occlusion, including a directional mode (SSDO) that only blocks light from the covered side
 - Smoother shading on Quake's original models
+- SMAA anti-aliasing, which smooths edges and keeps textures sharp
+
+**Water, slime and lava** (every renderer)
+- Reflective water that you can see through
+- Thick, slow slime
+- Lava with a drifting crust and glowing seams
 
 **Performance**
 - FSR 1 upscaling, for running at a lower resolution while staying sharp
