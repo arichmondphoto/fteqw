@@ -13,14 +13,12 @@
 varying vec2 tc;
 varying vec4 tf;
 varying vec3 pos;
-varying vec3 norm;
 varying vec3 eye;
 #ifdef VERTEX_SHADER
 void main (void)
 {
 	tc = v_texcoord.st;
 	pos = v_position.xyz;
-	norm = v_normal;
 	eye = e_eyepos - v_position.xyz;
 	tf = ftetransform();
 	gl_Position = tf;
@@ -59,13 +57,14 @@ void main (void)
 {
 	vec3 v = normalize(eye);
 
-	//most slime is flat, but some of it falls. (the normals aren't always available)
+	//most slime is flat, but some of it falls. (the mesh's normals aren't always available, so don't use them)
+	vec3 facing = abs(cross(dFdx(pos), dFdy(pos)));
 	vec3 up = vec3(0.0, 0.0, 1.0), side = vec3(1.0, 0.0, 0.0), along = vec3(0.0, 1.0, 0.0);
-	if (dot(norm, norm) > 0.5 && abs(norm.z) < 0.7)
+	if (facing.z < max(facing.x, facing.y))
 	{
-		up = normalize(norm);
-		side = normalize(vec3(-up.y, up.x, 0.0));
-		along = cross(up, side);
+		up = (facing.x > facing.y)?vec3(1.0, 0.0, 0.0):vec3(0.0, 1.0, 0.0);
+		side = up.yxz;
+		along = vec3(0.0, 0.0, 1.0);
 	}
 	if (dot(up, eye) < 0.0)
 		up = -up;	//seen from inside
