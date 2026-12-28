@@ -22,5 +22,3 @@ FTE-Forked is a fork of the FTE Quake engine for macOS, Linux and Windows. This 
 **Look something up**
 - [Settings index](Settings-Index): every setting and what it does
 - [Commands](Commands)
-
-> The manual follows the newest development build. Lit and volumetric fog, the new bloom, the new water, slime and lava, SMAA, FSR 1, the Metal renderer, the QHD preset and the built-in default settings aren't in the December 2026 release yet. They're planned for the next one.
