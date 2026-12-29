@@ -227,6 +227,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **SMAA, `r_fxaa 2`**, in OpenGL and Vulkan. Smooths edges and keeps textures sharp, for more GPU time than FXAA (`r_fxaa 1`). It's in **Rendering Options > Anti-Aliasing**. Based on [SMAA](https://github.com/iryoku/smaa) (MIT). *(bf39fe0, 42a7642)*
 - **Smooth shading on original-format models, `mod_smoothnormals`** (on by default). The surface directions stored in `.mdl` files are very rough, so they're worked out again from the model's shape, staying close to the originals. In the menu it's **Smooth Model Shading**; it takes effect after a `vid_reload`. *(d70e5b9)*
 - **See-through cutout textures work.** Brushes with holes in their texture (names starting with `{`) that a map also makes partly transparent now fade properly. Before, they turned solid, or vanished below about two-thirds solid. *(d6bf59a)*
+- **Replacement map textures no longer glow in the wrong places.** The engine added the original texture's glowing pixels on top of any replacement that had no glow map of its own, which put jagged streaks on the waterfalls in Arcane Dimensions' *Tears of the False God*. A replacement now glows only where its own `_luma` or `_glow` map says so, as in QuakeSpasm. Original textures glow as before. *(de6b3cb)*
 
 ## Rendering: water, slime and lava
 
