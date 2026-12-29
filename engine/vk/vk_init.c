@@ -2558,8 +2558,8 @@ qboolean VK_LoadTextureMips (texid_t tex, const struct pendingtextureinfo *mips)
 void    VK_DestroyTexture			(texid_t tex)
 {
 	if (tex->vkimage)
-	{
-		VK_DestroyVkTexture(tex->vkimage);
+	{	//the gpu may still be drawing the last frame with it (eg: lightmaps, when changing map or restarting video).
+		VK_AtFrameEnd(VK_DestroyVkTexture_Delayed, tex->vkimage, sizeof(*tex->vkimage));
 		Z_Free(tex->vkimage);
 		tex->vkimage = NULL;
 	}
