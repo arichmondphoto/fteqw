@@ -42,8 +42,9 @@ jobs:
         include:
           - name: linux64
             fte_target: linux64
-            os: ubuntu-latest
+            os: ubuntu-24.04    #pinned: programs only run where glibc is at least this new, and ubuntu-latest keeps moving.
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev zip"
+            cache_suffix: "-ubuntu24"
           - name: win64
             fte_target: win64
             os: ubuntu-latest
@@ -82,7 +83,7 @@ jobs:
           key: ${{ runner.os }}-${{ matrix.fte_target }}-${{ hashFiles('makelibs_versions') }}${{ matrix.cache_suffix }}
 
       - name: Install dependencies (linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: startsWith(matrix.os, 'ubuntu')
         run: sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends ${{ matrix.packages }}
 
       - name: Install dependencies (macos)

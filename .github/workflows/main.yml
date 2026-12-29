@@ -67,18 +67,19 @@ jobs:
           - name: linux64
             fte_target: linux64
             make_targets: "m-rel gl-rel sv-rel qtv-rel qcc-rel"
-            os: ubuntu-latest
+            os: ubuntu-24.04    #pinned: programs only run where glibc is at least this new, and ubuntu-latest keeps moving.
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
+            cache_suffix: "-ubuntu24"
           # tuned for AMD Zen 4 laptops like the Ryzen 7 7840HS (Radeon 780M). won't run on older cpus (needs AVX-512).
           # one binary with both the OpenGL and Vulkan renderers (vid_renderer gl / vk).
           - name: linux64-znver4
             fte_target: linux64
             make_targets: "m-rel"
             args: "FTE_CPU=znver4 LTO=1"
-            os: ubuntu-latest
+            os: ubuntu-24.04    #pinned: programs only run where glibc is at least this new, and ubuntu-latest keeps moving.
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
             # dependencies get built with -march=znver4 too, so they mustn't share the generic linux64 cache.
-            cache_suffix: "-znver4"
+            cache_suffix: "-znver4-ubuntu24"
           - name: win64
             fte_target: win64
             make_targets: "m-rel sv-rel qcc-rel"
@@ -109,7 +110,7 @@ jobs:
 
       - name: Install dependencies (linux)
         run: sudo apt-get -qq update && sudo apt-get -qq install --no-install-recommends ${{ matrix.packages }}
-        if: matrix.packages != '' && matrix.os == 'ubuntu-latest'
+        if: matrix.packages != '' && startsWith(matrix.os, 'ubuntu')
 
       - name: Install dependencies (macos)
         run: brew install ${{ matrix.packages }}
@@ -270,9 +271,9 @@ jobs:
             fte_target: linux64
             make_targets: "m-rel"
             args: "FTE_CPU=znver4 LTO=1"
-            os: ubuntu-latest
+            os: ubuntu-24.04    #pinned: programs only run where glibc is at least this new, and ubuntu-latest keeps moving.
             packages: "libpng-dev libasound2-dev libgl-dev libegl1-mesa-dev libwayland-dev libxcursor-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev"
-            cache_suffix: "-znver4"
+            cache_suffix: "-znver4-ubuntu24"
 
     name: make-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
