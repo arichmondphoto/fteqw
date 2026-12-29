@@ -2539,6 +2539,7 @@ static qboolean PM_HasDependant(package_t *package, unsigned int markflag)
 	return false;
 }
 
+#ifndef SERVERONLY	//only the client's menus and prompts need these.
 //helpers are part of some other package. if that one is no longer known then they're treated as normal packages, so they can still be removed.
 static qboolean PM_IsHelper(package_t *package)
 {
@@ -2575,6 +2576,7 @@ static qboolean PM_IsImpliedChange(package_t *package)
 	}
 	return false;
 }
+#endif
 
 //just flags, doesn't delete (yet)
 //markflag should be DPF_AUTOMARKED or DPF_USERMARKED

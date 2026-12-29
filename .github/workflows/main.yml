@@ -23,10 +23,10 @@ jobs:
 
     steps:
       - name: Get number of CPU cores
-        uses: SimenB/github-actions-cpu-cores@v2
+        uses: SimenB/github-actions-cpu-cores@v3
         id: cpu-cores
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: "Install Dependencies"
         run: |
@@ -94,15 +94,15 @@ jobs:
 
     steps: &make_steps
       - name: Get number of CPU cores
-        uses: SimenB/github-actions-cpu-cores@v2
+        uses: SimenB/github-actions-cpu-cores@v3
         id: cpu-cores
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Extract versions
         run: grep 'VER=' engine/Makefile | tee makelibs_versions
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: cache
         with:
           path: engine/libs-*
@@ -252,7 +252,7 @@ jobs:
         run: echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fteqw-${{ matrix.name }}-${{ steps.version.outputs.short_sha }}
           path: |

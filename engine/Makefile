@@ -2025,7 +2025,7 @@ $(OUT_DIR)/fteqcc.o : fteqcc.rc
 #	sed 's,\($*\)\.o[ :]*,\1.o $@ : ,g' < $@.$$$$ > $@; \
 #	rm -f $@.$$$$
 
-$(OUT_DIR)/%.o $(OUT_DIR)/%.d : %.c
+$(OUT_DIR)/%.o : %.c
 ifneq ($(DEPCC),)
 	@-set -e; rm -f $@.d; \
 	 $(DEPCC) -MM $(ALL_CFLAGS) $< > $@.d.$$$$; \
@@ -2035,7 +2035,7 @@ ifneq ($(DEPCC),)
 endif
 	$(DO_CC) -I$(OUT_DIR)
 
-$(OUT_DIR)/%.o $(OUT_DIR)/%.d : %.cpp
+$(OUT_DIR)/%.o : %.cpp
 ifneq ($(DEPCXX),)
 	@-set -e; rm -f $@.d; \
 	$(DEPCXX) -MM $(ALL_CXXFLAGS) $< > $@.d.$$$$; \
@@ -2045,7 +2045,7 @@ ifneq ($(DEPCXX),)
 endif
 	$(DO_CXX) -I$(OUT_DIR)
 
-$(OUT_DIR)/%.o $(OUT_DIR)/%.d : %.cxx
+$(OUT_DIR)/%.o : %.cxx
 ifneq ($(DEPCXX),)
 	@-set -e; rm -f $@.d; \
 	$(DEPCXX) -MM $(ALL_CXXFLAGS) $< > $@.d.$$$$; \
@@ -2055,7 +2055,7 @@ ifneq ($(DEPCXX),)
 endif
 	$(DO_CXX) -I$(OUT_DIR)
 
-$(OUT_DIR)/%.oo $(OUT_DIR)/%.d : %.c
+$(OUT_DIR)/%.oo : %.c
 ifneq ($(DEPCC),)
 	@-set -e; rm -f $@.d; \
 	 $(DEPCC) -MM $(ALL_CFLAGS) $< > $@.d.$$$$; \
@@ -2065,7 +2065,7 @@ ifneq ($(DEPCC),)
 endif
 	$(DO_CC) -I$(OUT_DIR)
 
-$(OUT_DIR)/%.mo $(OUT_DIR)/%.d : %.m
+$(OUT_DIR)/%.mo : %.m
 	@-set -e; rm -f $@.d; \
 	 $(DEPCC) -MM $(ALL_CFLAGS) $< > $@.d.$$$$; \
 	 sed 's,\($*\)\.mo[ :]*,$@ $@.d : ,g' < $@.d.$$$$ > $@.d; \

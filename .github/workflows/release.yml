@@ -67,16 +67,16 @@ jobs:
 
     steps:
       - name: Get number of CPU cores
-        uses: SimenB/github-actions-cpu-cores@v2
+        uses: SimenB/github-actions-cpu-cores@v3
         id: cpu-cores
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Extract versions
         run: grep 'VER=' engine/Makefile | tee makelibs_versions
 
       # same cache keys as the main workflow, so the libraries it already built get reused.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: cache
         with:
           path: engine/libs-*
@@ -157,7 +157,7 @@ jobs:
           # ditto keeps the app's executable bits and signatures, which a plain zip of an upload would lose.
           cd out && ditto -c -k --sequesterRsrc --keepParent "$D" "$D.zip" && rm -rf "$D" && ls -l
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.name }}
           path: out/*.zip
@@ -170,11 +170,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: assets
