@@ -5663,9 +5663,17 @@ COM_Version_f
 static void COM_Version_f (void)
 {
 	Con_Printf("\n");
-	Con_Printf("^&F0%s\n", FULLENGINENAME);
-	Con_Printf("^4"ENGINEWEBSITE"\n");
+	//only this text uses the fork's name. FULLENGINENAME and DISTRIBUTION stay as they are upstream, because mods, servers and saved settings go by them.
+	Con_Printf("^&F0FTE-Forked\n");
+	Con_Printf("^4https://github.com/arichmondphoto/fteqw\n");
+#ifdef FTE_RELEASE_VERSION
 	Con_Printf("%s\n", version_string());
+#elif defined(SVNREVISION)
+	Con_Printf("FTE-Forked dev %s\n", STRINGIFY(SVNREVISION));
+#else
+	Con_Printf("FTE-Forked dev %s\n", __DATE__);
+#endif
+	Con_Printf("Based on FTEQW (https://fte.triptohell.info)\n");
 
 #ifdef FTE_BRANCH
 	Con_Printf("^3Branch:^7 "STRINGIFY(FTE_BRANCH)"\n");
@@ -5833,6 +5841,9 @@ static void COM_Version_f (void)
 #endif
 #ifdef VKQUAKE
 	Con_Printf(" Vulkan");
+#endif
+#ifdef FTE_METAL
+	Con_Printf(" Metal");
 #endif
 #ifdef D3D9QUAKE
 	Con_Printf(" Direct3D9");
