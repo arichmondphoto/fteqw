@@ -129,6 +129,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
 **CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
 
 **CI clean-up:** CI builds only what this fork uses: `linux64`, `linux64-znver4`, `win64` and the Mac app, plus upstream's CMake Debug build, which treats warnings as errors and so catches sloppy code early. Dropped: `win32` and `web` (not in releases), CMake Release (the same Linux build as `linux64`, by another build system), and both Flatpak jobs, which built upstream's `fte-team/fteqw` rather than this fork. Upstream's Flatpak recipe is still in `dist/linux/`. *(7c1854c)*
+- **Linux builds run on more systems.** They're built on Ubuntu 24.04 (glibc 2.39), so they also run on Debian 13 and newer. The December 19 and 28 releases needed glibc 2.43, because GitHub's `ubuntu-latest` had moved to 26.04. *(d8d6a0f)*
+- **`version` names this fork.** It shows FTE-Forked, this repository and the release or commit, credits FTEQW, and lists Metal on Macs. The name that mods and servers see is unchanged. *(c6bff2e)*
 
 ## macOS
 
