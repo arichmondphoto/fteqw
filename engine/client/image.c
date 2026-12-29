@@ -14583,12 +14583,14 @@ static void Image_LoadHiResTextureWorker(void *ctx, void *data, size_t a, size_t
 				}
 #endif
 
+				tex->replaced = true;	//(set first, as the main thread can see it as soon as its loaded)
 				if (Image_LoadTextureFromMemory(tex, tex->flags, tex->ident, fname, buf, fsize))
 				{
 					BZ_Free(tex->fallbackdata);
 					tex->fallbackdata = NULL;
 					return;
 				}
+				tex->replaced = false;
 			}
 			else
 				VFS_CLOSE(f);

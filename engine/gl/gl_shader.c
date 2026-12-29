@@ -6645,6 +6645,14 @@ void QDECL R_BuildLegacyTexnums(shader_t *shader, const char *fallbackname, cons
 					if (srcdata[s] >= 256-vid.fullbright)
 						break;
 				}
+				if (s >= 0 && shader->generator != Shader_DefaultSkin && TEXVALID(tex->base))
+				{	//a replacement texture has its own idea of what glows (via its _luma), so don't stamp the original's glowing pixels over the top of it.
+					//(eg: arcane dimensions' waterfalls, whose bsp textures use fullbright colours but whose replacements don't glow)
+					if (tex->base->status == TEX_LOADING)
+						COM_WorkerPartialSync(tex->base, &tex->base->status, TEX_LOADING);
+					if (tex->base->replaced)
+						s = -1;
+				}
 				tex->fullbright = Image_GetTexture(va("%s_luma:%s_glow", imagename,imagename), subpath, imageflags, (s>=0)?srcdata:NULL, palette, width, height, TF_TRANS8_FULLBRIGHT);
 			}
 		}

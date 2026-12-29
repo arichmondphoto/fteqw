@@ -272,6 +272,7 @@ typedef struct image_s
 	int fallbackwidth;
 	int fallbackheight;
 	uploadfmt_t fallbackfmt;
+	qboolean replaced;	//came from its own image file, rather than from the fallback data.
 } image_t;
 
 #if 1
