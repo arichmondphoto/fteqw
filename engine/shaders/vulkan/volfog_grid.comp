@@ -256,7 +256,9 @@ vec4 reproject(vec3 pos, int slices, int total)
 	float s = log2(d / lights.prevslice.x) * lights.prevslice.y;
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || s > 1.0)
 		return vec4(0.0);
-	return vec4(uv, (s*float(slices-1)+0.5)/float(total), 1.0);
+	//each cell holds the space between the slice before it and its own, so its middle is half a slice nearer than its slice.
+	//(without the extra half, light creeps away from the eye every frame, further the higher the framerate)
+	return vec4(uv, (s*float(slices-1)+1.0)/float(total), 1.0);
 }
 
 void main()

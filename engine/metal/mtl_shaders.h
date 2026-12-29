@@ -8836,7 +8836,7 @@
 "}\n"
 "\n"
 },
-{0x282e36f010e33287ull, "volfog_grid.comp", {8,8,1},
+{0x5eb146c65daa34ffull, "volfog_grid.comp", {8,8,1},
 "#pragma clang diagnostic ignored \"-Wmissing-prototypes\"\n"
 "#pragma clang diagnostic ignored \"-Wmissing-braces\"\n"
 "\n"
@@ -8973,7 +8973,7 @@
 "    {\n"
 "        return float4(0.0);\n"
 "    }\n"
-"    return float4(uv, ((s * float(slices - 1)) + 0.5) / float(total), 1.0);\n"
+"    return float4(uv, ((s * float(slices - 1)) + 1.0) / float(total), 1.0);\n"
 "}\n"
 "\n"
 "static inline __attribute__((always_inline))\n"
