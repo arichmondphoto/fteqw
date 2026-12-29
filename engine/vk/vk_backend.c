@@ -3675,7 +3675,7 @@ static void BE_DrawMeshChain_Internal(void)
 
 			if (shaderstate.meshlist[0]->normals_array[0])
 			{
-				vec4_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_NORM], &vertexoffsets[VK_BUFF_NORM]);
+				vec3_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_NORM], &vertexoffsets[VK_BUFF_NORM]);
 				for (mno = 0; mno < shaderstate.nummeshes; mno++)
 				{
 					m = shaderstate.meshlist[mno];
@@ -3691,7 +3691,7 @@ static void BE_DrawMeshChain_Internal(void)
 
 			if (shaderstate.meshlist[0]->snormals_array[0])
 			{
-				vec4_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_SDIR], &vertexoffsets[VK_BUFF_SDIR]);
+				vec3_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_SDIR], &vertexoffsets[VK_BUFF_SDIR]);
 				for (mno = 0; mno < shaderstate.nummeshes; mno++)
 				{
 					m = shaderstate.meshlist[mno];
@@ -3707,7 +3707,7 @@ static void BE_DrawMeshChain_Internal(void)
 
 			if (shaderstate.meshlist[0]->tnormals_array[0])
 			{
-				vec4_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_TDIR], &vertexoffsets[VK_BUFF_TDIR]);
+				vec3_t *fte_restrict map = VKBE_AllocateStreamingSpace(DB_VBO, vertcount * sizeof(vec3_t), &vertexbuffers[VK_BUFF_TDIR], &vertexoffsets[VK_BUFF_TDIR]);
 				for (mno = 0; mno < shaderstate.nummeshes; mno++)
 				{
 					m = shaderstate.meshlist[mno];
@@ -6584,6 +6584,9 @@ void VKBE_DestroyShadowBuffer(struct vk_shadowbuffer *buf)
 void VKBE_RenderShadowBuffer(struct vk_shadowbuffer *buf)
 {
 	shader_t *depthonlyshader;
+	VkBuffer vertexbuffers[VK_BUFF_MAX];
+	VkDeviceSize vertexoffsets[VK_BUFF_MAX];
+	int i;
 	if (!buf)
 		return;
 
@@ -6597,7 +6600,14 @@ void VKBE_RenderShadowBuffer(struct vk_shadowbuffer *buf)
 				"}\n"
 			);
 
-	vkCmdBindVertexBuffers(vk.rendertarg->cbuf, 0, 1, &buf->vbuffer, &buf->voffset);
+	//the shader only reads the positions, but every buffer that the pipeline lists must be bound.
+	//(no other attribute is bigger than a position, so this has enough for all of them)
+	for (i = 0; i < VK_BUFF_MAX; i++)
+	{
+		vertexbuffers[i] = buf->vbuffer;
+		vertexoffsets[i] = buf->voffset;
+	}
+	vkCmdBindVertexBuffers(vk.rendertarg->cbuf, 0, VK_BUFF_MAX, vertexbuffers, vertexoffsets);
 	vkCmdBindIndexBuffer(vk.rendertarg->cbuf, buf->ibuffer, buf->ioffset, VK_INDEX_TYPE);
 	if (BE_SetupMeshProgram(depthonlyshader->prog, depthonlyshader->passes, 0, buf->numindicies))
 		vkCmdDrawIndexed(vk.rendertarg->cbuf, buf->numindicies, 1, 0, 0, 0);
