@@ -272,7 +272,8 @@ typedef struct image_s
 	int fallbackwidth;
 	int fallbackheight;
 	uploadfmt_t fallbackfmt;
-	qboolean replaced;	//came from its own image file, rather than from the fallback data.
+	struct image_s *glowof;		//the fallback is this texture's glowing pixels, so isn't used if that texture was replaced.
+	volatile enum {IMGSRC_UNKNOWN, IMGSRC_FALLBACK, IMGSRC_FILE} source;	//set once by the loader thread. one variable, so other threads can't see half of it.
 } image_t;
 
 #if 1

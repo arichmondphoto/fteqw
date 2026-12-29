@@ -14583,17 +14583,32 @@ static void Image_LoadHiResTextureWorker(void *ctx, void *data, size_t a, size_t
 				}
 #endif
 
-				tex->replaced = true;	//(set first, as the main thread can see it as soon as its loaded)
 				if (Image_LoadTextureFromMemory(tex, tex->flags, tex->ident, fname, buf, fsize))
 				{
+					tex->source = IMGSRC_FILE;
 					BZ_Free(tex->fallbackdata);
 					tex->fallbackdata = NULL;
 					return;
 				}
-				tex->replaced = false;
 			}
 			else
 				VFS_CLOSE(f);
+		}
+	}
+
+	tex->source = IMGSRC_FALLBACK;
+
+	if (tex->glowof && tex->fallbackdata)
+	{	//a replacement texture has its own idea of what glows (via its _luma), so don't stamp the original's glowing pixels over the top of it.
+		//(eg: arcane dimensions' waterfalls, whose bsp textures use fullbright colours but whose replacements don't glow)
+		//wait here rather than on the main thread, which mustn't run other queued work half way through loading a model.
+		//the other texture was queued before this one, so some thread is already working on it.
+		while (tex->glowof->source == IMGSRC_UNKNOWN && tex->glowof->status == TEX_LOADING)
+			Sys_Sleep(0.001);
+		if (tex->glowof->source == IMGSRC_FILE)
+		{
+			BZ_Free(tex->fallbackdata);
+			tex->fallbackdata = NULL;
 		}
 	}
 
@@ -14752,6 +14767,7 @@ static void Image_Downloaded(struct dl_download *dl)
 #endif
 
 //find a texture. will try to load it from disk, using the fallback if it would fail.
+image_t *image_glowof;	//set (only by the main thread) around an Image_GetTexture call whose fallback is that texture's glowing pixels.
 image_t *QDECL Image_GetTexture(const char *identifier, const char *subpath, unsigned int flags, void *fallbackdata, void *fallbackpalette, int fallbackwidth, int fallbackheight, uploadfmt_t fallbackfmt)
 {
 	image_t *tex;
@@ -14783,6 +14799,8 @@ image_t *QDECL Image_GetTexture(const char *identifier, const char *subpath, uns
 	else
 		tex = Image_CreateTexture_Internal(identifier, subpath, flags);
 
+	tex->glowof = image_glowof;
+	tex->source = IMGSRC_UNKNOWN;
 	tex->status = TEX_LOADING;
 	if (fallbackdata)
 	{
