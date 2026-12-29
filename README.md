@@ -37,6 +37,8 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 - Thick, slow slime
 - Lava with a drifting crust and glowing seams
 
+![The new lava, water and slime with the QHD preset](documentation/images/new-lava-water-slime.gif)
+
 **Performance**
 - FSR 1 upscaling, for running at a lower resolution while staying sharp
 - Faster OpenGL drawing
