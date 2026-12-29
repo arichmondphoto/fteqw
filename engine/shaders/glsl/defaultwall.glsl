@@ -488,16 +488,8 @@ void main ()
 	#endif
 #endif
 
-//entity modifiers
-	col *= e_colourident;
-
-#ifdef FAKESHADOWS
-	/*filter the light by the shadowmap. logically a boolean, but we allow fractions for softer shadows*/
-	col.rgb *= ShadowmapFilter(s_shadowmap, vtexprojcoord);
-	//col.g = ShadowmapFilter(s_shadowmap, vtexprojcoord);
-#endif
-
 #if defined(MASK)
+	//only the texture decides where the holes are. the entity's alpha then fades what's left (eg: see-through waterfalls).
 #if defined(MASKLT)
 	if (col.a < MASK)
 		discard;
@@ -505,7 +497,16 @@ void main ()
 	if (col.a >= MASK)
 		discard;
 #endif
-	col.a = 1.0;	//alpha blending AND alpha testing usually looks stupid, plus it screws up our fog.
+	col.a = 1.0;	//blending the texture's own soft edges too usually looks stupid, plus it screws up our fog.
+#endif
+
+//entity modifiers
+	col *= e_colourident;
+
+#ifdef FAKESHADOWS
+	/*filter the light by the shadowmap. logically a boolean, but we allow fractions for softer shadows*/
+	col.rgb *= ShadowmapFilter(s_shadowmap, vtexprojcoord);
+	//col.g = ShadowmapFilter(s_shadowmap, vtexprojcoord);
 #endif
 
 //and finally hide it all if we're fogged.

@@ -204,9 +204,7 @@ void main ()
 			gl_FragColor.rgb += texture2D(s_fullbright, tc).rgb;
 	}
 
-//entity modifiers
-	gl_FragColor = gl_FragColor * e_colourident;
-
+	//only the texture decides where the holes are. the entity's alpha then fades what's left (eg: see-through waterfalls).
 	if (arg_mask != 1.0)
 	{
 		if (arg_masklt)
@@ -221,6 +219,9 @@ void main ()
 		}
 		gl_FragColor.a = 1.0;
 	}
+
+//entity modifiers
+	gl_FragColor = gl_FragColor * e_colourident;
 
 //and finally hide it all if we're fogged.
 #ifdef FOG

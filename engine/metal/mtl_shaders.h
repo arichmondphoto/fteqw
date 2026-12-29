@@ -4077,7 +4077,7 @@
 "}\n"
 "\n"
 },
-{0x90694436a6c9784aull, "defaultwall.frag", {0,0,0},
+{0x9d27bff9c8cb8eacull, "defaultwall.frag", {0,0,0},
 "#pragma clang diagnostic ignored \"-Wmissing-prototypes\"\n"
 "\n"
 "#include <metal_stdlib>\n"
@@ -4165,7 +4165,7 @@
 "constant float arg_mask = is_function_constant_defined(arg_mask_tmp) ? arg_mask_tmp : 263.0;\n"
 "constant int _arg_masklt_tmp [[function_constant(264)]];\n"
 "constant int _arg_masklt = is_function_constant_defined(_arg_masklt_tmp) ? _arg_masklt_tmp : 264;\n"
-"constant bool _863 = (_arg_masklt != 0);\n"
+"constant bool _858 = (_arg_masklt != 0);\n"
 "\n"
 "struct lightblock\n"
 "{\n"
@@ -4518,10 +4518,9 @@
 "        out.outcolour.y = _846.y;\n"
 "        out.outcolour.z = _846.z;\n"
 "    }\n"
-"    out.outcolour *= _69.e_colourident;\n"
 "    if (arg_mask != 1.0)\n"
 "    {\n"
-"        if (_863)\n"
+"        if (_858)\n"
 "        {\n"
 "            if (out.outcolour.w < arg_mask)\n"
 "            {\n"
@@ -4537,6 +4536,7 @@
 "        }\n"
 "        out.outcolour.w = 1.0;\n"
 "    }\n"
+"    out.outcolour *= _69.e_colourident;\n"
 "    float4 param_2 = out.outcolour;\n"
 "    out.outcolour = fog4(param_2, gl_FragCoord, _69, s_volfog, s_volfogSmplr);\n"
 "    return out;\n"
