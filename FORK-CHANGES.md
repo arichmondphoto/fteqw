@@ -226,6 +226,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
   - OpenGL drew walls twice as bright as it should whenever light directions were loaded.
 - **SMAA, `r_fxaa 2`**, in OpenGL and Vulkan. Smooths edges and keeps textures sharp, for more GPU time than FXAA (`r_fxaa 1`). It's in **Rendering Options > Anti-Aliasing**. Based on [SMAA](https://github.com/iryoku/smaa) (MIT). *(bf39fe0, 42a7642)*
 - **Smooth shading on original-format models, `mod_smoothnormals`** (on by default). The surface directions stored in `.mdl` files are very rough, so they're worked out again from the model's shape, staying close to the originals. In the menu it's **Smooth Model Shading**; it takes effect after a `vid_reload`. *(d70e5b9)*
+- **See-through cutout textures work.** Brushes with holes in their texture (names starting with `{`) that a map also makes partly transparent now fade properly. Before, they turned solid, or vanished below about two-thirds solid. *(d6bf59a)*
 
 ## Rendering: water, slime and lava
 
