@@ -47,7 +47,28 @@ Tearing is when the top and bottom of the screen show two different frames, spli
 | Lax | -1 | Only when the game can't keep up | Limited to your screen's refresh rate |
 | Alternate Frames | 2 | No | Half your screen's refresh rate |
 
-With Fast, the game keeps running at full speed, and the screen shows the newest frame each time it refreshes. It has slightly more delay than Off, but less than Strict. It needs Vulkan or Metal. In OpenGL, Fast is the same as Strict.
+Off is the default, in the QHD preset too.
+
+### How Fast works
+
+A 60 Hz screen shows a new picture 60 times a second.
+
+- **Off** sends each frame to the screen straight away, even while the screen is partway through showing the last one. That's what causes the tear.
+- **Strict** makes the game wait for the screen, so nothing tears, but the game can't run faster than the screen and your controls feel less direct.
+- **Fast** lets the game run at full speed without waiting. Each time the screen is ready for a new picture, it gets the newest finished frame, whole. Frames that were already out of date by then are never shown.
+
+You still see 60 pictures a second on a 60 Hz screen, but each one is more recent than it would be with Strict.
+
+### Should you use Fast?
+
+**Yes, if** you see tearing, and your computer runs the game well above your screen's refresh rate. Twice the rate or more is best. A 60 Hz screen, such as an Apple Studio Display, with a fast computer is the ideal case.
+
+**Probably not, if:**
+- **You don't notice tearing.** Off has the least delay, which matters most in competitive play.
+- **Your frame rate is close to your screen's refresh rate, or below it.** Some refreshes then have no new frame to show, which can look uneven. Try Lax, or Off.
+- **You want a cool, quiet laptop or longer battery life.** The computer works as hard as it does with Off. Use Strict, or set a limit such as `cl_maxfps 120`.
+- **Your screen has a variable refresh rate** (FreeSync or G-Sync) and it's working. That already prevents tearing below the screen's top rate, so a `cl_maxfps` limit just under that rate is usually smoother.
+- **You use OpenGL.** Fast needs Vulkan or Metal. In OpenGL it's the same as Strict.
 
 If the console says Fast isn't supported after you change it, type `vid_restart`.
 

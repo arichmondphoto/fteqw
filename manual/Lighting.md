@@ -44,9 +44,9 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 ## Reflective water
 
-`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. Each reflection draws much of the scene again, so only the three most noticeable heights of water that you can see get one. The rest keep their ripples, and show a little more of the original texture. `r_waterstyle 1` is plain water, which is [faster](Performance#the-qhd-preset-on-integrated-graphics).
+`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. Each reflection draws much of the scene again, so only the three most noticeable heights of water that you can see get one. The rest keep their ripples, and show a little more of the original texture. `r_waterstyle 1` is plain water, which is [faster](Performance#the-qhd-preset-on-integrated-graphics).
 
-`r_waterstyle 7` looks much the same but does far less work on big maps, as it doesn't draw the whole scene again. It reflects what's already on your screen, and fills in the rest from a picture it takes of each area. Only players (you included), monsters, items and doors are drawn again, so they reflect even when they're not on your screen. Smoke, sparks and explosions only reflect while they're on your screen. With `vid_multisample` antialiasing it uses only the pictures. `r_telestyle 7` does the same for teleporters.
+`r_waterstyle 7` looks much the same and is what the QHD preset uses. It does far less work on big maps, as it doesn't draw the whole scene again. It reflects what's already on your screen, and fills in the rest from a picture it takes of each area. Only players (you included), monsters, items and doors are drawn again, so they reflect even when they're not on your screen. Smoke, sparks and explosions only reflect while they're on your screen. With `vid_multisample` antialiasing it uses only the pictures. `r_telestyle 7` does the same for teleporters.
 
 Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_telestyle` (teleporters). In the QHD preset, slime and lava use the styles below, and teleporters match the water (`r_telestyle 1` makes them look as they always did).
 

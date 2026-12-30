@@ -33,7 +33,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 - SMAA anti-aliasing, which smooths edges and keeps textures sharp
 
 **Water, slime and lava** (every renderer)
-- Reflective water that you can see through
+- Reflective water that you can see through, which no longer draws the whole scene again
 - Thick, slow slime
 - Lava with a drifting crust and glowing seams
 
@@ -42,6 +42,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 **Performance**
 - FSR 1 upscaling, for running at a lower resolution while staying sharp
 - Faster OpenGL drawing
+- [Fast VSync](https://github.com/arichmondphoto/fteqw/wiki/Renderers#tearing-and-vsync): no tearing, without limiting the frame rate (Vulkan and Metal)
 - A built-in profiler that shows where each frame's time goes
 
 **Platforms**

@@ -15,7 +15,7 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 
 ## The QHD preset on integrated graphics
 
-Integrated graphics are the kind built into the processor, as in most laptops. If the QHD preset runs slowly on one, turn off the reflective water, slime and teleporters first. Type these in the console:
+Integrated graphics are the kind built into the processor, as in most laptops. If the QHD preset runs slowly on one, try turning off the thick slime, and the reflective water and teleporters. Type these in the console:
 
 ```
 r_waterstyle 1
@@ -23,7 +23,9 @@ r_slimestyle 1
 r_telestyle 1
 ```
 
-Each [reflection](Lighting#reflective-water) draws much of the scene again, and so does the thick slime, so this helps most on big maps with a lot of water or slime, such as those in Arcane Dimensions. Everything else in the preset stays as it is. To bring them back, set `r_waterstyle` and `r_telestyle` to 3, and `r_slimestyle` to 6.
+`r_slimestyle 1` helps most where there's slime, as the thick slime draws much of the scene again. The preset's [reflective water](Lighting#reflective-water) and teleporters don't, so they cost less, but plain ones are still faster. Everything else in the preset stays as it is. To bring them back, set `r_waterstyle` and `r_telestyle` to 7, and `r_slimestyle` to 6.
+
+If you chose the preset in an older version, your water and teleporters still use the slower style 3. Choose the preset again, or set both to 7 yourself.
 
 Not every integrated GPU needs this: the full preset runs OK on an M5 MacBook Air.
 

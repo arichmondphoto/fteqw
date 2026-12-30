@@ -19,7 +19,7 @@ The short version; each item is described in its section below.
 
 **Water, slime and lava**
 
-8. **Reflective water that you can see through** (`r_waterstyle 3`), thick slime (`r_slimestyle 6`) and flowing lava (`r_lavastyle 6`).
+8. **Reflective water that you can see through** (`r_waterstyle 7`, or the slower `3`), thick slime (`r_slimestyle 6`) and flowing lava (`r_lavastyle 6`).
 
 **Fog**
 
@@ -52,7 +52,7 @@ The short version; each item is described in its section below.
 23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
 24. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
 25. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit.
+26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit. **Fast vsync** (`vid_vsync 3`) stops tearing without limiting the frame rate.
 
 **OpenGL rendering**
 
@@ -241,12 +241,12 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 ## Rendering: water, slime and lava
 
-The QHD preset uses all of these, and gives teleporters the water's style (`r_telestyle 3`).
+The QHD preset uses all of these, and gives teleporters the water's style (`r_telestyle 7`).
 
 - **Reflective water, `r_waterstyle 3`.** You can now see through it, with reflections at low angles. It was a solid mirror in Vulkan. Its reflections work with fog and ambient occlusion, and don't show what's behind walls. Several pools can be in view at once. *(fbb3ee3, 46e54e0, 07f795d, 4ac2b61, 8ef492f)*
   - **Much faster on big maps.** What you see through the water is one copy of the screen instead of another view of the map. Only water in sight gets a reflection: at most three heights at a time, shared by all the pools at that height, and limited to the part of the screen they cover. Slime shares one extra view. *(2f78027, 82fb4e5, 929db74)*
   - A waterfall that's level with a pool joins it cleanly. *(30a165a)*
-- **Cheaper reflective water, `r_waterstyle 7`,** in every renderer. It looks much like style 3, but doesn't draw the scene again. It follows each reflection across the screen, and what isn't on the screen comes from pictures of the surroundings, taken once for each area. It crossfades between pictures. Players, monsters, items and doors are drawn separately and mixed in, so they reflect off the screen too, and walls still hide them. Particles only reflect while they're on the screen. The QHD preset still uses style 3.
+- **Cheaper reflective water, `r_waterstyle 7`,** in every renderer. It looks much like style 3, but doesn't draw the scene again. It follows each reflection across the screen, and what isn't on the screen comes from pictures of the surroundings, taken once for each area. It crossfades between pictures. Players, monsters, items and doors are drawn separately and mixed in, so they reflect off the screen too, and walls still hide them. Particles only reflect while they're on the screen. The QHD preset uses it for water and teleporters.
 - **Reflective water, slime and teleporters no longer turn off a shortcut that big maps rely on** (`r_temporalscenecache`), which sorts the map's visible surfaces in the background. *(fbb9276)*
 - **The sky no longer has holes in Vulkan on big maps with a skybox** when that shortcut is on. *(fbb9276)*
 - **Flickering lights no longer cause hitches on big maps.** With that shortcut on, each flicker (10 times a second on most maps) sorted the whole visible map again, and uploaded one big rectangle of lighting. Now lights that aren't on anything nearby are ignored, only the surfaces that changed are relit, and in Vulkan and Metal only the patches that changed are uploaded. The sorted lists also reach the graphics card without a separate copy, if its memory allows.
