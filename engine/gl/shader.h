@@ -774,6 +774,8 @@ void Shader_DefaultWaterShader	(struct shaderparsestate_s *ps, const char *short
 qboolean Shader_IsReflectiveWater	(shader_t *shader);
 qboolean Shader_HasWaterVariants	(shader_t *shader);
 shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen, qboolean trace);
+qboolean Shader_HasSlimeVariant		(shader_t *shader);
+shader_t *Shader_SlimeVariant(void);
 
 #define WATERREFLECTIONS 3	//the most reflections of water to draw per frame. (each draws the whole scene again)
 typedef struct
@@ -814,6 +816,7 @@ typedef struct
 	int numviews;		//how many reflections have been drawn
 	qboolean grabbeddepth;	//the renderer's copied the depth buffer too (or tried to)
 	qboolean depthokay;		//and it worked
+	qboolean usedepth;		//what's being drawn needs that instead of the refraction view's
 	vec4_t modelproj;	//of the one that was just drawn
 	vec4_t trace[8];	//for r_waterstyle 7's glsl. see R_Water_SetupTrace
 	int refractview;	//otherwise, the renderer's image of that (shared by all of them), or -1 if it's not been drawn yet

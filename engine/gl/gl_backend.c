@@ -1422,7 +1422,7 @@ static void Shader_BindTextureForPass(int tmu, const shaderpass_t *pass)
 		t = shaderstate.tex_refraction[r_refdef.recurse];
 		break;
 	case T_GEN_REFRACTIONDEPTH:
-		if (shaderstate.watertrace)
+		if (shaderstate.watertrace || r_water.usedepth)
 			t = r_water.depthokay?shaderstate.tex_currentdepth:r_whiteimage;
 		else
 			t = shaderstate.tex_refractiondepth[r_refdef.recurse];
@@ -5905,6 +5905,7 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 	qboolean variant = Shader_HasWaterVariants(bs);
 	qboolean screen = variant && plane && plane->screen;
 	qboolean trace = variant && plane && plane->visible && Shader_IsTracedWater(bs) && GLBE_CanTraceWater();
+	qboolean slime = false;
 	qboolean reflect;
 	texnums_t skin;
 
@@ -5974,6 +5975,15 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 			R_Water_SetupModels(plane, skin.reflectmask->width, skin.reflectmask->height, false);
 		}
 	}
+	if (!variant && plane->screen && Shader_HasSlimeVariant(bs) && GLBE_CanTraceWater())
+	{
+		if (!r_water.grabbeddepth)
+		{
+			r_water.grabbeddepth = true;
+			T_Gen_CurrentDepth();
+		}
+		slime = screen = r_water.depthokay;
+	}
 	if (screen)
 	{
 		if (!r_water.grabbed)
@@ -5989,11 +5999,12 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 		GLBE_GenerateBatchTextures(batch, bs, bs->flags & (SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH), true);
 	}
 
-	if (variant)
+	if (variant || slime)
 	{
 		if (!batch->skin && bs->defaulttextures)
 			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
-		batch->shader = Shader_WaterVariant(reflect, screen, trace);
+		batch->shader = slime?Shader_SlimeVariant():Shader_WaterVariant(reflect, screen, trace);
+		r_water.usedepth = slime;
 	}
 	if (trace)
 	{
@@ -6001,6 +6012,7 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 		shaderstate.watertrace = true;
 	}
 	GLBE_SubmitBatch(batch);
+	r_water.usedepth = false;
 	shaderstate.watertrace = false;
 	batch->shader = oshader;
 	batch->skin = oskin;

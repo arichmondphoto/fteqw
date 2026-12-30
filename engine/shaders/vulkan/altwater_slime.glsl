@@ -4,6 +4,7 @@
 !!samps diffuse 2
 !!argb linear=0			//textures and the screen are linear light, as with vid_srgb
 !!argb opaque=0			//no see-through edges, for when the map or server doesn't allow it. doesn't need the images.
+!!argb screen=0			//s_t0+s_t1 are a copy of the screen and its depth, so already have fog
 !!permu FOG
 
 #include "sys/defs.h"
@@ -110,7 +111,10 @@ void main (void)
 	if (!arg_opaque)
 	{
 		vec2 stc = (1.0 + (tf.xy / tf.w)) * 0.5;
-		stc.t -= 1.5*sign(eye.z)/float(textureSize(s_refract, 0).y);	//hides the gaps along the edges
+		if (arg_screen)
+			stc = gl_FragCoord.xy / vec2(textureSize(s_refract, 0));	//(it's of the whole window. and there aren't any gaps in it.)
+		else
+			stc.t -= 1.5*sign(eye.z)/float(textureSize(s_refract, 0).y);	//hides the gaps along the edges
 
 		//how much slime there is between the surface and whatever's behind it. the near plane cancels out, and the far one is usually infinite.
 		float scale = tf.w*(1.0-gl_FragCoord.z);
@@ -126,7 +130,13 @@ void main (void)
 
 		float clear = exp(-depth/THICKNESS);
 		col *= mix(1.0, 1.25, clear);
-		col = mix(col, tosrgb(texture2D(s_refract, btc).rgb)*vec3(0.55, 0.75, 0.35), clear*0.8);
+		vec3 below = texture2D(s_refract, btc).rgb;
+		if (arg_screen && FOG)
+		{	//take its fog off again, as the surface's gets added at the end.
+			vec3 f = fog3(vec3(0.0));
+			below = max(below-f, 0.0)/max(fog3(vec3(1.0))-f, 0.01);
+		}
+		col = mix(col, tosrgb(below)*vec3(0.55, 0.75, 0.35), clear*0.8);
 	}
 
 	//soft wide highlights, rather than a mirror image.

@@ -10,6 +10,7 @@
 
 //modifier: LINEAR		(textures and the screen are linear light, as with vid_srgb)
 //modifier: OPAQUE		(no see-through edges, for when the map or server doesn't allow it. doesn't need the images)
+//modifier: SCREEN		(the images are a copy of the screen and its depth, so already have fog)
 
 varying vec2 tc;
 varying vec4 tf;
@@ -113,7 +114,9 @@ void main (void)
 #ifndef OPAQUE
 	{
 		vec2 stc = (1.0 + (tf.xy / tf.w)) * 0.5;
+#ifndef SCREEN
 		stc.t -= 3.0*sign(eye.z)/1080.0;	//hides the gaps along the edges
+#endif
 
 		//how much slime there is between the surface and whatever's behind it. the near plane cancels out, and the far one is usually infinite.
 		float scale = tf.w*(1.0-gl_FragCoord.z);
@@ -129,7 +132,13 @@ void main (void)
 
 		float clear = exp(-depth/THICKNESS);
 		col *= mix(1.0, 1.25, clear);
-		col = mix(col, tosrgb(texture2D(s_refract, btc).rgb)*vec3(0.55, 0.75, 0.35), clear*0.8);
+		vec3 below = texture2D(s_refract, btc).rgb;
+#if defined(SCREEN) && defined(FOG)
+		//take its fog off again, as the surface's gets added at the end.
+		vec3 f = fog3(vec3(0.0));
+		below = max(below-f, 0.0)/max(fog3(vec3(1.0))-f, 0.01);
+#endif
+		col = mix(col, tosrgb(below)*vec3(0.55, 0.75, 0.35), clear*0.8);
 	}
 #endif
 

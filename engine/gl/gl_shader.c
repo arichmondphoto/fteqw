@@ -6880,6 +6880,26 @@ qboolean Shader_HasWaterVariants(shader_t *shader)
 	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
 	return (shader->flags & SHADER_HASREFLECT) && prog && prog->name && (!strcmp(prog->name, "altwater#REFLECT" WATER_REFLECT_ARGS) || !strcmp(prog->name, "altwater#REFLECT#TRACED=1" WATER_REFLECT_ARGS));
 }
+//r_slimestyle 6, where it's see-through. what's below it can come from a copy of the screen and its depth, instead of another view.
+qboolean Shader_HasSlimeVariant(shader_t *shader)
+{
+	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
+	return (shader->flags & SHADER_HASREFRACTDEPTH) && prog && prog->name && (!strcmp(prog->name, "altwater_slime") || !strcmp(prog->name, "altwater_slime#LINEAR=1"));
+}
+shader_t *Shader_SlimeVariant(void)
+{
+	return R_RegisterShader((vid.flags & VID_SRGBAWARE)?"slime_screen_linear":"slime_screen", SUF_NONE,
+			va("{\n"
+				"surfaceparm nodlight\n"
+				"surfaceparm nomarks\n"
+				"{\n"
+					"program altwater_slime%s#SCREEN=1\n"
+					"map $refraction\n"
+					"map $refractiondepth\n"
+				"}\n"
+				"surfaceparm hasdiffuse\n"
+			"}\n", (vid.flags & VID_SRGBAWARE)?"#LINEAR=1":""));
+}
 //r_waterstyle 7. its own shader only gets used when it can't have a variant.
 qboolean Shader_IsTracedWater(shader_t *shader)
 {

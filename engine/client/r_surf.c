@@ -3911,7 +3911,7 @@ void R_Water_Begin(batch_t **world, batch_t **ents)
 	r_water.visible = false;
 	r_water.refractview = -1;
 	r_water.numviews = 0;
-	r_water.grabbed = r_water.grabbeddepth = r_water.depthokay = false;
+	r_water.grabbed = r_water.grabbeddepth = r_water.depthokay = r_water.usedepth = false;
 	R_Water_CheckProbes();
 	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
 		return;

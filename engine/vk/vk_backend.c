@@ -1742,7 +1742,7 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 	case T_GEN_REFRACTION:	//refraction image (portal-as-fbo)
 		return shaderstate.tex_refraction;
 	case T_GEN_REFRACTIONDEPTH:	//refraction image (portal-as-fbo)
-		if (shaderstate.watertrace)
+		if (shaderstate.watertrace || r_water.usedepth)
 			return r_water.depthokay?shaderstate.tex_currentdepth:r_whiteimage;
 		return &shaderstate.rt_refraction[shaderstate.refractview].q_depth;
 	case T_GEN_RIPPLEMAP:	//ripplemap image (water surface distortions-as-fbo)
@@ -5991,6 +5991,7 @@ static void BE_SubmitWater(batch_t *batch)
 	qboolean screen = variant && plane && plane->screen;
 	qboolean reflect = (bs->flags & SHADER_HASREFLECT) && plane && plane->reflect;
 	qboolean trace = variant && plane && plane->visible && Shader_IsTracedWater(bs);
+	qboolean slime = false;
 	texnums_t skin;
 
 	if (!plane)
@@ -6048,6 +6049,15 @@ static void BE_SubmitWater(batch_t *batch)
 			R_Water_SetupModels(plane, rt->width, rt->height, true);
 		}
 	}
+	if (!variant && plane->screen && Shader_HasSlimeVariant(bs) && !(vk.rendertarg->rpassflags & RP_MULTISAMPLE))	//(can't copy depth from those)
+	{
+		if (!r_water.grabbeddepth)
+		{
+			r_water.grabbed = r_water.grabbeddepth = true;
+			T_Gen_CurrentRender(true);
+		}
+		slime = screen = r_water.depthokay;
+	}
 	if (screen)
 	{
 		if (!r_water.grabbed)
@@ -6070,11 +6080,12 @@ static void BE_SubmitWater(batch_t *batch)
 	VKBE_SelectMode(oldbem);
 	shaderstate.identitylighting = oldil;
 
-	if (variant)
+	if (variant || slime)
 	{
 		if (!batch->skin && bs->defaulttextures)
 			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
-		batch->shader = Shader_WaterVariant(reflect, screen, trace);
+		batch->shader = slime?Shader_SlimeVariant():Shader_WaterVariant(reflect, screen, trace);
+		r_water.usedepth = slime;
 	}
 	if (trace)
 	{
@@ -6083,6 +6094,7 @@ static void BE_SubmitWater(batch_t *batch)
 		shaderstate.curentity = NULL;	//so that it generates new uniforms
 	}
 	VKBE_SubmitBatch(batch);
+	r_water.usedepth = false;
 	shaderstate.watertrace = false;
 	batch->shader = bs;
 	batch->skin = oskin;
