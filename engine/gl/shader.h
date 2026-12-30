@@ -782,6 +782,7 @@ typedef struct
 	qboolean visible;
 	qboolean canreflect;
 	qboolean reflect;	//gets one
+	qboolean screen;	//what's below it has been drawn already, so a copy of the screen will do.
 	int view;			//the renderer's image for its reflection, or -1 if that's not been drawn yet
 	float mins[2], maxs[2];	//how much of the screen it covers, -1 to 1. reflections don't need any more than that.
 } r_waterplane_t;
@@ -791,7 +792,6 @@ typedef struct
 	int numplanes;
 	struct {batch_t *batch; int plane;} batch[512];
 	int numbatches;
-	qboolean screen;	//what's below the surfaces has been drawn already, so a copy of the screen will do.
 	qboolean grabbed;	//the renderer's got that copy
 	qboolean visible;	//there's some in view. (the rest might as well use a copy of the screen, whether that's right or not)
 	float mins[2], maxs[2];	//how much of the screen all of it covers

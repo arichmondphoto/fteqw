@@ -3201,6 +3201,66 @@ void R_Water_Frustum(const float *proj, const float *view, const float *mins, co
 	}
 }
 
+//some maps' visibility was built with solid-looking water, so whatever's on the other side doesn't get drawn.
+//this has to be the same for the whole map: if it depended upon what's in view, the water would change as you look around.
+static qboolean R_Water_IsSolid(const batch_t *b)
+{
+	static struct
+	{
+		const texture_t *texture;
+		qboolean solid;
+	} cache[32];
+	static int numcache;
+	static const void *cachekey[2];
+	static int cacheserver;
+	model_t *mod = cl.worldmodel;
+	msurface_t *surf;
+	const qbyte *vis;
+	vec3_t front, back;
+	int i, n, step, c1, c2, blocked = 0, total = 0;
+
+	if (b->ent != &r_worldentity || !b->texture || !mod->surfaces || !mod->funcs.ClusterForPoint || !mod->funcs.ClusterPVS)
+		return false;
+	if (cachekey[0] != mod || cachekey[1] != mod->surfaces || cacheserver != cl.servercount)
+	{
+		cachekey[0] = mod;
+		cachekey[1] = mod->surfaces;
+		cacheserver = cl.servercount;
+		numcache = 0;
+	}
+	for (i = 0; i < numcache; i++)
+		if (cache[i].texture == b->texture)
+			return cache[i].solid;
+
+	for (i = 0, step = 0; i < mod->nummodelsurfaces; i++)
+	{
+		surf = mod->surfaces + mod->firstmodelsurface + i;
+		if (surf->texinfo && surf->texinfo->texture == b->texture)
+			step++;
+	}
+	step = 1 + step/64;	//no need to check all of them
+	for (i = 0, n = 0; i < mod->nummodelsurfaces; i++)
+	{
+		surf = mod->surfaces + mod->firstmodelsurface + i;
+		if (!surf->texinfo || surf->texinfo->texture != b->texture || !surf->mesh || (n++ % step))
+			continue;
+		if (!R_Water_MeshCentre(b, surf->mesh, 1, front) || !R_Water_MeshCentre(b, surf->mesh, -1, back))
+			continue;
+		c1 = mod->funcs.ClusterForPoint(mod, front, NULL);
+		c2 = mod->funcs.ClusterForPoint(mod, back, NULL);
+		if (c1 < 0 || c2 < 0)
+			continue;
+		vis = mod->funcs.ClusterPVS(mod, c1, NULL, PVM_FAST);
+		total++;
+		if (vis && !(vis[c2>>3] & (1<<(c2&7))))
+			blocked++;
+	}
+	if (numcache == countof(cache))
+		numcache = 0;
+	cache[numcache].texture = b->texture;
+	cache[numcache].solid = blocked*2 > total;
+	return cache[numcache++].solid;
+}
 static void R_Water_Seen(int state, const vec3_t point)
 {
 	int i = r_waterstate[state].numspots;
@@ -3254,10 +3314,13 @@ static void R_Water_AddBatches(batch_t **batches)
 				VectorCopy(norm, plane->plane.normal);
 				plane->plane.dist = dist;
 				plane->view = -1;
+				plane->screen = true;
 				r_water.numplanes++;
 			}
 			if (b->shader->flags & SHADER_HASREFLECT)
 				plane->canreflect = true;
+			if (R_Water_IsSolid(b))
+				plane->screen = false;
 			r_water.batch[r_water.numbatches].batch = b;
 			r_water.batch[r_water.numbatches].plane = i;
 			r_water.numbatches++;
@@ -3330,13 +3393,11 @@ static void R_Water_AddBatches(batch_t **batches)
 //call this once per (non-recursive) view, after its batches are known.
 void R_Water_Begin(batch_t **world, batch_t **ents)
 {
-	int i, j, best, clust;
+	int i, j, best;
 	unsigned int m;
 	float bestscore, score;
-	vec3_t p;
 	float mvp[16];
 	r_water.numplanes = r_water.numbatches = 0;
-	r_water.screen = true;
 	r_water.visible = false;
 	r_water.refractview = -1;
 	r_water.numviews = 0;
@@ -3402,26 +3463,6 @@ void R_Water_Begin(batch_t **world, batch_t **ents)
 			r_water.maxs[j] = max(r_water.maxs[j], r_water.plane[i].maxs[j]);
 		}
 	}
-
-	//has whatever's below it been drawn? it won't have been if the map was built with solid-looking water.
-	if (r_refdef.scenevis && cl.worldmodel->funcs.ClusterForPoint)
-		for (i = 0; i < r_water.numbatches && r_water.screen; i++)
-		{
-			batch_t *b = r_water.batch[i].batch;
-			if (!r_water.plane[r_water.batch[i].plane].visible || b->ent != &r_worldentity)
-				continue;
-			for (m = b->firstmesh; m < b->meshes; m++)
-			{
-				if (!R_Water_MeshCentre(b, b->mesh[m], -1, p))
-					continue;
-				clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, p, NULL);
-				if (clust >= 0 && !(r_refdef.scenevis[clust>>3] & (1<<(clust&7))))
-				{
-					r_water.screen = false;
-					break;
-				}
-			}
-		}
 }
 r_waterplane_t *R_Water_Find(const batch_t *batch)
 {

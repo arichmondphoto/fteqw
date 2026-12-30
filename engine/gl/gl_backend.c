@@ -5749,7 +5749,7 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 	texid_t oreflection = shaderstate.tex_reflection[0];
 	//only the usual reflective water has variants.
 	qboolean variant = Shader_HasWaterVariants(bs);
-	qboolean screen = variant && r_water.screen;
+	qboolean screen = variant && plane && plane->screen;
 	qboolean reflect;
 
 	if (!plane)
