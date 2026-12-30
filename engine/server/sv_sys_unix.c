@@ -65,7 +65,7 @@ void Sys_Linebuffer_Callback (struct cvar_s *var, char *oldvalue);
 
 cvar_t sys_nostdout = CVARD("sys_nostdout","0", "Don't print anything to the terminal. Dedicated servers only.");
 cvar_t sys_extrasleep = CVARD("sys_extrasleep","0", "Rest for this many microseconds each frame, to use less CPU. Dedicated servers on Linux only.");
-cvar_t sys_colorconsole = CVARD("sys_colorconsole", "1", "Parse colour escapes, with ansi colours on stdout.");
+cvar_t sys_colorconsole = CVARD("sys_colorconsole", "1", "Parse color escapes, with ansi colors on stdout.");
 cvar_t sys_timestamps = CVARD("sys_timestamps", "0", "Show timesamps on stdout prints.");
 cvar_t sys_linebuffer = CVARCD("sys_linebuffer", "1", Sys_Linebuffer_Callback, "Read the terminal a line at a time. 0 reads each key, for editing within the game. Dedicated servers on Linux only.");
 

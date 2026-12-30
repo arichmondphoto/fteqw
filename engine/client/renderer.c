@@ -98,7 +98,7 @@ cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "0",
 cvar_t in_windowed_mouse						= CVARFD ("in_windowed_mouse","1",
 													 CVAR_ARCHIVE, "Keep the mouse inside the game when it's running in a window.");	//renamed this, because of freecs users complaining that it doesn't work. I don't personally see why you'd want it set to 0, but that's winquake's default so boo hiss to that.
 
-cvar_t con_ocranaleds						= CVARD  ("con_ocranaleds", "2", "Draw the green LED characters in Quake's font as modern coloured ones. 0: never, 1: always, 2: only with Quake's original font.");
+cvar_t con_ocranaleds						= CVARD  ("con_ocranaleds", "2", "Draw the green LED characters in Quake's font as modern colored ones. 0: never, 1: always, 2: only with Quake's original font.");
 
 cvar_t cl_cursor							= CVARD  ("cl_cursor", "", "The image to use for the mouse cursor in menus. Blank uses the default.");
 cvar_t cl_cursorscale						= CVARD  ("cl_cursor_scale", "1.0", "Size of the cl_cursor image. 0.5 is half size.");
@@ -106,7 +106,7 @@ cvar_t cl_cursorbiasx						= CVARD  ("cl_cursor_bias_x", "0.0", "How far across 
 cvar_t cl_cursorbiasy						= CVARD  ("cl_cursor_bias_y", "0.0", "How far down the cl_cursor image its point is, in pixels.");
 
 #ifdef QWSKINS
-cvar_t gl_nocolors							= CVARFD  ("gl_nocolors", "0", CVAR_ARCHIVE, "Ignores player colours and skins, reducing texture memory usage at the cost of not knowing whether you're killing your team mates.");
+cvar_t gl_nocolors							= CVARFD  ("gl_nocolors", "0", CVAR_ARCHIVE, "Ignores player colors and skins, reducing texture memory usage at the cost of not knowing whether you're killing your team mates.");
 #endif
 cvar_t gl_part_flame						= CVARFD  ("gl_part_flame", "1", CVAR_ARCHIVE, "Enable particle emitting from models. Mainly used for torch and flame effects.");
 
@@ -140,7 +140,7 @@ cvar_t r_bouncysparks						= CVARFD ("r_bouncysparks", "1",
 cvar_t r_drawentities						= CVARFD  ("r_drawentities", "1", CVAR_CHEAT, "Controls whether to draw entities or not.\n0: Draw no entities.\n1: Draw everything as normal.\n2: Draw everything but bmodels.\n3: Draw bmodels only.");
 cvar_t r_max_gpu_bones						= CVARD  ("r_max_gpu_bones", "", "Specifies the maximum number of bones that can be handled on the GPU. If empty, will guess.");
 cvar_t r_drawflat							= CVARAFD ("r_drawflat", "0", "gl_textureless",
-													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls in plain colours instead of textures. See r_wallcolour and r_floorcolour.");
+													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls in plain colors instead of textures. See r_wallcolour and r_floorcolour.");
 cvar_t r_lightmap							= CVARFD ("r_lightmap", "0",
 													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls with only their lighting, without textures. For checking a map's lighting.");
 cvar_t r_wireframe							= CVARAFD ("r_showtris", "0",
@@ -153,10 +153,10 @@ cvar_t r_refractreflect_scale				= CVARD ("r_refractreflect_scale", "0.5", "Use 
 cvar_t r_drawviewmodel						= CVARFD  ("r_drawviewmodel", "1", CVAR_ARCHIVE, "Draw your own weapon. 0 hides it, and values between 0 and 1 make it see-through.");
 cvar_t r_drawviewmodelinvis					= CVARD  ("r_drawviewmodelinvis", "0", "How solid your weapon looks while you're invisible. 0 hides it.");
 cvar_t r_dynamic							= CVARFD ("r_dynamic", IFMINIMAL("0","1"),
-													  CVAR_ARCHIVE, "0: no standard dlights at all.\n1: coloured dlights will be used, they may show through walls. These are not realtime things.\n2: The dlights will be forced to monochrome (this does not affect coronas/flashblends/rtlights attached to the same light).");
+													  CVAR_ARCHIVE, "0: no standard dlights at all.\n1: colored dlights will be used, they may show through walls. These are not realtime things.\n2: The dlights will be forced to monochrome (this does not affect coronas/flashblends/rtlights attached to the same light).");
 extern cvar_t r_temporalscenecache;
 cvar_t r_fastturb							= CVARFD ("r_fastturb", "0",
-													CVAR_SHADERSYSTEM, "Draw water, slime, lava and teleporters as plain colours.");
+													CVAR_SHADERSYSTEM, "Draw water, slime, lava and teleporters as plain colors.");
 cvar_t r_fb_bmodels							= CVARAFD("r_fb_bmodels", "1",
 													"gl_fb_bmodels", CVAR_SEMICHEAT|CVAR_RENDERERLATCH, "Enables loading lumas on the map, as well as any external bsp models.");
 cvar_t r_fb_models							= CVARAFD  ("r_fb_models", "1",
@@ -177,14 +177,14 @@ cvar_t r_flashblend							= CVARFD ("gl_flashblend", "0",
 cvar_t r_flashblendscale					= CVARFD ("gl_flashblendscale", "0.35",
 													CVAR_ARCHIVE, "Size of gl_flashblend's glowing balls, from 0 to 1.");
 cvar_t r_floorcolour						= CVARAFD ("r_floorcolour", "64 64 128",
-													"r_floorcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The colour of floors with r_drawflat, as red green blue from 0 to 255.");
+													"r_floorcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of floors with r_drawflat, as red green blue from 0 to 255.");
 //cvar_t r_floortexture						= SCVARF ("r_floortexture", "",
 //												CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM);
 cvar_t r_fullbright							= CVARFD ("r_fullbright", "0",
 												CVAR_CHEAT|CVAR_SHADERSYSTEM, "Ignore world lightmaps, drawing *everything* fully lit.");
 cvar_t r_fullbrightSkins					= CVARFD	("r_fullbrightSkins", "0.8", /*don't default to 1, as it looks a little ugly (too bright), but don't default to 0 either because then you're handicapped in the dark*/
 												CVAR_SEMICHEAT|CVAR_SHADERSYSTEM, "Force the use of fullbright skins on other players. No more hiding in the dark.");
-cvar_t r_lightmap_saturation				= CVARD	("r_lightmap_saturation", "1", "How colourful the map's lighting is. 0 is grey, 1 is normal. Takes effect when a map loads.");
+cvar_t r_lightmap_saturation				= CVARD	("r_lightmap_saturation", "1", "How colorful the map's lighting is. 0 is grey, 1 is normal. Takes effect when a map loads.");
 cvar_t r_lightstylesmooth					= CVARFD	("r_lightstylesmooth", "0", CVAR_ARCHIVE, "Fade flickering map lights smoothly between brightnesses, instead of stepping 10 times a second.");
 cvar_t r_lightstylesmooth_limit				= CVARD	("r_lightstylesmooth_limit", "2", "The biggest brightness change that r_lightstylesmooth fades. Larger ones still flash suddenly.");
 cvar_t r_lightstylespeed					= CVARD	("r_lightstylespeed", "10", "How fast flickering map lights animate, in steps per second. 0 stops them, which saves time on large maps.");
@@ -203,7 +203,7 @@ cvar_t r_loadlits							= CVARFD("r_loadlit", "1", CVAR_ARCHIVE, "Whether to loa
 cvar_t r_loadlits							= CVARFD("r_loadlit", "1", CVAR_ARCHIVE, "Whether to load lit files.");
 #endif
 cvar_t r_menutint							= CVARFD	("r_menutint", "0.68 0.4 0.13",
-												CVAR_RENDERERCALLBACK, "The colour that the game behind the menu is tinted, as red green blue from 0 to 1.");
+												CVAR_RENDERERCALLBACK, "The color that the game behind the menu is tinted, as red green blue from 0 to 1.");
 cvar_t r_netgraph							= CVARD	("r_netgraph", "0", "Displays a graph of packet latency. A value of 2 will give additional info about what sort of data is being received from the server.");
 extern cvar_t r_lerpmuzzlehack;
 extern cvar_t mod_h2holey_bugged, mod_halftexel, mod_nomipmap, mod_smoothnormals;
@@ -243,7 +243,7 @@ cvar_t r_ssdo_plain_strength				= CVARFD("r_ssdo_plain_strength", "0.4", CVAR_AR
 cvar_t r_ssao_scale							= CVARFD("r_ssao_scale", "0.5", CVAR_ARCHIVE, "Resolution of the SSAO prepass and occlusion buffers relative to the view. 0.5 (half) is a good balance, 1 is sharper but slower.");
 cvar_t r_postprocshader						= CVARD("r_postprocshader", "", "Specifies a custom shader to use as a post-processing shader");
 cvar_t r_wallcolour							= CVARAFD ("r_wallcolour", "128 128 128",
-													  "r_wallcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The colour of walls with r_drawflat, as red green blue from 0 to 255.");//FIXME: broken
+													  "r_wallcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of walls with r_drawflat, as red green blue from 0 to 255.");//FIXME: broken
 //cvar_t r_walltexture						= CVARF ("r_walltexture", "",
 //												CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM);	//FIXME: broken
 cvar_t r_wateralpha							= CVARFD  ("r_wateralpha", "1",
@@ -308,7 +308,7 @@ cvar_t vid_renderer							= CVARFD ("vid_renderer", "",
 cvar_t vid_renderer_opts					= CVARFD ("_vid_renderer_opts", NULL, CVAR_NOSET|CVAR_NOSAVE, "The possible video renderer apis, in \"value\" \"description\" pairs, for gamecode to read.");
 
 cvar_t vid_bpp								= CVARFD ("vid_bpp", "0",
-												CVAR_ARCHIVE | CVAR_VIDEOLATCH, "The number of colour bits to request from the renedering context");
+												CVAR_ARCHIVE | CVAR_VIDEOLATCH, "The number of color bits to request from the renedering context");
 cvar_t vid_depthbits						= CVARFD ("vid_depthbits", "0",
 												CVAR_ARCHIVE | CVAR_VIDEOLATCH, "The number of depth bits to request from the renedering context. Try 24.");
 cvar_t vid_desktopsettings					= CVARFD ("vid_desktopsettings", "0",
@@ -410,12 +410,12 @@ cvar_t gl_conback							= CVARFCD ("gl_conback", "",
 cvar_t gl_font								= CVARFD ("gl_font", "",
 													  CVAR_RENDERERCALLBACK|CVAR_ARCHIVE, "Specifies the font file to use. a value such as FONT:ALTFONT specifies an alternative font to be used when ^^a is used.\n"
 													  "When using TTF fonts, you will likely need to scale text to at least 150% - vid_conautoscale 1.5 will do this.\n"
-													  "TTF fonts may be loaded from your windows directory. \'gl_font cour?col=1,1,1:couri?col=0,1,0\' loads eg: c:\\windows\\fonts\\cour.ttf, and uses the italic version of courier for alternative text, with specific colour tints."
+													  "TTF fonts may be loaded from your windows directory. \'gl_font cour?col=1,1,1:couri?col=0,1,0\' loads eg: c:\\windows\\fonts\\cour.ttf, and uses the italic version of courier for alternative text, with specific color tints."
 													  );
 cvar_t con_textfont							= CVARAFD ("con_textfont", "", "gl_consolefont",
 													  CVAR_RENDERERCALLBACK|CVAR_ARCHIVE, "Specifies the font file to use. a value such as FONT:ALTFONT specifies an alternative font to be used when ^^a is used.\n"
 													  "When using TTF fonts, you will likely need to scale text to at least 150% - vid_conautoscale 1.5 will do this.\n"
-													  "TTF fonts may be loaded from your windows directory. \'gl_font cour?col=1,1,1:couri?col=0,1,0\' loads eg: c:\\windows\\fonts\\cour.ttf, and uses the italic version of courier for alternative text, with specific colour tints."
+													  "TTF fonts may be loaded from your windows directory. \'gl_font cour?col=1,1,1:couri?col=0,1,0\' loads eg: c:\\windows\\fonts\\cour.ttf, and uses the italic version of courier for alternative text, with specific color tints."
 													  );
 cvar_t gl_lateswap							= CVARD  ("gl_lateswap", "0", "Does nothing in this version.");
 cvar_t gl_lerpimages						= CVARFD  ("gl_lerpimages", "1", CVAR_ARCHIVE, "Enables smoother resampling for images which are not power-of-two, when the drivers do not support non-power-of-two textures.");
@@ -426,7 +426,7 @@ cvar_t gl_load24bit							= CVARFD ("gl_load24bit", "1",
 
 cvar_t	r_clear								= CVARAFD("r_clear","0",
 													 "gl_clear", 0, "Clear the screen before drawing each frame. Hides the smearing seen outside of the map.");
-cvar_t	r_clearcolour						= CVARAFCD("r_clearcolour", "0.12 0.12 0.12", "r_clearcolor"/*american spelling*/, 0, R_ClearColour_Changed, "The colour that r_clear uses: red green blue from 0 to 1, or a number from Quake's palette.");
+cvar_t	r_clearcolour						= CVARAFCD("r_clearcolour", "0.12 0.12 0.12", "r_clearcolor"/*american spelling*/, 0, R_ClearColour_Changed, "The color that r_clear uses: red green blue from 0 to 1, or a number from Quake's palette.");
 cvar_t gl_max_size							= CVARFD  ("gl_max_size", "8192", CVAR_RENDERERLATCH, "Specifies the maximum texture size that the engine may use. Textures larger than this will be downsized. Clamped by the value the driver supports.");
 cvar_t gl_menutint_shader					= CVARD  ("gl_menutint_shader", "1", "Controls the use of GLSL to desaturate the background when drawing the menu, like quake's dos software renderer used to do before the ugly dithering of winquake.");
 
@@ -512,8 +512,8 @@ cvar_t r_glsl_turbscale_reflect				= CVARFD  ("r_glsl_turbscale_reflect", "1", C
 cvar_t r_glsl_turbscale_refract				= CVARFD  ("r_glsl_turbscale_refract", "1", CVAR_ARCHIVE, "Controls the strength of the underwater ripples (used by the altwater glsl code).");
 cvar_t r_glsl_emissive						= CVARFD  ("r_glsl_emissive", "1", CVAR_SHADERSYSTEM, "When set, specifies that the _luma or _glow textures are emissive... When 0 they are taken as a mask for the proportion of the lightmap that will apply (for q2e compat, has issues with overbrights).");
 
-cvar_t r_fastturbcolour						= CVARFD ("r_fastturbcolour", "0.1 0.2 0.3", CVAR_ARCHIVE, "The colour to use for water surfaces draw with r_waterstyle 0.");
-cvar_t r_waterstyle							= CVARFD ("r_waterstyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "Changes how water, and teleporters are drawn. Possible values are:\n0: fastturb-style block colour.\n1: regular q1-style water.\n2: refraction(ripply and transparent)\n3: see-through with gentle ripples, and reflections at low angles. Costs more, as it draws much of the scene again\n4: ripplemapped without reflections (requires particle effects)\n5: ripples+reflections");
+cvar_t r_fastturbcolour						= CVARFD ("r_fastturbcolour", "0.1 0.2 0.3", CVAR_ARCHIVE, "The color to use for water surfaces draw with r_waterstyle 0.");
+cvar_t r_waterstyle							= CVARFD ("r_waterstyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "Changes how water, and teleporters are drawn. Possible values are:\n0: fastturb-style block color.\n1: regular q1-style water.\n2: refraction(ripply and transparent)\n3: see-through with gentle ripples, and reflections at low angles. Costs more, as it draws much of the scene again\n4: ripplemapped without reflections (requires particle effects)\n5: ripples+reflections");
 cvar_t r_slimestyle							= CVARFD ("r_slimestyle", "", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "See r_waterstyle, but affects only slime. If empty, defers to r_waterstyle.\n6: thick and wet, with low swells. You can only see a little way into it");
 cvar_t r_lavastyle							= CVARFD ("r_lavastyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "See r_waterstyle, but affects only lava. If empty, defers to r_waterstyle.\n6: drifting crust, with seams that slowly heat up and cool down. Always solid");
 cvar_t r_telestyle							= CVARFD ("r_telestyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "See r_waterstyle, but affects only teleporters. If empty, defers to r_waterstyle.");
@@ -699,16 +699,16 @@ cvar_t r_fog_lit_flame						= CVARFD ("r_fog_lit_flame", "1", CVAR_ARCHIVE, "Exp
 cvar_t r_fog_lit_fixture					= CVARFD ("r_fog_lit_fixture", "1", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How bright lamps and other light fittings are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
 cvar_t r_fog_lit_fill						= CVARFD ("r_fog_lit_fill", "0.5", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How bright plain lights with nothing visible at them (mostly there to brighten rooms) are in lit fog (r_fog_lit 1), compared to other lights. A light's own _fogscale key in the map's entities overrides it.");
 cvar_t r_fog_lava_strength					= CVARFD ("r_fog_lava_strength", "1", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How brightly lava lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
-cvar_t r_fog_lava_colour					= CVARFD ("r_fog_lava_colour", "1 0.35 0.08", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. The colour of lava's light in lit fog (red green blue, 0-1).");
+cvar_t r_fog_lava_color					= CVARAFD ("r_fog_lava_color", "1 0.35 0.08", "r_fog_lava_colour"/*its old name*/, CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. The color of lava's light in lit fog (red green blue, 0-1).");
 cvar_t r_fog_lava_height					= CVARFD ("r_fog_lava_height", "96", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How far lava's and slime's light reaches up into lit fog, in quake units.");
 cvar_t r_fog_slime_strength					= CVARFD ("r_fog_slime_strength", "0", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How brightly slime lights the fog above it in lit fog (r_fog_lit 1). 0 is off.");
-cvar_t r_fog_slime_colour					= CVARFD ("r_fog_slime_colour", "0.25 0.6 0.1", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. The colour of slime's light in lit fog (red green blue, 0-1).");
+cvar_t r_fog_slime_color					= CVARAFD ("r_fog_slime_color", "0.25 0.6 0.1", "r_fog_slime_colour"/*its old name*/, CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. The color of slime's light in lit fog (red green blue, 0-1).");
 cvar_t r_fog_lit_scatter					= CVARFD ("r_fog_lit_scatter", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How much lit fog scatters light forwards, 0-0.9. Higher makes it glow more when you look towards a light, and less when you look away. 0 is the same from every direction. Only for lights you can see, such as torches and lamps: plain lights always glow evenly.");
 cvar_t r_fog_lit_clamp						= CVARFD ("r_fog_lit_clamp", "4", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. The most light any spot in lit fog can get (before the strength settings), so the fog right next to a light doesn't burn out. 0 is no limit.");
 cvar_t r_fog_lit_dlights					= CVARFD ("r_fog_lit_dlights", "4", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How many moving lights (muzzle flashes, rockets, explosions) light the fog, 0-4. Each one costs a shadowmap every frame.");
 cvar_t r_fog_lit_renders					= CVARFD ("r_fog_lit_renders", "4", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How many newly-visible map lights get their fog shadowmaps per frame. Higher fills in faster when you arrive somewhere, at the cost of a slower frame.");
 cvar_t r_fog_lit_smoothing					= CVARFD ("r_fog_lit_smoothing", "0.8", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only. How much of each frame's lit fog comes from previous frames (0-0.95), at 60 frames per second. Other framerates are adjusted to look the same. Smooths banding and shimmer in the light from map lights, at the cost of a little lag. 0 disables. Moving and flickering lights stay crisp.");
-cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty. 3: colour the view by where each pixel reads the fog grid, and print the sizes used to line it up.");
+cvar_t r_fog_lit_debug						= CVARFD ("r_fog_lit_debug", "0", 0, "Experimental lit fog debugging. 1: ignore walls (lights shine through them). 2: light only where the shadowmaps are empty. 3: color the view by where each pixel reads the fog grid, and print the sizes used to line it up.");
 cvar_t r_fog_volumetric_height				= CVARFD ("r_fog_volumetric_height", "40", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only (r_fog_volumetric 1). How quickly the fog's thickness changes with height around r_fog_volumetric_midpoint, in quake units. Smaller gives a sharper-edged layer.");
 cvar_t r_fog_volumetric_midpoint				= CVARFD ("r_fog_volumetric_midpoint", "32", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only (r_fog_volumetric 1). How far above the floor the fog is standard thickness, in quake units. Lower sinks the fog towards the floor, higher fills more of the room before it thins.");
 cvar_t r_fog_volumetric_floor				= CVARFD ("r_fog_volumetric_floor", "2", CVAR_ARCHIVE, "Experimental, Vulkan and Metal only (r_fog_volumetric 1). The most the fog can thicken near the floor, as a multiple of standard thickness (1 or more).");
@@ -1117,10 +1117,10 @@ void Renderer_Init(void)
 	Cvar_Register (&r_fog_lit_fixture, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_fill, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lava_strength, GRAPHICALNICETIES);
-	Cvar_Register (&r_fog_lava_colour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_lava_color, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lava_height, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_slime_strength, GRAPHICALNICETIES);
-	Cvar_Register (&r_fog_slime_colour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fog_slime_color, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_scatter, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_clamp, GRAPHICALNICETIES);
 	Cvar_Register (&r_fog_lit_dlights, GRAPHICALNICETIES);

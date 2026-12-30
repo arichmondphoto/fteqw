@@ -2700,7 +2700,7 @@ static void SCR_ScreenShot_f (void)
 		Con_Printf (CON_ERROR "Couldn't write %s\n", displayname);
 	}
 	else
-		Con_Printf (CON_ERROR "Couldn't get colour buffer for screenshot\n");
+		Con_Printf (CON_ERROR "Couldn't get color buffer for screenshot\n");
 }
 
 void *SCR_ScreenShot_Capture(int fbwidth, int fbheight, int *stride, enum uploadfmt *fmt, qboolean no2d, qboolean hdr)

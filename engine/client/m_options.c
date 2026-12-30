@@ -1272,7 +1272,7 @@ struct
 		//fog (vulkan only. other renderers keep standard fog)
 		"seta r_fog_cullentities 1\n"
 		"seta r_fog_grid_range 20000\n"
-		"seta r_fog_lava_colour \"1 1 0\"\n"
+		"seta r_fog_lava_color \"1 1 0\"\n"
 		"seta r_fog_lava_height 96\n"
 		"seta r_fog_lava_strength 4\n"
 		"seta r_fog_lit 1\n"
@@ -1286,8 +1286,8 @@ struct
 		"seta r_fog_lit_scatter 0.5\n"
 		"seta r_fog_lit_smoothing 0.8\n"
 		"seta r_fog_lit_strength 2\n"
-		"seta r_fog_slime_colour \"0.25 0.6 0.1\"\n"
-		"seta r_fog_slime_strength 0\n"
+		"seta r_fog_slime_color \"1 3 0\"\n"
+		"seta r_fog_slime_strength 0.75\n"
 		"seta r_fog_volumetric 1\n"
 		"seta r_fog_volumetric_floor 2\n"
 		"seta r_fog_volumetric_height 40\n"
@@ -1313,7 +1313,7 @@ struct
 		"seta v_contentblend 0.1\n"
 		"seta v_cshift_empty \"130 80 50 0\"\n"
 		"seta v_cshift_lava \"255 80 0 150\"\n"
-		"seta v_cshift_slime \"0 25 5 150\"\n"
+		"seta v_cshift_slime \"60 130 50 150\"\n"
 		"seta v_cshift_water \"130 80 50 128\"\n"
 		//particles, stains and effects
 		"seta cl_deadbodyfilter 0\n"
@@ -1438,7 +1438,7 @@ struct
 		PLATFORM_QHD
 	},
 	{	"hdr", true,
-		"Don't let colour depth stop you!",
+		"Don't let color depth stop you!",
 
 		"set vid_srgb 2\n"
 		"set r_hdr_irisadaptation 1\n"
@@ -2532,7 +2532,7 @@ void M_Menu_Lighting_f (void)
 #endif
 #ifdef VKQUAKE
 			MB_COMBOCVARRETURN("Fog Mode", r_fog_volumetric, fogmodeopts, fogmodevalues, fogitems[0], "Experimental, Vulkan and Metal only. Standard is the map's normal fog. Volumetric makes the fog's thickness vary through the space (thicker low down, drifting slowly). Greyed out with other renderers, which always use standard fog."),
-			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan and Metal only. Lights shine into the fog in their own colour, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
+			MB_CHECKBOXCVARTIPRETURN("Lit Fog", r_fog_lit, 0, "Experimental, Vulkan and Metal only. Lights shine into the fog in their own color, blocked by walls, so you get glows and light shafts. Works with either fog mode. Greyed out with other renderers.", fogitems[1]),
 			MB_SLIDERRETURN("  Lit Fog Strength", r_fog_lit_strength, 0, 10, 0.5, "How brightly lights show up in lit fog.", fogitems[2]),
 			MB_SLIDERRETURN("  Moving Lights", r_fog_lit_dlights, 0, 4, 1, "How many moving lights (muzzle flashes, rockets, explosions) light the fog. Each one costs a shadowmap every frame.", fogitems[3]),
 #endif
@@ -3734,7 +3734,7 @@ void M_Menu_Video_f (void)
 			MB_EDITCVARSLIMRETURN("Width", "vid_conwidth", info->width2d),
 			MB_EDITCVARSLIMRETURN("Height", "vid_conheight", info->height2d),
 			MB_SPACING(4),
-			MB_COMBOCVAR("sRGB", vid_srgb, srgbopts, srgbvalues, "Controls the colour space to try to use."),
+			MB_COMBOCVAR("sRGB", vid_srgb, srgbopts, srgbvalues, "Controls the color space to try to use."),
 			MB_COMBOCVAR("Gamma Mode", vid_hardwaregamma, gammamodeopts, gammamodevalues, "Controls how gamma is applied"),
 			MB_SLIDER("Gamma", v_gamma, 1.5, 0.25, -0.05, NULL),
 			MB_SLIDER("Contrast", v_contrast, 0.8, 3, 0.05, NULL),

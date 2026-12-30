@@ -8471,7 +8471,7 @@ static void VKBE_VolFog_GenerateGrid(void)
 {
 	extern cvar_t r_fog_volumetric_height, r_fog_volumetric_noise, r_fog_volumetric_size, r_fog_volumetric_wind, r_fog_volumetric_midpoint, r_fog_volumetric_floor;
 	extern cvar_t r_fog_volumetric, r_fog_lit, r_fog_lit_strength, r_fog_lit_dlight_strength, r_fog_lit_scatter, r_fog_lit_clamp, r_fog_lit_debug, r_fog_lit_smoothing, r_fog_grid_range, r_fog_exp2, r_fog_linear;
-	extern cvar_t r_fog_lava_strength, r_fog_lava_colour, r_fog_lava_height, r_fog_slime_strength, r_fog_slime_colour;
+	extern cvar_t r_fog_lava_strength, r_fog_lava_color, r_fog_lava_height, r_fog_slime_strength, r_fog_slime_color;
 	struct volfog_push pc;
 	uint32_t lightoffset;
 	VkCommandBuffer cbuf;
@@ -8550,9 +8550,9 @@ static void VKBE_VolFog_GenerateGrid(void)
 
 		lights->header[1] = max(0, r_fog_lit_strength.value);
 		lights->header[2] = r_fog_lit_debug.ival;
-		VectorScale(r_fog_lava_colour.vec4, lavalight, lights->lava);
+		VectorScale(r_fog_lava_color.vec4, lavalight, lights->lava);
 		lights->lava[3] = 1/max(8, r_fog_lava_height.value);
-		VectorScale(r_fog_slime_colour.vec4, slimelight, lights->slime);
+		VectorScale(r_fog_slime_color.vec4, slimelight, lights->slime);
 		lights->slime[3] = (lavalight || slimelight)?1:0;
 
 		//smoothing: each frame samples the lighting at a different depth within each cell, and blends it with last frame's (reprojected).

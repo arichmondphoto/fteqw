@@ -38,9 +38,9 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 `gl_specular` is how shiny surfaces are. 0 is off.
 
-## Coloured light
+## Colored light
 
-`r_loadlit` uses coloured lighting files (`.lit`) when a map has them.
+`r_loadlit` uses colored lighting files (`.lit`) when a map has them.
 
 ## Reflective water
 

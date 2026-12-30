@@ -3757,7 +3757,7 @@ static void *ReadPSDFile(qbyte *buf, size_t len, const char *fname, int *outwidt
 	}
 	if (chans <= 0)
 	{
-		Con_Printf("%s has no colour channels\n", fname);
+		Con_Printf("%s has no color channels\n", fname);
 		return NULL;
 	}
 	if (clrmode == 3 && (depth == 8 || depth == 16)) //RGB
@@ -4458,7 +4458,7 @@ static qboolean XCF_CombineLayer(struct xcf_s *f)
 			}
 			else
 			{
-				Con_Printf("xcf: colour precision %i is not supported\n", f->precision);
+				Con_Printf("xcf: color precision %i is not supported\n", f->precision);
 				unsupported = true;
 				goto parseerror;
 			}
@@ -4515,7 +4515,7 @@ static qbyte *ReadXCFFile(const qbyte *filedata, size_t len, const char *fname, 
 		case 600:	ctx.outformat = PTI_RGBA32F;	break;
 		case 650:	ctx.outformat = PTI_RGBA32F/*_SRGB*/;	break;
 		default:
-			Con_Printf("%s: xcf colour precision is not supported\n", fname);
+			Con_Printf("%s: xcf color precision is not supported\n", fname);
 			return NULL;
 		}
 	}
@@ -15173,7 +15173,7 @@ void Image_List_f(void)
 			if (tex->flags & IF_HIGHPRIORITY)	Con_Printf("^[^8HIGHPRIORITY\\tip\\pushed to start of worker queue instead of end...^] ");
 			if (tex->flags & IF_LOWPRIORITY)	Con_Printf("^[^8LOWPRIORITY\\tip\\load slowly to favour others instead^] ");
 			if (tex->flags & IF_LOADNOW)		Con_Printf("^[^8LOADNOW\\tip\\hit the disk now, and delay the gl load until its actually needed. this is used only so that the width+height are known in advance. valid on worker threads.^] ");
-			if (tex->flags & IF_NOPCX)			Con_Printf("^[^8NOPCX\\tip\\block pcx format. meaning qw skins can use team colours and cropping^] ");
+			if (tex->flags & IF_NOPCX)			Con_Printf("^[^8NOPCX\\tip\\block pcx format. meaning qw skins can use team colors and cropping^] ");
 			if (tex->flags & IF_TRYBUMP)		Con_Printf("^[^8TRYBUMP\\tip\\attempt to load _bump if the specified _norm texture wasn't found^] ");
 			if (tex->flags & IF_RENDERTARGET)	Con_Printf("^[^8RENDERTARGET\\tip\\never loaded from disk, loading can't fail^] ");
 			if (tex->flags & IF_EXACTEXTENSION)	Con_Printf("^[^8EXACTEXTENSION\\tip\\don't mangle extensions, use what is specified and ONLY that^] ");

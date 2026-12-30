@@ -37,7 +37,7 @@ A player is 56 units tall.
 
 ## Changing a map's fog
 
-Type `fog` to see the current map's fog. To try something else, give a thickness and a colour (red, green and blue, from 0 to 1):
+Type `fog` to see the current map's fog. To try something else, give a thickness and a color (red, green and blue, from 0 to 1):
 
 ```
 fog 0.03 0.3 0.3 0.4

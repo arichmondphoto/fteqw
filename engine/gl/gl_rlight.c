@@ -1812,7 +1812,7 @@ void R_EditLights_DrawInfo(void)
 		dlight_t *dl = &cl_dlights[r_editlights_selected];
 		s = va(	"      Origin : %.0f %.0f %.0f\n"
 				"      Angles : %.0f %.0f %.0f\n"
-				"      Colour : %.2f %.2f %.2f\n"
+				"      Color : %.2f %.2f %.2f\n"
 				"      Radius : %.0f\n"
 				"      Corona : %.0f\n"
 				"       Style : %i\n"
@@ -2021,7 +2021,7 @@ static void R_EditLights_Edit_f(void)
 		Con_Print("Selected light's properties:\n");
 		Con_Printf("Origin       : ^[%f %f %f\\type\\r_editlights_edit origin %g %g %g^]\n", dl->origin[0],dl->origin[1],dl->origin[2], dl->origin[0],dl->origin[1],dl->origin[2]);
 		Con_Printf("Angles       : ^[%f %f %f\\type\\r_editlights_edit angles %g %g %g^]\n", dl->angles[0],dl->angles[1],dl->angles[2], dl->angles[0],dl->angles[1],dl->angles[2]);
-		Con_Printf("Colour       : ^[%f %f %f\\type\\r_editlights_edit avel %g %g %g^]\n", dl->color[0],dl->color[1],dl->color[2], dl->color[0],dl->color[1],dl->color[2]);
+		Con_Printf("Color       : ^[%f %f %f\\type\\r_editlights_edit avel %g %g %g^]\n", dl->color[0],dl->color[1],dl->color[2], dl->color[0],dl->color[1],dl->color[2]);
 		Con_Printf("Radius       : ^[%f\\type\\r_editlights_edit radius %g^]\n", dl->radius, dl->radius);
 		Con_Printf("Corona       : ^[%f\\type\\r_editlights_edit corona %g^]\n", dl->corona, dl->corona);
 		Con_Printf("Style        : ^[%i\\type\\r_editlights_edit style %i^]\n", dl->style, dl->style);

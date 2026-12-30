@@ -85,6 +85,7 @@ void main (void)
 	norm = v_normal;
 	eye = e_eyepos - v_position.xyz;
 	gl_Position = ftetransform();
+	gl_Position.z += 0.004;	//a tiny bit further away (0.1% at any distance), so that see-through surfaces that are level with the water draw over it instead of fighting with it.
 }
 #endif
 #ifdef FRAGMENT_SHADER

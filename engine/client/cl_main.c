@@ -159,8 +159,8 @@ cvar_t	name		= CVARFCD("name",		"Player",	CVAR_ARCHIVE | CVAR_USERINFO, Name_Cal
 cvar_t	team		= CVARFD("team",			"",			CVAR_ARCHIVE | CVAR_USERINFO, "Your team's name, in team games.");
 cvar_t	skin		= CVARAFD("skin",		"",			"_cl_playerskin"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "Your player skin, on servers that support it.");
 cvar_t	model		= CVARAFD("model",		"",			"_cl_playermodel"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "Your player model, on servers that support it.");
-cvar_t	topcolor	= CVARFD("topcolor",		"13",			CVAR_ARCHIVE | CVAR_USERINFO, "Your shirt colour, from 0 to 13, or 0xRRGGBB.");
-cvar_t	bottomcolor	= CVARFD("bottomcolor",	"12",			CVAR_ARCHIVE | CVAR_USERINFO, "Your trouser colour, from 0 to 13, or 0xRRGGBB. Also your team, in NetQuake.");
+cvar_t	topcolor	= CVARFD("topcolor",		"13",			CVAR_ARCHIVE | CVAR_USERINFO, "Your shirt color, from 0 to 13, or 0xRRGGBB.");
+cvar_t	bottomcolor	= CVARFD("bottomcolor",	"12",			CVAR_ARCHIVE | CVAR_USERINFO, "Your trouser color, from 0 to 13, or 0xRRGGBB. Also your team, in NetQuake.");
 cvar_t	rate		= CVARAFD("rate",		"30000"/*"6480"*/,		"_cl_rate"/*dp*/, CVAR_ARCHIVE | CVAR_USERINFO, "A rough measure of the bandwidth to try to use while playing. Too high a value may result in 'buffer bloat'.");
 static cvar_t	drate		= CVARFD("drate",		"3000000",	CVAR_ARCHIVE | CVAR_USERINFO, "A rough measure of the bandwidth to try to use while downloading (in bytes per second).");		// :)
 static cvar_t	noaim		= CVARFD("noaim",		"",			CVAR_ARCHIVE | CVAR_USERINFO, "Set to 1 to turn off the server's vertical aiming help.");
@@ -210,11 +210,11 @@ cvar_t	gl_simpleitems			= CVARFD("gl_simpleitems", "0", CVAR_ARCHIVE, "Replace m
 cvar_t	cl_item_bobbing			= CVARFD("cl_model_bobbing", "0", CVAR_ARCHIVE, "Makes rotating pickup items bob too.");
 cvar_t	cl_countpendingpl		= CVARD("cl_countpendingpl", "0", "If set to 1, packet loss percentages will show packets still in transit as lost, even if they might still be received.");
 
-cvar_t	cl_standardchat			= CVARFD("cl_standardchat", "0", CVAR_ARCHIVE, "Disables auto colour coding in chat messages.");
+cvar_t	cl_standardchat			= CVARFD("cl_standardchat", "0", CVAR_ARCHIVE, "Disables auto color coding in chat messages.");
 cvar_t	msg_filter				= CVARD("msg_filter", "0", "Filter out chat messages: 0=neither. 1=broadcast chat. 2=team chat. 3=all chat.");
 cvar_t	msg_filter_frags		= CVARD("msg_filter_frags", "0", "Prevents frag messages from appearing on the console.");
 cvar_t	msg_filter_pickups		= CVARD("msg_filter_pickups", "0", "Prevents pickup messages from appearing on the console. This would normally be filtered by 'msg 1', but nq servers cannot respect that (nor nq mods running in qw servers).");
-cvar_t  cl_standardmsg			= CVARFD("cl_standardmsg", "0", CVAR_ARCHIVE, "Disables auto colour coding in console prints.");
+cvar_t  cl_standardmsg			= CVARFD("cl_standardmsg", "0", CVAR_ARCHIVE, "Disables auto color coding in console prints.");
 cvar_t  cl_parsewhitetext		= CVARD("cl_parsewhitetext", "1", "When parsing chat messages, enable support for messages like: red{white}red");
 
 cvar_t	cl_dlemptyterminate		= CVARD("cl_dlemptyterminate", "1", "Terminate downloads when reciving an empty download packet. This should help work around buggy mvdsv servers.");
@@ -5450,7 +5450,7 @@ void CL_Fog_f(void)
 		}
 
 		if (rgb[0]>=2 || rgb[1]>=2 || rgb[2]>=2)	//we allow SOME slop for hdr fog... hopefully we won't need it. this is mostly just an issue when skyfog is enabled[default .5] ('why is my sky white on map FOO')
-			Con_Printf(CON_WARNING "Fog colour of %g %g %g exceeds standard 0-1 range\n", rgb[0], rgb[1], rgb[2]);
+			Con_Printf(CON_WARNING "Fog color of %g %g %g exceeds standard 0-1 range\n", rgb[0], rgb[1], rgb[2]);
 		cl.fog[ftype].colour[0] = SRGBf(rgb[0]);
 		cl.fog[ftype].colour[1] = SRGBf(rgb[1]);
 		cl.fog[ftype].colour[2] = SRGBf(rgb[2]);

@@ -518,8 +518,8 @@ void M_Menu_Setup_f (void)
 	ci->draw = MSetup_TransDraw;
 	ci->key = NULL;
 
-	MC_AddCommand(menu, 64, 160, y+8, localtext("Top colour"), SetupMenuColour);
-	MC_AddCommand(menu, 64, 160, y+32, localtext("Lower colour"), SetupMenuColour);
+	MC_AddCommand(menu, 64, 160, y+8, localtext("Top color"), SetupMenuColour);
+	MC_AddCommand(menu, 64, 160, y+32, localtext("Lower color"), SetupMenuColour);
 	y+= 16;
 	y+=4;
 

@@ -929,7 +929,7 @@ static qboolean VK_CreateSwapChain(void)
 				swapinfo.imageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 		}
 
-		Con_DPrintf("Vulkan swapchain format %i, colour space %i\n", swapinfo.imageFormat, swapinfo.imageColorSpace);
+		Con_DPrintf("Vulkan swapchain format %i, color space %i\n", swapinfo.imageFormat, swapinfo.imageColorSpace);
 		if (vk.backbufformat != swapinfo.imageFormat)
 		{
 			VK_DestroyRenderPasses();
