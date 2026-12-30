@@ -6348,7 +6348,7 @@ static void CL_MuzzleFlash (int entnum)
 
 	if (P_RunParticleEffectType(org, axis[0], 1, pt_muzzleflash))
 	{
-		extern cvar_t r_muzzleflash_colour;
+		extern cvar_t r_muzzleflash_color;
 		extern cvar_t r_muzzleflash_fade;
 
 		dl = CL_AllocDlight (dlightkey);
@@ -6358,8 +6358,8 @@ static void CL_MuzzleFlash (int entnum)
 		dl->minlight = 32;
 		dl->die = cl.time + 0.1;
 
-		VectorCopy(r_muzzleflash_colour.vec4, dl->color);
-		dl->radius = r_muzzleflash_colour.vec4[3] + (rand()&31);
+		VectorCopy(r_muzzleflash_color.vec4, dl->color);
+		dl->radius = r_muzzleflash_color.vec4[3] + (rand()&31);
 		VectorCopy(r_muzzleflash_fade.vec4, dl->channelfade);
 		dl->decay = r_muzzleflash_fade.vec4[3];
 #ifdef RTLIGHTS

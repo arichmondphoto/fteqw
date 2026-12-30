@@ -36,11 +36,11 @@ extern	cvar_t	cl_item_bobbing;
 
 extern	cvar_t	r_rocketlight;
 extern	cvar_t	r_lightflicker;
-extern	cvar_t	r_dimlight_colour;
-extern	cvar_t	r_brightlight_colour;
-extern	cvar_t	r_redlight_colour;
-extern	cvar_t	r_greenlight_colour;
-extern	cvar_t	r_bluelight_colour;
+extern	cvar_t	r_dimlight_color;
+extern	cvar_t	r_brightlight_color;
+extern	cvar_t	r_redlight_color;
+extern	cvar_t	r_greenlight_color;
+extern	cvar_t	r_bluelight_color;
 extern	cvar_t	cl_r2g;
 extern	cvar_t	r_powerupglow;
 extern	cvar_t	v_powerupshell;
@@ -4515,30 +4515,30 @@ void CL_LinkPacketEntities (void)
 
 			if (state->effects & EF_BRIGHTLIGHT)
 			{
-				radius = max(radius,r_brightlight_colour.vec4[3]);
+				radius = max(radius,r_brightlight_color.vec4[3]);
 				if (!(state->effects & (EF_RED|EF_GREEN|EF_BLUE)))
-					VectorAdd(colour, r_brightlight_colour.vec4, colour);
+					VectorAdd(colour, r_brightlight_color.vec4, colour);
 			}
 			if (state->effects & EF_DIMLIGHT)
 			{
-				radius = max(radius,r_dimlight_colour.vec4[3]);
+				radius = max(radius,r_dimlight_color.vec4[3]);
 				if (!(state->effects & (EF_RED|EF_GREEN|EF_BLUE)))
-					VectorAdd(colour, r_dimlight_colour.vec4, colour);
+					VectorAdd(colour, r_dimlight_color.vec4, colour);
 			}
 			if (state->effects & EF_BLUE)
 			{
-				radius = max(radius,r_bluelight_colour.vec4[3]);
-				VectorAdd(colour, r_bluelight_colour.vec4, colour);
+				radius = max(radius,r_bluelight_color.vec4[3]);
+				VectorAdd(colour, r_bluelight_color.vec4, colour);
 			}
 			if (state->effects & EF_RED)
 			{
-				radius = max(radius,r_redlight_colour.vec4[3]);
-				VectorAdd(colour, r_redlight_colour.vec4, colour);
+				radius = max(radius,r_redlight_color.vec4[3]);
+				VectorAdd(colour, r_redlight_color.vec4, colour);
 			}
 			if (state->effects & EF_GREEN)
 			{
-				radius = max(radius,r_greenlight_colour.vec4[3]);
-				VectorAdd(colour, r_greenlight_colour.vec4, colour);
+				radius = max(radius,r_greenlight_color.vec4[3]);
+				VectorAdd(colour, r_greenlight_color.vec4, colour);
 			}
 
 			if (radius)
@@ -4984,8 +4984,8 @@ void CL_LinkPacketEntities (void)
 			if (r_rocketlight.value && (modelflags & MF_ROCKET) && !(state->lightpflags & (PFLAGS_FULLDYNAMIC|PFLAGS_CORONA)))
 			{
 				float rad = 0;
-				extern cvar_t r_rocketlight_colour;
-				rad = r_rocketlight_colour.vec4[3];
+				extern cvar_t r_rocketlight_color;
+				rad = r_rocketlight_color.vec4[3];
 				rad += r_lightflicker.value?((flicker + state->number)&31):0;
 
 				dl = CL_AllocDlight (state->number);
@@ -4995,7 +4995,7 @@ void CL_LinkPacketEntities (void)
 				if (modelflags & MF_ROCKET)
 					dl->origin[2] += 1; // is this even necessary
 				dl->radius = rad * r_rocketlight.value;
-				VectorCopy(r_rocketlight_colour.vec4, dl->color);
+				VectorCopy(r_rocketlight_color.vec4, dl->color);
 			}
 		}
 	}
@@ -5878,30 +5878,30 @@ void CL_LinkPlayers (void)
 
 			if (state->effects & EF_BRIGHTLIGHT)
 			{
-				radius = max(radius,r_brightlight_colour.vec4[3]);
+				radius = max(radius,r_brightlight_color.vec4[3]);
 				if (!(state->effects & (EF_RED|EF_GREEN|EF_BLUE)))
-					VectorAdd(colour, r_brightlight_colour.vec4, colour);
+					VectorAdd(colour, r_brightlight_color.vec4, colour);
 			}
 			if (state->effects & EF_DIMLIGHT)
 			{
-				radius = max(radius,r_dimlight_colour.vec4[3]);
+				radius = max(radius,r_dimlight_color.vec4[3]);
 				if (!(state->effects & (EF_RED|EF_GREEN|EF_BLUE)))
-					VectorAdd(colour, r_dimlight_colour.vec4, colour);
+					VectorAdd(colour, r_dimlight_color.vec4, colour);
 			}
 			if (state->effects & EF_BLUE)
 			{
-				radius = max(radius,r_bluelight_colour.vec4[3]);
-				VectorAdd(colour, r_bluelight_colour.vec4, colour);
+				radius = max(radius,r_bluelight_color.vec4[3]);
+				VectorAdd(colour, r_bluelight_color.vec4, colour);
 			}
 			if (state->effects & EF_RED)
 			{
-				radius = max(radius,r_redlight_colour.vec4[3]);
-				VectorAdd(colour, r_redlight_colour.vec4, colour);
+				radius = max(radius,r_redlight_color.vec4[3]);
+				VectorAdd(colour, r_redlight_color.vec4, colour);
 			}
 			if (state->effects & EF_GREEN)
 			{
-				radius = max(radius,r_greenlight_colour.vec4[3]);
-				VectorAdd(colour, r_greenlight_colour.vec4, colour);
+				radius = max(radius,r_greenlight_color.vec4[3]);
+				VectorAdd(colour, r_greenlight_color.vec4, colour);
 			}
 
 			if (radius)

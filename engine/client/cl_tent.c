@@ -300,15 +300,15 @@ sfx_t			*cl_sfx_r_exp3;
 
 cvar_t	cl_expsprite = CVARFD("cl_expsprite", "1", CVAR_ARCHIVE, "Display a central sprite in explosion effects. QuakeWorld typically does so, NQ mods should not (which is problematic when played with the qw protocol).");
 cvar_t  r_explosionlight = CVARFCD("r_explosionlight", "1", CVAR_ARCHIVE, Cvar_Limiter_ZeroToOne_Callback, "Size of the light that explosions give off. 0 is off, 1 is normal.");
-static cvar_t  r_explosionlight_colour = CVARFD("r_explosionlight_colour", "4.0 2.0 0.5", CVAR_ARCHIVE, "This controls the initial RGB values of EF_EXPLOSION effects.");
+static cvar_t  r_explosionlight_color = CVARAFD("r_explosionlight_color", "4.0 2.0 0.5", "r_explosionlight_colour"/*its old name*/, CVAR_ARCHIVE, "This controls the initial RGB values of EF_EXPLOSION effects.");
 static cvar_t  r_explosionlight_fade = CVARFD("r_explosionlight_fade", "0.784 0.92 0.48", CVAR_ARCHIVE, "This controls the per-second RGB decay values of EF_EXPLOSION effects.");
-cvar_t  r_dimlight_colour = CVARFD("r_dimlight_colour", "2.0 1.0 0.5 200", CVAR_ARCHIVE, "The red, green, blue, radius values for EF_DIMLIGHT effects (used for quad+pent in vanilla quake).");
-cvar_t  r_brightlight_colour = CVARFD("r_brightlight_colour", "2.0 1.0 0.5 400", CVAR_ARCHIVE, "The red, green, blue, radius values for EF_BRIGHTLIGHT effects (unused in vanilla quake).");
-cvar_t  r_redlight_colour = CVARFD("r_redlight_colour", "3.0 0.5 0.5 200", CVAR_ARCHIVE, "The red, green, blue, radius values for EF_RED effects (typically used for pentagram in quakeworld).");
-cvar_t  r_greenlight_colour = CVARFD("r_greenlight_colour", "0.5 3.0 0.5 200", CVAR_ARCHIVE, "The red, green, blue, radius values for EF_GREEN effects (rarely used).");
-cvar_t  r_bluelight_colour = CVARFD("r_bluelight_colour", "0.5 0.5 3.0 200", CVAR_ARCHIVE, "The red, green, blue, radius values for EF_BLUE effects (typically used for quad-damage in quakeworld)");
-cvar_t  r_rocketlight_colour = CVARFD("r_rocketlight_colour", "2.0 1.0 0.25 200", CVAR_ARCHIVE, "This controls the RGB+radius values of MF_ROCKET effects.");
-cvar_t  r_muzzleflash_colour = CVARFD("r_muzzleflash_colour", "1.5 1.3 1.0 200", CVAR_ARCHIVE, "This controls the initial RGB+radius of EF_MUZZLEFLASH/svc_muzzleflash effects.");
+cvar_t  r_dimlight_color = CVARAFD("r_dimlight_color", "2.0 1.0 0.5 200", "r_dimlight_colour"/*its old name*/, CVAR_ARCHIVE, "The red, green, blue, radius values for EF_DIMLIGHT effects (used for quad+pent in vanilla quake).");
+cvar_t  r_brightlight_color = CVARAFD("r_brightlight_color", "2.0 1.0 0.5 400", "r_brightlight_colour"/*its old name*/, CVAR_ARCHIVE, "The red, green, blue, radius values for EF_BRIGHTLIGHT effects (unused in vanilla quake).");
+cvar_t  r_redlight_color = CVARAFD("r_redlight_color", "3.0 0.5 0.5 200", "r_redlight_colour"/*its old name*/, CVAR_ARCHIVE, "The red, green, blue, radius values for EF_RED effects (typically used for pentagram in quakeworld).");
+cvar_t  r_greenlight_color = CVARAFD("r_greenlight_color", "0.5 3.0 0.5 200", "r_greenlight_colour"/*its old name*/, CVAR_ARCHIVE, "The red, green, blue, radius values for EF_GREEN effects (rarely used).");
+cvar_t  r_bluelight_color = CVARAFD("r_bluelight_color", "0.5 0.5 3.0 200", "r_bluelight_colour"/*its old name*/, CVAR_ARCHIVE, "The red, green, blue, radius values for EF_BLUE effects (typically used for quad-damage in quakeworld)");
+cvar_t  r_rocketlight_color = CVARAFD("r_rocketlight_color", "2.0 1.0 0.25 200", "r_rocketlight_colour"/*its old name*/, CVAR_ARCHIVE, "This controls the RGB+radius values of MF_ROCKET effects.");
+cvar_t  r_muzzleflash_color = CVARAFD("r_muzzleflash_color", "1.5 1.3 1.0 200", "r_muzzleflash_colour"/*its old name*/, CVAR_ARCHIVE, "This controls the initial RGB+radius of EF_MUZZLEFLASH/svc_muzzleflash effects.");
 cvar_t  r_muzzleflash_fade = CVARFD("r_muzzleflash_fade", "1.5 0.75 0.375 1000", CVAR_ARCHIVE, "This controls the per-second RGB+radius decay of EF_MUZZLEFLASH/svc_muzzleflash effects.");
 cvar_t	cl_truelightning = CVARFD("cl_truelightning", "0",	CVAR_SEMICHEAT, "Manipulate the end position of the player's own beams, to hide lag. Can be set to fractional values to reduce the effect.");
 static cvar_t  cl_beam_trace = CVARD("cl_beam_trace", "0", "Clips the length of any beams according to any walls they may have impacted.");
@@ -482,16 +482,16 @@ void CL_InitTEnts (void)
 	Cvar_Register (&cl_beam_trace, "Temporary entity control");
 	Cvar_Register (&cl_beam_alpha, "Temporary entity control");
 	Cvar_Register (&r_explosionlight, "Temporary entity control");
-	Cvar_Register (&r_explosionlight_colour, "Temporary entity control");
+	Cvar_Register (&r_explosionlight_color, "Temporary entity control");
 	Cvar_Register (&r_explosionlight_fade, "Temporary entity control");
-	Cvar_Register (&r_muzzleflash_colour, "Temporary entity control");
+	Cvar_Register (&r_muzzleflash_color, "Temporary entity control");
 	Cvar_Register (&r_muzzleflash_fade, "Temporary entity control");
-	Cvar_Register (&r_dimlight_colour, "Temporary entity control");
-	Cvar_Register (&r_redlight_colour, "Temporary entity control");
-	Cvar_Register (&r_greenlight_colour, "Temporary entity control");
-	Cvar_Register (&r_bluelight_colour, "Temporary entity control");
-	Cvar_Register (&r_brightlight_colour, "Temporary entity control");
-	Cvar_Register (&r_rocketlight_colour, "Temporary entity control");
+	Cvar_Register (&r_dimlight_color, "Temporary entity control");
+	Cvar_Register (&r_redlight_color, "Temporary entity control");
+	Cvar_Register (&r_greenlight_color, "Temporary entity control");
+	Cvar_Register (&r_bluelight_color, "Temporary entity control");
+	Cvar_Register (&r_brightlight_color, "Temporary entity control");
+	Cvar_Register (&r_rocketlight_color, "Temporary entity control");
 	Cvar_Register (&cl_legacystains, "Temporary entity control");
 	Cvar_Register (&cl_shaftlight, "Temporary entity control");
 
@@ -1678,7 +1678,7 @@ void CL_ParseTEnt (void)
 			dl->die = cl.time + 0.75;
 			dl->decay = dl->radius*2;
 
-			VectorCopy(r_explosionlight_colour.vec4, dl->color);
+			VectorCopy(r_explosionlight_color.vec4, dl->color);
 			VectorCopy(r_explosionlight_fade.vec4, dl->channelfade);
 		}
 

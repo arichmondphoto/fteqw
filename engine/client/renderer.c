@@ -140,7 +140,7 @@ cvar_t r_bouncysparks						= CVARFD ("r_bouncysparks", "1",
 cvar_t r_drawentities						= CVARFD  ("r_drawentities", "1", CVAR_CHEAT, "Controls whether to draw entities or not.\n0: Draw no entities.\n1: Draw everything as normal.\n2: Draw everything but bmodels.\n3: Draw bmodels only.");
 cvar_t r_max_gpu_bones						= CVARD  ("r_max_gpu_bones", "", "Specifies the maximum number of bones that can be handled on the GPU. If empty, will guess.");
 cvar_t r_drawflat							= CVARAFD ("r_drawflat", "0", "gl_textureless",
-													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls in plain colors instead of textures. See r_wallcolour and r_floorcolour.");
+													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls in plain colors instead of textures. See r_wallcolor and r_floorcolor.");
 cvar_t r_lightmap							= CVARFD ("r_lightmap", "0",
 													CVAR_ARCHIVE | CVAR_SEMICHEAT | CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, "Draw walls with only their lighting, without textures. For checking a map's lighting.");
 cvar_t r_wireframe							= CVARAFD ("r_showtris", "0",
@@ -176,8 +176,8 @@ cvar_t r_flashblend							= CVARFD ("gl_flashblend", "0",
 													CVAR_ARCHIVE, "Draw moving lights as glowing balls. 0: off, 1: on, 2: only when nothing's in the way.");
 cvar_t r_flashblendscale					= CVARFD ("gl_flashblendscale", "0.35",
 													CVAR_ARCHIVE, "Size of gl_flashblend's glowing balls, from 0 to 1.");
-cvar_t r_floorcolour						= CVARAFD ("r_floorcolour", "64 64 128",
-													"r_floorcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of floors with r_drawflat, as red green blue from 0 to 255.");
+cvar_t r_floorcolor						= CVARAFD ("r_floorcolor", "64 64 128",
+													"r_floorcolour"/*its old name*/, CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of floors with r_drawflat, as red green blue from 0 to 255.");
 //cvar_t r_floortexture						= SCVARF ("r_floortexture", "",
 //												CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM);
 cvar_t r_fullbright							= CVARFD ("r_fullbright", "0",
@@ -242,8 +242,8 @@ cvar_t r_ssdo_plain_radius					= CVARFD("r_ssdo_plain_radius", "24", CVAR_ARCHIV
 cvar_t r_ssdo_plain_strength				= CVARFD("r_ssdo_plain_strength", "0.4", CVAR_ARCHIVE, "r_ssao 3: how dark the plain, non-directional occlusion that's always applied on top gets. 0 makes it purely directional.");
 cvar_t r_ssao_scale							= CVARFD("r_ssao_scale", "0.5", CVAR_ARCHIVE, "Resolution of the SSAO prepass and occlusion buffers relative to the view. 0.5 (half) is a good balance, 1 is sharper but slower.");
 cvar_t r_postprocshader						= CVARD("r_postprocshader", "", "Specifies a custom shader to use as a post-processing shader");
-cvar_t r_wallcolour							= CVARAFD ("r_wallcolour", "128 128 128",
-													  "r_wallcolor", CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of walls with r_drawflat, as red green blue from 0 to 255.");//FIXME: broken
+cvar_t r_wallcolor							= CVARAFD ("r_wallcolor", "128 128 128",
+													  "r_wallcolour"/*its old name*/, CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of walls with r_drawflat, as red green blue from 0 to 255.");//FIXME: broken
 //cvar_t r_walltexture						= CVARF ("r_walltexture", "",
 //												CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM);	//FIXME: broken
 cvar_t r_wateralpha							= CVARFD  ("r_wateralpha", "1",
@@ -426,7 +426,7 @@ cvar_t gl_load24bit							= CVARFD ("gl_load24bit", "1",
 
 cvar_t	r_clear								= CVARAFD("r_clear","0",
 													 "gl_clear", 0, "Clear the screen before drawing each frame. Hides the smearing seen outside of the map.");
-cvar_t	r_clearcolour						= CVARAFCD("r_clearcolour", "0.12 0.12 0.12", "r_clearcolor"/*american spelling*/, 0, R_ClearColour_Changed, "The color that r_clear uses: red green blue from 0 to 1, or a number from Quake's palette.");
+cvar_t	r_clearcolor						= CVARAFCD("r_clearcolor", "0.12 0.12 0.12", "r_clearcolour"/*its old name*/, 0, R_ClearColour_Changed, "The color that r_clear uses: red green blue from 0 to 1, or a number from Quake's palette.");
 cvar_t gl_max_size							= CVARFD  ("gl_max_size", "8192", CVAR_RENDERERLATCH, "Specifies the maximum texture size that the engine may use. Textures larger than this will be downsized. Clamped by the value the driver supports.");
 cvar_t gl_menutint_shader					= CVARD  ("gl_menutint_shader", "1", "Controls the use of GLSL to desaturate the background when drawing the menu, like quake's dos software renderer used to do before the ugly dithering of winquake.");
 
@@ -512,7 +512,7 @@ cvar_t r_glsl_turbscale_reflect				= CVARFD  ("r_glsl_turbscale_reflect", "1", C
 cvar_t r_glsl_turbscale_refract				= CVARFD  ("r_glsl_turbscale_refract", "1", CVAR_ARCHIVE, "Controls the strength of the underwater ripples (used by the altwater glsl code).");
 cvar_t r_glsl_emissive						= CVARFD  ("r_glsl_emissive", "1", CVAR_SHADERSYSTEM, "When set, specifies that the _luma or _glow textures are emissive... When 0 they are taken as a mask for the proportion of the lightmap that will apply (for q2e compat, has issues with overbrights).");
 
-cvar_t r_fastturbcolour						= CVARFD ("r_fastturbcolour", "0.1 0.2 0.3", CVAR_ARCHIVE, "The color to use for water surfaces draw with r_waterstyle 0.");
+cvar_t r_fastturbcolor						= CVARAFD ("r_fastturbcolor", "0.1 0.2 0.3", "r_fastturbcolour"/*its old name*/, CVAR_ARCHIVE, "The color to use for water surfaces draw with r_waterstyle 0.");
 cvar_t r_waterstyle							= CVARFD ("r_waterstyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "Changes how water, and teleporters are drawn. Possible values are:\n0: fastturb-style block color.\n1: regular q1-style water.\n2: refraction(ripply and transparent)\n3: see-through with gentle ripples, and reflections at low angles. Costs more, as it draws much of the scene again\n4: ripplemapped without reflections (requires particle effects)\n5: ripples+reflections");
 cvar_t r_slimestyle							= CVARFD ("r_slimestyle", "", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "See r_waterstyle, but affects only slime. If empty, defers to r_waterstyle.\n6: thick and wet, with low swells. You can only see a little way into it");
 cvar_t r_lavastyle							= CVARFD ("r_lavastyle", "1", CVAR_ARCHIVE|CVAR_SHADERSYSTEM, "See r_waterstyle, but affects only lava. If empty, defers to r_waterstyle.\n6: drifting crust, with seams that slowly heat up and cool down. Always solid");
@@ -816,8 +816,8 @@ void GLRenderer_Init(void)
 
 	Cvar_Register (&gl_screenangle, GLRENDEREROPTIONS);
 
-	Cvar_Register (&r_wallcolour, GLRENDEREROPTIONS);
-	Cvar_Register (&r_floorcolour, GLRENDEREROPTIONS);
+	Cvar_Register (&r_wallcolor, GLRENDEREROPTIONS);
+	Cvar_Register (&r_floorcolor, GLRENDEREROPTIONS);
 //	Cvar_Register (&r_walltexture, GLRENDEREROPTIONS);
 //	Cvar_Register (&r_floortexture, GLRENDEREROPTIONS);
 
@@ -1090,7 +1090,7 @@ void Renderer_Init(void)
 
 	Sh_RegisterCvars();
 
-	Cvar_Register (&r_fastturbcolour, GRAPHICALNICETIES);
+	Cvar_Register (&r_fastturbcolor, GRAPHICALNICETIES);
 	Cvar_Register (&r_waterstyle, GRAPHICALNICETIES);
 	Cvar_Register (&r_lavastyle, GRAPHICALNICETIES);
 	Cvar_Register (&r_slimestyle, GRAPHICALNICETIES);
@@ -1226,7 +1226,7 @@ void Renderer_Init(void)
 	Cvar_Register (&gl_blendsprites, GLRENDEREROPTIONS);
 
 	Cvar_Register (&r_clear, GLRENDEREROPTIONS);
-	Cvar_Register (&r_clearcolour, GLRENDEREROPTIONS);
+	Cvar_Register (&r_clearcolor, GLRENDEREROPTIONS);
 	Cvar_Register (&gl_max_size, GLRENDEREROPTIONS);
 	Cvar_Register (&gl_maxdist, GLRENDEREROPTIONS);
 	Cvar_Register (&gl_texturemode, GLRENDEREROPTIONS);

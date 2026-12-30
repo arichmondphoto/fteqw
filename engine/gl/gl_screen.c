@@ -162,13 +162,13 @@ qboolean GLSCR_UpdateScreen (void)
 		if (r_clear.ival)
 		{
 			GL_ForceDepthWritable();
-			if (r_clearcolour.ival)
+			if (r_clearcolor.ival)
 			{
-				r_clearcolour.vec4[0] = host_basepal[(r_clearcolour.ival & 0xFF)*3+0]/255.0;
-				r_clearcolour.vec4[1] = host_basepal[(r_clearcolour.ival & 0xFF)*3+1]/255.0;
-				r_clearcolour.vec4[2] = host_basepal[(r_clearcolour.ival & 0xFF)*3+2]/255.0;
+				r_clearcolor.vec4[0] = host_basepal[(r_clearcolor.ival & 0xFF)*3+0]/255.0;
+				r_clearcolor.vec4[1] = host_basepal[(r_clearcolor.ival & 0xFF)*3+1]/255.0;
+				r_clearcolor.vec4[2] = host_basepal[(r_clearcolor.ival & 0xFF)*3+2]/255.0;
 			}
-			qglClearColor(r_clearcolour.vec4[0], r_clearcolour.vec4[1], r_clearcolour.vec4[2], 1);
+			qglClearColor(r_clearcolor.vec4[0], r_clearcolor.vec4[1], r_clearcolor.vec4[2], 1);
 			qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 			depthcleared = true;
 		}

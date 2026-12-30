@@ -70,7 +70,7 @@ cvar_t r_shadow_shadowmapping				= CVARFD ("r_shadow_shadowmapping", "1", CVAR_A
 cvar_t r_shadow_shadowmapping_precision		= CVARD ("r_shadow_shadowmapping_precision", "1", "Scales the shadowmap detail level up or down.");
 static cvar_t r_shadow_shadowmapping_depthbits		= CVARD ("r_shadow_shadowmapping_depthbits", "16", "Shadowmap depth bits. 16, 24, or 32.");
 cvar_t r_sun_dir							= CVARD ("r_sun_dir", "0.2 0.5 0.8", "Specifies the direction that crepusular rays appear along");
-cvar_t r_sun_colour							= CVARFD ("r_sun_colour", "0 0 0", CVAR_ARCHIVE, "Specifies the color of sunlight that appears in the form of crepuscular rays.");
+cvar_t r_sun_color							= CVARAFD ("r_sun_color", "0 0 0", "r_sun_colour"/*its old name*/, CVAR_ARCHIVE, "Specifies the color of sunlight that appears in the form of crepuscular rays.");
 
 static cvar_t r_shadows_fakedistance		= CVARD("r_shadows_fakedistance", "1024", "The radius to use for fake shadows.");
 static cvar_t r_shadows_throwdirection		= CVARD("r_shadows_throwdirection", "0 0 -1", "The direction to throw the fake shadows in. Should ideally be opposite to r_sun_dir, but that just shows how fake these things actually are.");
@@ -4446,7 +4446,7 @@ void Sh_DrawLights(qbyte *vis)
 		vec3_t sundir;
 		float dot;
 		Com_ParseVector(r_sun_dir.string, sundir);
-		Com_ParseVector(r_sun_colour.string, colour);
+		Com_ParseVector(r_sun_color.string, colour);
 
 		//fade it out if we're looking at an angle parallel to it (to avoid nasty visible graduations or backwards rays!)
 		dot = DotProduct(vpn, sundir);
@@ -4521,7 +4521,7 @@ void Sh_RegisterCvars(void)
 	Cvar_Register (&r_shadow_shadowmapping_nearclip,	REALTIMELIGHTING);
 	Cvar_Register (&r_shadow_shadowmapping_bias,		REALTIMELIGHTING);
 	Cvar_Register (&r_sun_dir,							REALTIMELIGHTING);
-	Cvar_Register (&r_sun_colour,						REALTIMELIGHTING);
+	Cvar_Register (&r_sun_color,						REALTIMELIGHTING);
 	Cvar_Register (&r_shadows_fakedistance,				REALTIMELIGHTING);
 	Cvar_Register (&r_shadows_throwdirection,			REALTIMELIGHTING);
 	Cvar_Register (&r_shadows_focus,					REALTIMELIGHTING);

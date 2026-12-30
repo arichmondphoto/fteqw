@@ -44,7 +44,7 @@ Darkens corners, creases and the ground around objects. **Video Options > Lighti
 
 ## Reflective water
 
-`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. Each reflection draws much of the scene again, so only the three most noticeable heights of water that you can see get one. The rest keep their ripples, and show a little more of the original texture. `r_waterstyle 1` is plain water.
+`r_waterstyle 3` gives water gentle ripples and reflections, and you can still see through it. The QHD preset uses it. Each reflection draws much of the scene again, so only the three most noticeable heights of water that you can see get one. The rest keep their ripples, and show a little more of the original texture. `r_waterstyle 1` is plain water, which is [faster](Performance#the-qhd-preset-on-integrated-graphics).
 
 Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_telestyle` (teleporters). In the QHD preset, slime and lava use the styles below, and teleporters match the water (`r_telestyle 1` makes them look as they always did).
 

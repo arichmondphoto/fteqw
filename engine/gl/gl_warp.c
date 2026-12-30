@@ -34,8 +34,8 @@ static void GL_DrawSkyGrid (texnums_t *tex);
 
 static void QDECL R_SkyBox_Changed (struct cvar_s *var, char *oldvalue);
 
-cvar_t r_fastsky							= CVARFD ("r_fastsky", "0",	CVAR_ARCHIVE, "Draw the sky as a plain color. See r_fastskycolour.");
-static cvar_t r_fastskycolour						= CVARFD ("r_fastskycolour", "0",	CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of the sky with r_fastsky: a number from Quake's palette, or red green blue.");
+cvar_t r_fastsky							= CVARFD ("r_fastsky", "0",	CVAR_ARCHIVE, "Draw the sky as a plain color. See r_fastskycolor.");
+static cvar_t r_fastskycolor						= CVARAFD ("r_fastskycolor", "0", "r_fastskycolour"/*its old name*/,	CVAR_RENDERERCALLBACK|CVAR_SHADERSYSTEM, "The color of the sky with r_fastsky: a number from Quake's palette, or red green blue.");
 static cvar_t gl_skyboxdist						= CVARD  ("gl_skyboxdist", "0", "The distance of the skybox. If 0, the engine will determine it based upon the far clip plane distance.");	//0 = guess.
 static cvar_t r_skycloudalpha						= CVARFD ("r_skycloudalpha", "1", CVAR_RENDERERLATCH, "Controls how opaque the front layer of legacy scrolling skies should be.");
 cvar_t r_skyboxname							= CVARFCD ("r_skybox", "", CVAR_RENDERERCALLBACK | CVAR_SHADERSYSTEM, R_SkyBox_Changed, "The name of a skybox to use instead of the map's own sky.");
@@ -274,7 +274,7 @@ void R_DrawFastSky(batch_t *batch)
 					"sort sky\n"
 					"{\n"
 						"map $whiteimage\n"
-						"rgbgen const $r_fastskycolour\n"
+						"rgbgen const $r_fastskycolor\n"
 					"}\n"
 					"surfaceparm nodlight\n"
 				"}\n");
@@ -1344,7 +1344,7 @@ void R_Sky_Register(void)
 	const char *groupname = "Skies";
 	Cvar_Register (&r_skycloudalpha,		groupname);
 	Cvar_Register (&r_fastsky,				groupname);
-	Cvar_Register (&r_fastskycolour,		groupname);
+	Cvar_Register (&r_fastskycolor,		groupname);
 	Cvar_Register (&r_skyfog,				groupname);
 	Cvar_Register (&r_skyboxname,			groupname);
 	Cvar_Register (&r_skybox_orientation,	groupname);

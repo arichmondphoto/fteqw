@@ -162,8 +162,8 @@ static cvar_t	scr_autoid_health		= CVARD("scr_autoid_health", "1", "Display heal
 static cvar_t	scr_autoid_armour		= CVARD("scr_autoid_armor", "1", "Display armour as part of nametags (when known).");
 static cvar_t	scr_autoid_weapon		= CVARD("scr_autoid_weapon", "1", "Display the player's best weapon as part of their nametag (when known).");
 static cvar_t	scr_autoid_weapon_mask	= CVARD("scr_autoid_weapon_mask", "126", "Mask of bits for weapon icons to actually show.\n+1: Shotgun.\n+2: Super Shotgun.\n+4: Nail Gun.\n+8: Super Nail Gun.\n+16: Grenade Launcher.\n+32: Rocket Launcher.\n+64: Lightning\nShowing only RL and GL is 96\n");
-static cvar_t	scr_autoid_teamcolour	= CVARD("scr_autoid_teamcolour", STRINGIFY(COLOR_BLUE), "The color for the text on the nametags of team members.");
-static cvar_t	scr_autoid_enemycolour	= CVARD("scr_autoid_enemycolour", STRINGIFY(COLOR_WHITE), "The color for the text on the nametags of non-team members.");
+static cvar_t	scr_autoid_teamcolor	= CVARAD("scr_autoid_teamcolor", STRINGIFY(COLOR_BLUE), "scr_autoid_teamcolour"/*its old name*/, "The color for the text on the nametags of team members.");
+static cvar_t	scr_autoid_enemycolor	= CVARAD("scr_autoid_enemycolor", STRINGIFY(COLOR_WHITE), "scr_autoid_enemycolour"/*its old name*/, "The color for the text on the nametags of non-team members.");
 #endif
 
 cvar_t	chase_active			= CVARD("chase_active", "0", "See your character from behind. Only when cheats are allowed.");
@@ -1918,9 +1918,9 @@ static void SCR_DrawAutoID(vec3_t org, player_info_t *pl, qboolean isteam)
 	if (obscured && !isteam)
 		return;	//only teammembers are drawn when obscured
 	if (isteam)
-		textflags = scr_autoid_teamcolour.ival << CON_FGSHIFT;
+		textflags = scr_autoid_teamcolor.ival << CON_FGSHIFT;
 	else
-		textflags = scr_autoid_enemycolour.ival << CON_FGSHIFT;
+		textflags = scr_autoid_enemycolor.ival << CON_FGSHIFT;
 	if (obscured)
 	{
 		if (scr_autoid_team.ival == 2)
@@ -2817,8 +2817,8 @@ void V_Init (void)
 	Cvar_Register (&scr_autoid_armour, VIEWVARS);
 	Cvar_Register (&scr_autoid_weapon, VIEWVARS);
 	Cvar_Register (&scr_autoid_weapon_mask, VIEWVARS);
-	Cvar_Register (&scr_autoid_teamcolour, VIEWVARS);
-	Cvar_Register (&scr_autoid_enemycolour, VIEWVARS);
+	Cvar_Register (&scr_autoid_teamcolor, VIEWVARS);
+	Cvar_Register (&scr_autoid_enemycolor, VIEWVARS);
 #endif
 
 #ifdef SIDEVIEWS

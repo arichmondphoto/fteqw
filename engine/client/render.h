@@ -716,7 +716,7 @@ extern cvar_t	r_xflip;
 
 extern cvar_t gl_mindist, gl_maxdist;
 extern	cvar_t	r_clear;
-extern	cvar_t	r_clearcolour;
+extern	cvar_t	r_clearcolor;
 extern	cvar_t	gl_poly;
 extern	cvar_t	gl_affinemodels;
 extern	cvar_t r_renderscale;
