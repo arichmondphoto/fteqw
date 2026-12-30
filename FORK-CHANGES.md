@@ -214,6 +214,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
   - `r_ssao 1`: full strength on all static and model lighting.
   - `r_ssao 2`: applied inside the lighting shaders, fading out on brightly lit surfaces, so only shaded areas darken.
   - `r_ssao 3`: directional (SSDO). Occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (`.lux` files, or generated with `r_deluxemapping 2`), models their lighting direction, and surfaces without light directions (such as ammo and health boxes) get plain occlusion. A plain, non-directional part is always added on top for contact shadows.
+  - See-through things, such as waterfalls, keep their color in front of open sky with `r_ssao 3`. *(7c6af75)*
   - Settings: `r_ssao_radius`, `r_ssao_strength` (modes 1 and 2), `r_ssdo_radius`, `r_ssdo_strength`, `r_ssdo_plain_radius`, `r_ssdo_plain_strength` (mode 3), and `r_ssao_scale`, the occlusion buffers' resolution (0.5 is a good balance).
   - **OpenGL fixes:**
     - SSAO no longer turns the map's lighting black. The occlusion shaders' `cull disable` was inside their pass, where it's ignored, so OpenGL culled the full-screen quad and the occlusion was never drawn. *(ee58128)*
@@ -315,7 +316,6 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
   - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colors, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
-  - See-through things, such as waterfalls, keep their color in front of open sky.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
   - Everywhere: Vulkan (Metal on Macs), fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
   - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
