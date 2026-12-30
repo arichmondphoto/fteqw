@@ -25,7 +25,7 @@ void main ()
 {
 	if (texture2D(s_upper, tc).r >= 0.99999)
 	{	//sky has no occlusion, and its infinite distance would poison the weights
-		gl_FragColor = vec4(1.0, 0.5, 0.5, 1.0);
+		gl_FragColor = vec4(1.0, 0.5, 0.5, 0.5);
 		return;
 	}
 	float cd = viewdist(tc);

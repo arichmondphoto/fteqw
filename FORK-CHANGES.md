@@ -315,6 +315,7 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
   - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colors, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
+  - See-through things, such as waterfalls, keep their color in front of open sky.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
   - Everywhere: Vulkan (Metal on Macs), fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
   - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
