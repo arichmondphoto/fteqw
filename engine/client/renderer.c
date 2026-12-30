@@ -89,11 +89,15 @@ static void QDECL R_ClearColour_Changed(struct cvar_s *var, char *oldvalue)
 
 #ifdef FTE_TARGET_WEB	//webgl sucks too much to get a stable framerate without vsync.
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "1",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows the newest frame. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #else
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "0",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows the newest frame. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #endif
+int VID_SwapInterval(void)
+{
+	return (vid_vsync.ival == VSYNC_FAST)?1:vid_vsync.ival;
+}
 
 cvar_t in_windowed_mouse						= CVARFD ("in_windowed_mouse","1",
 													 CVAR_ARCHIVE, "Keep the mouse inside the game when it's running in a window.");	//renamed this, because of freecs users complaining that it doesn't work. I don't personally see why you'd want it set to 0, but that's winquake's default so boo hiss to that.
@@ -2360,7 +2364,7 @@ qboolean R_BuildRenderstate(rendererstate_t *newr, char *rendererstring)
 	if (!*vid_vsync.string || vid_vsync.value < 0)
 		newr->wait = -1;
 	else
-		newr->wait = vid_vsync.value;
+		newr->wait = VID_SwapInterval();
 
 	newr->renderer = NULL;
 

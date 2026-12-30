@@ -49,7 +49,7 @@ typedef struct {
 	int bpp;	//16, 24(aka 32), 30, and 48 are meaningful
 	int depthbits;
 	int rate;
-	int wait;	//-1 = default, 0 = off, 1 = on, 2 = every other
+	int wait;	//-1 = default, 0 = off, 1 = on, 2 = every other. (never VSYNC_FAST)
 	int multisample;	//for opengl antialiasing (which requires context stuff)
 	int triplebuffer;
 	char subrenderer[MAX_QPATH];	//external driver
@@ -126,6 +126,9 @@ typedef struct
 } viddef_t;
 
 extern	viddef_t	vid;				// global video state
+
+#define VSYNC_FAST 3		//vid_vsync: always show the newest frame, without tearing and without slowing down the game.
+int VID_SwapInterval(void);	//what the vid_vsync cvar means to things that only support ordinary vsync.
 
 extern unsigned int	d_8to24rgbtable[256];
 extern unsigned int	d_8to24srgbtable[256];

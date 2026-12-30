@@ -261,6 +261,7 @@ struct mtlbinding
 	NSMutableArray<FTEImage*> *images;
 	CGSize natural;		//the window's size when this was made
 	unsigned int next;
+	bool sync;			//waits for the screen to refresh
 }
 @end
 @implementation FTESwapchain @end
@@ -2540,6 +2541,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateSwapchainKHR(VkDevice dev, const
 		l.colorspace = cs;
 		CGColorSpaceRelease(cs);
 	}
+	sc->sync = (info->presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR);
 	sc->images = [NSMutableArray new];
 	for (i = 0; i < n; i++)
 	{
@@ -2614,6 +2616,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_AcquireNextImageKHR(VkDevice dev, VkSw
 		if (i == ~0u)
 			return timeout?VK_TIMEOUT:VK_NOT_READY;
 		*idx = i;
+		if (sc->sync && timeout && timeout != UINT64_MAX)
+			MTL_GetDrawable(sc->images[i]);	//the presenter thread wants to know when the screen's ready for another, so that it can pick the newest frame then.
 		now = MTL_NaturalSize(sc->surface);
 		if (now.width != sc->natural.width || now.height != sc->natural.height)
 			r = VK_SUBOPTIMAL_KHR;	//the window changed size

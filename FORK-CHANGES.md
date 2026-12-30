@@ -202,6 +202,13 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
 - **On Linux** it isn't needed, since vsync off already runs uncapped. AMD's Linux driver usually has no spare queue, so it switches itself off there.
 
+### Fast vsync (`vid_vsync 3`)
+
+"Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.
+
+- **Linux and Windows:** uses the driver's own mode for this (mailbox) where there is one.
+- **Metal, and drivers without that mode:** uses the present skipping thread with a synced screen. It waits for the screen first, then picks the newest finished frame, as late in the refresh as is safe.
+
 ## Rendering: OpenGL
 
 - **Dynamic geometry is streamed through persistently mapped ring buffers** with GL 4.4 / `ARB_buffer_storage`. That covers models, particles and 2D. It's controlled by `gl_streambuffer`, which is on by default. *(b5b419a)*

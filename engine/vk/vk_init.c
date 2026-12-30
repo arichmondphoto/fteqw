@@ -20,7 +20,7 @@ static cvar_t vk_usememorypools					= CVARFD("vk_usememorypools",			"",	CVAR_VID
 static cvar_t vk_khr_get_memory_requirements2	= CVARFD("vk_khr_get_memory_requirements2", "", CVAR_VIDEOLATCH, "Enable extended memory info querires");
 static cvar_t vk_khr_dedicated_allocation		= CVARFD("vk_khr_dedicated_allocation",	"", CVAR_VIDEOLATCH, "Flag vulkan memory allocations as dedicated, where applicable.");
 static cvar_t vk_khr_push_descriptor			= CVARFD("vk_khr_push_descriptor",		"", CVAR_VIDEOLATCH, "Enables better descriptor streaming.");
-static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH|CVAR_ARCHIVE, "With vsync off, render every frame offscreen and let a separate presenter thread copy the newest finished one to the screen whenever the system will take one. The game never waits for the screen (on macOS/MoltenVK that wait caps the framerate at the compositor's pace), so it runs uncapped while the display still gets the newest frame each refresh. Experimental, default off. 1 to enable (needs Vulkan 1.2 and a spare queue). With developer 1 it reports frames rendered/presented each second.");
+static cvar_t vk_presentskip					= CVARFD("vk_presentskip",				"", CVAR_VIDEOLATCH|CVAR_ARCHIVE, "With vsync off or fast (vid_vsync 0 or 3), render every frame offscreen and let a separate presenter thread copy the newest finished one to the screen whenever the system will take one. The game never waits for the screen (on macOS/MoltenVK that wait caps the framerate at the compositor's pace), so it runs uncapped while the display still gets the newest frame each refresh. Experimental, default off. 1 to enable (needs Vulkan 1.2 and a spare queue). vid_vsync 3 does this by itself when it needs to. With developer 1 it reports frames rendered/presented each second.");
 extern unsigned int vk_scaledwidth, vk_scaledheight;	//(defined below)
 #if defined(MULTITHREAD) && defined(VK_API_VERSION_1_2)
 #define VK_PRESENTER	//the vk_presentskip presenter thread is available in this build.
@@ -580,6 +580,19 @@ static void VK_DestroySwapChain(void)
 	vk.backbuf_count = 0;
 }
 
+static unsigned int vk_pacedimages = 2;	//VSYNC_FAST: swapchain images with the presenter thread. more adds lag, but some systems can't manage every refresh with just two.
+extern float vk_displayhz;
+static qboolean VK_HasPresentMode(VkPresentModeKHR mode)
+{
+	VkPresentModeKHR modes[16];
+	uint32_t count = countof(modes);
+	if (!vk.surface || vkGetPhysicalDeviceSurfacePresentModesKHR(vk.gpu, vk.surface, &count, modes) < 0)
+		return false;
+	while (count --> 0)
+		if (modes[count] == mode)
+			return true;
+	return false;
+}
 static qboolean VK_CreateSwapChain(void)
 {
 	qboolean reloadshaders = false;
@@ -748,6 +761,30 @@ static qboolean VK_CreateSwapChain(void)
 		if (swapinfo.minImageCount < surfcaps.minImageCount)
 			swapinfo.minImageCount = surfcaps.minImageCount;
 
+		//VSYNC_FAST wants the newest frame at each refresh, without the game ever waiting. mailbox does just that.
+		//otherwise use the presenter thread with an ordinary vsynced swapchain, but keep the queue short so it's not showing old frames.
+		vk.skip.paced = false;
+		if (vk.vsync == VSYNC_FAST)
+		{
+			if (VK_HasPresentMode(VK_PRESENT_MODE_MAILBOX_KHR))
+			{	//needs one on screen, one waiting, and one to draw to.
+				swapinfo.minImageCount = max(swapinfo.minImageCount, max(3, surfcaps.minImageCount+1));
+				if (surfcaps.maxImageCount && swapinfo.minImageCount > surfcaps.maxImageCount)
+					swapinfo.minImageCount = surfcaps.maxImageCount;
+			}
+#ifdef VK_PRESENTER
+			else if (vk.skip.queuenum != ~0u && qvkWaitSemaphores)
+			{
+				vk.skip.paced = true;
+				swapinfo.minImageCount = max(surfcaps.minImageCount, vk_pacedimages);
+				if (surfcaps.maxImageCount && swapinfo.minImageCount > surfcaps.maxImageCount)
+					swapinfo.minImageCount = surfcaps.maxImageCount;
+			}
+#endif
+			else
+				Con_Printf(CON_WARNING"vid_vsync %i: not supported here, using normal vsync\n", VSYNC_FAST);
+		}
+
 		vk.scaledextent = false;
 		// With offscreen rendering, the size is not known at first
 		if (surfcaps.currentExtent.width == UINT32_MAX && surfcaps.currentExtent.height == UINT32_MAX)
@@ -774,6 +811,8 @@ static qboolean VK_CreateSwapChain(void)
 		}
 
 		swapinfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+		if (vk.skip.paced || (vk_presentskip.ival && !vk.vsync))
+			swapinfo.imageUsage |= surfcaps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT;	//the presenter thread copies to it.
 		swapinfo.preTransform = surfcaps.currentTransform;//VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 		if (surfcaps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
 			swapinfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -802,7 +841,9 @@ static qboolean VK_CreateSwapChain(void)
 		for (i = 0, curpri = 0; i < presentmodes; i++)
 		{
 			uint32_t priority = 0;
-			switch(presentmode[i])
+			if (vk.vsync == VSYNC_FAST)
+				priority = (presentmode[i] == VK_PRESENT_MODE_MAILBOX_KHR)?2:((presentmode[i] == VK_PRESENT_MODE_FIFO_KHR)?1:0);
+			else switch(presentmode[i])
 			{
 			default://ignore it if we don't know it.
 				break;
@@ -1002,8 +1043,8 @@ static qboolean VK_CreateSwapChain(void)
 		//vk_presentskip: the presenter thread does all acquiring+presenting, the game only renders offscreen.
 		vk.skip.count = 0;
 #ifdef VK_PRESENTER
-		if (vk_presentskip.ival && !vk.vsync && vk.skip.queuenum != ~0u && qvkWaitSemaphores)
-			vk.skip.count = VK_SKIPIMAGES;
+		if (vk.skip.paced || (vk_presentskip.ival && !vk.vsync && vk.skip.queuenum != ~0u && qvkWaitSemaphores))
+			vk.skip.count = vk.skip.paced?VK_SKIPIMAGES:3;
 #endif
 
 		vk.acquirelast = vk.acquirenext = 0;
@@ -4229,6 +4270,57 @@ float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = 
 #ifdef VK_PRESENTER
 #define VK_SKIPINFLIGHT 2	//frames the game may queue ahead of the gpu. keeps latency down (and memory bounded).
 
+//VSYNC_FAST: works out how long to wait after the screen refreshes before picking the frame for the next one. later is better, but too late misses it.
+static struct
+{
+	double last;	//when the previous image became available. (which is when the screen refreshed)
+	double delay;	//how long we're waiting after that, in seconds.
+	double limit;	//waiting for longer than this was too late.
+	double copytime;	//the longest it's recently taken from picking a frame to it being ready to show.
+	int good;		//refreshes since the last miss
+	int checks, misses;	//while not waiting at all.
+} vk_pace;
+static void VK_Presenter_Pace(double framewait)
+{	//framewait is how long we had to wait for the game to draw something new.
+	double now = Sys_DoubleTime(), interval = now - vk_pace.last, period, target;
+	vk_pace.last = now;
+	if (vk_displayhz < 20)
+		return;	//don't know when the next one is, so don't wait.
+	period = 1/vk_displayhz;
+	vk_pace.copytime *= 0.995;
+	if (interval < period*4 && framewait < period*0.5)
+	{	//otherwise the game was just slow
+		if (interval > period*1.5)
+		{
+			vk_pace.good = 0;
+			vk_pace.misses++;
+			if (vk_pace.delay > 0)
+				vk_pace.limit = vk_pace.delay = max(0, vk_pace.delay-0.002);
+		}
+		else
+			vk_pace.good++;
+		if (vk_pace.delay > 0)
+			vk_pace.checks = vk_pace.misses = 0;
+		else if (++vk_pace.checks >= 120)
+		{
+			if (vk_pace.misses > 40 && vk_pacedimages < 3)
+			{	//only managing every other refresh. windowed mode can hold on to them for longer.
+				vk_pacedimages++;
+				vk.neednewswapchain = true;
+			}
+			vk_pace.checks = vk_pace.misses = 0;
+		}
+		if (vk_pace.good >= 30)
+		{
+			vk_pace.limit += 0.0000005;	//very slowly, in case that miss was from something else.
+			target = period - max(period*0.35, vk_pace.copytime*2 + 0.002);
+			target = bound(0, target, vk_pace.limit);
+			vk_pace.delay = min(target, vk_pace.delay + 0.0001);	//gently, as finding the limit costs a refresh.
+		}
+	}
+	if (vk_pace.delay > 0)
+		Sys_Sleep(vk_pace.delay);
+}
 static VkResult VK_Skip_WaitTimeline(uint64_t value, uint64_t timeoutns)
 {
 	VkSemaphoreWaitInfo wi = {VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
@@ -4242,12 +4334,17 @@ static int VK_Presenter_Thread(void *arg)
 {
 	uint64_t shownseq = 0;
 	VkResult err = VK_SUCCESS;
+	double starttime = 0;
+	memset(&vk_pace, 0, sizeof(vk_pace));
+	vk_pace.limit = 1;
 	while (!vk.skip.quit)
 	{
 		int img;
 		uint64_t seq;
 		uint32_t idx;
 
+		if (vk.skip.paced)
+			starttime = Sys_DoubleTime();
 		//wait for a frame newer than the one we last showed.
 		Sys_LockConditional(vk.skip.cond);
 		while (!vk.skip.quit && (vk.skip.latest < 0 || vk.skip.latestseq == shownseq))
@@ -4257,17 +4354,44 @@ static int VK_Presenter_Thread(void *arg)
 			Sys_UnlockConditional(vk.skip.cond);
 			break;
 		}
+		if (vk.skip.paced)
+		{	//wait for the screen first, so that what we show is as new as it can be.
+			Sys_UnlockConditional(vk.skip.cond);
+			starttime = Sys_DoubleTime() - starttime;
+			err = vkAcquireNextImageKHR(vk.device, vk.swapchain, 100*1000*1000, vk.skip.acquiresem, VK_NULL_HANDLE, &idx);
+			if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
+				VK_Presenter_Pace(starttime);
+			starttime = Sys_DoubleTime();
+			Sys_LockConditional(vk.skip.cond);
+		}
 		img = vk.skip.held = vk.skip.latest;	//the game won't draw into it while we hold it.
 		seq = vk.skip.latestseq;
+		if (vk.skip.paced)
+		{	//waiting for the gpu could miss the refresh, so use the newest one that's already finished, if there is one.
+			unsigned int n;
+			uint64_t best = shownseq;
+			for (n = 0; n < vk.skip.count; n++)
+				if (vk.skip.ready[n] > best && VK_Skip_WaitTimeline(vk.skip.ready[n], 0) == VK_SUCCESS)
+				{
+					img = vk.skip.held = n;
+					best = seq = vk.skip.ready[n];
+				}
+		}
 		Sys_UnlockConditional(vk.skip.cond);
 
 		//it's been submitted, but the gpu may still be drawing it.
-		do
-			err = VK_Skip_WaitTimeline(seq, 100*1000*1000);
-		while (err == VK_TIMEOUT && !vk.skip.quit);
+		if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
+		{
+			VkResult werr;
+			do
+				werr = VK_Skip_WaitTimeline(seq, 100*1000*1000);
+			while (werr == VK_TIMEOUT && !vk.skip.quit);
+			if (werr != VK_SUCCESS)
+				err = werr;
+		}
 
 		//get somewhere to show it. this is where we block for the compositor.
-		if (err == VK_SUCCESS)
+		if (err == VK_SUCCESS && !vk.skip.paced)
 			err = vkAcquireNextImageKHR(vk.device, vk.swapchain, 100*1000*1000, vk.skip.acquiresem, VK_NULL_HANDLE, &idx);
 
 		if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
@@ -4345,6 +4469,8 @@ static int VK_Presenter_Thread(void *arg)
 					ferr = vkWaitForFences(vk.device, 1, &vk.skip.fence, VK_FALSE, 100*1000*1000);
 				while (ferr == VK_TIMEOUT && !vk.skip.quit);
 				vkResetFences(vk.device, 1, &vk.skip.fence);
+				if (vk.skip.paced)
+					vk_pace.copytime = max(vk_pace.copytime, min(0.05, Sys_DoubleTime() - starttime));
 				if (ferr != VK_SUCCESS)
 					err = ferr;
 			}
@@ -4400,6 +4526,7 @@ static qboolean VK_Presenter_Start(void)
 
 	vk.skip.seq = 0;
 	memset(vk.skip.lastwriter, 0, sizeof(vk.skip.lastwriter));
+	memset(vk.skip.ready, 0, sizeof(vk.skip.ready));
 	vk.skip.latest = -1;
 	vk.skip.latestseq = 0;
 	vk.skip.held = -1;
@@ -4500,6 +4627,7 @@ static int VK_Skip_BeginFrame(uint64_t *outseq)
 	if (best < 0)
 		best = 0;	//can't happen with 3 images.
 	vk.skip.lastwriter[best] = seq;
+	vk.skip.ready[best] = 0;
 	Sys_UnlockConditional(vk.skip.cond);
 
 	now = Sys_DoubleTime();
@@ -4526,6 +4654,7 @@ static void VK_Skip_FrameSubmitted(int image, uint64_t seq)
 	if (image >= 0 && image < (int)vk.skip.count && vk.skip.lastwriter[image] == seq && seq > vk.skip.latestseq)
 	{	//(if a newer frame has since been started in the same image, that one will be offered instead)
 		vk.skip.latest = image;
+		vk.skip.ready[image] = seq;
 		vk.skip.latestseq = seq;
 		Sys_ConditionSignal(vk.skip.cond);
 	}
@@ -6606,7 +6735,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		//never holds up the queue the game renders with. either a spare queue in the game's family, or (MoltenVK only
 		//ever has one queue per family, but up to four families) the first queue of another family.
 		vk.skip.queuefam = vk.skip.queuenum = ~0u;
-		if (vk_presentskip.ival && vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2)
+		if ((vk_presentskip.ival || (vid_vsync.ival == VSYNC_FAST && !VK_HasPresentMode(VK_PRESENT_MODE_MAILBOX_KHR))) && vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2)
 		{
 			uint32_t qc, f;
 			vkGetPhysicalDeviceQueueFamilyProperties(vk.gpu, &qc, NULL);

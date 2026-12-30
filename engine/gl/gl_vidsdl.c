@@ -938,9 +938,9 @@ void GLVID_SwapBuffers (void)
 			{
 				//if swap_tear fails, try without.
 #if SDL_VERSION_ATLEAST(3,0,0)
-				if (!SDL_GL_SetSwapInterval(vid_vsync.ival) && vid_vsync.ival < 0)
+				if (!SDL_GL_SetSwapInterval(VID_SwapInterval()) && vid_vsync.ival < 0)
 #else
-				if (SDL_GL_SetSwapInterval(vid_vsync.ival) == -1 && vid_vsync.ival < 0)
+				if (SDL_GL_SetSwapInterval(VID_SwapInterval()) == -1 && vid_vsync.ival < 0)
 #endif
 					SDL_GL_SetSwapInterval(-vid_vsync.ival);
 			}

@@ -302,7 +302,7 @@ static void EGL_UpdateSwapInterval(void)
 	int interval;
 	vid_vsync.modified = false;
 	if (*vid_vsync.string)
-		interval = vid_vsync.ival;
+		interval = VID_SwapInterval();
 	else
 		interval = 1;	//default is to always vsync, according to EGL docs, so lets just do that.
 

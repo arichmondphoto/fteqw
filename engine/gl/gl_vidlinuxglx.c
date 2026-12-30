@@ -3810,7 +3810,7 @@ void GLVID_SwapBuffers (void)
 #endif
 	case PSL_GLX:
 		{
-			int n = vid_vsync.ival;
+			int n = VID_SwapInterval();
 			if (cls.timedemo && cls.demoplayback)
 				n = 0;
 			if (!glx.swaptear)
@@ -4425,7 +4425,7 @@ static qboolean X11VID_Init (rendererstate_t *info, unsigned char *palette, int 
 			glx.SwapIntervalMESA = GLX_CheckExtension("GLX_MESA_swap_control")?GLX_GetSymbol("glXSwapIntervalMESA"):NULL;
 		if (!glx.SwapIntervalEXT && !glx.SwapIntervalMESA)
 			glx.SwapIntervalSGI = GLX_CheckExtension("GLX_SGI_swap_control")?GLX_GetSymbol("glXSwapIntervalSGI"):NULL;
-		glx.swapint = vid_vsync.ival;
+		glx.swapint = VID_SwapInterval();
 		if (!glx.swaptear)
 			glx.swapint	= abs(glx.swapint);
 		if (*vid_vsync.string)

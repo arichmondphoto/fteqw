@@ -2076,7 +2076,7 @@ qboolean VID_AttachGL (rendererstate_t *info)
 	if (qwglSwapIntervalEXT && *vid_vsync.string)
 	{
 		TRACE(("dbg: VID_AttachGL: qwglSwapIntervalEXT\n"));
-		qwglSwapIntervalEXT(vid_vsync.value);
+		qwglSwapIntervalEXT(VID_SwapInterval());
 	}
 
 	vid.flags = 0;
@@ -2097,7 +2097,7 @@ static void QDECL VID_Wait_Override_Callback(struct cvar_s *var, char *oldvalue)
 #ifdef USE_WGL
 	case MODE_WGL:
 		if (qwglSwapIntervalEXT && *vid_vsync.string)
-			qwglSwapIntervalEXT(vid_vsync.value);
+			qwglSwapIntervalEXT(VID_SwapInterval());
 		break;
 #endif
 	default:

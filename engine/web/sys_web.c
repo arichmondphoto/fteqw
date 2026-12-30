@@ -436,7 +436,7 @@ int Sys_MainLoop(double newtime)
 	oldtime = newtime;
 	Host_Frame (time);
 
-	return vid_vsync.ival;
+	return VID_SwapInterval();
 }
 
 int QDECL main(int argc, char **argv)

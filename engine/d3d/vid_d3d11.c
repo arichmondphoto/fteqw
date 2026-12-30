@@ -139,7 +139,7 @@ static void D3D11_PresentOrCrash(void)
 {
 	extern cvar_t vid_vsync;
 	RSpeedMark();
-	HRESULT hr = IDXGISwapChain_Present(d3dswapchain, max(0,vid_vsync.ival), 0);
+	HRESULT hr = IDXGISwapChain_Present(d3dswapchain, max(0,VID_SwapInterval()), 0);
 	if (FAILED(hr))
 		Sys_Error("IDXGISwapChain_Present: %s\n", D3D_NameForResult(hr));
 	RSpeedEnd(RSPEED_PRESENT);
