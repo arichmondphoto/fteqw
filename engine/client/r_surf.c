@@ -2973,11 +2973,14 @@ what's below the surface has (usually) been drawn already, so it can come from a
 r_water_t r_water;
 
 #define WATERSTATES 256
+#define WATERSPOTS 4
 static struct
-{	//how much of each batch can be seen, averaged over a few frames.
+{	//whether each batch can be seen. a few random spots get checked each frame, so this has to remember what they found or it'd flicker.
 	const void *key1, *key2;
 	double time;	//last updated
-	float vis;		//0-1
+	double seen;	//last time that any of it was in sight
+	vec3_t spot[WATERSPOTS];	//where. these get checked again each frame, as a small bit of water is hard to find at random.
+	int numspots;
 	float score;	//how much of the screen it takes up, and how reflective it is from here.
 } r_waterstate[WATERSTATES];
 static plane_t r_waterlast[WATERREFLECTIONS];	//what got reflections last frame.
@@ -3099,6 +3102,14 @@ static qboolean R_Water_Look(const batch_t *b, const plane_t *plane, vec3_t out,
 	}
 	return false;
 }
+static qboolean R_Water_OnScreen(const vec3_t point)
+{
+	int i;
+	for (i = 0; i < r_refdef.frustum_numplanes; i++)
+		if (DotProduct(point, r_refdef.frustum[i].normal) < r_refdef.frustum[i].dist)
+			return false;
+	return true;
+}
 static qboolean R_Water_InSight(const vec3_t point, const vec3_t norm)
 {
 	vec3_t p;
@@ -3190,13 +3201,23 @@ void R_Water_Frustum(const float *proj, const float *view, const float *mins, co
 	}
 }
 
+static void R_Water_Seen(int state, const vec3_t point)
+{
+	int i = r_waterstate[state].numspots;
+	if (i < WATERSPOTS)
+		r_waterstate[state].numspots++;
+	else
+		i = rand() % WATERSPOTS;
+	VectorCopy(point, r_waterstate[state].spot[i]);
+	r_waterstate[state].seen = realtime;
+}
 static void R_Water_AddBatches(batch_t **batches)
 {
 	batch_t *b;
 	int s, i, j, samples;
 	mesh_t *mesh;
 	vec3_t norm, p, d;
-	float dist, area, score, lookscore, hits, k, c;
+	float dist, area, score, lookscore, k, c;
 	const void *key1, *key2;
 	r_waterplane_t *plane;
 
@@ -3252,29 +3273,40 @@ static void R_Water_AddBatches(batch_t **batches)
 			{	//not seen recently, so there's no average yet.
 				r_waterstate[i].key1 = key1;
 				r_waterstate[i].key2 = key2;
+				r_waterstate[i].seen = realtime - 60;
+				r_waterstate[i].numspots = 0;
 				samples = 32;
 				k = 1;
 			}
 			else
 			{
 				samples = 4;
-				k = 1 - exp(-8*(realtime - r_waterstate[i].time));
+				k = 1 - exp(-2*(realtime - r_waterstate[i].time));
 			}
 			r_waterstate[i].time = realtime;
-			for (j = 0, score = 0, hits = 0; j < samples; j++)
+			for (j = 0; j < r_waterstate[i].numspots; )
 			{
-				int f;
+				if (R_Water_OnScreen(r_waterstate[i].spot[j]) && R_Water_InSight(r_waterstate[i].spot[j], norm))
+				{
+					r_waterstate[i].seen = realtime;
+					j++;
+				}
+				else
+				{	//forget it.
+					r_waterstate[i].numspots--;
+					VectorCopy(r_waterstate[i].spot[r_waterstate[i].numspots], r_waterstate[i].spot[j]);
+				}
+			}
+			for (j = 0, score = 0; j < samples; j++)
+			{
 				area = R_Water_Spot(b, p);
 				if (area <= 0)
 					continue;
-				for (f = 0; f < r_refdef.frustum_numplanes; f++)
-					if (DotProduct(p, r_refdef.frustum[f].normal) < r_refdef.frustum[f].dist)
-						break;
-				if (f < r_refdef.frustum_numplanes)
-					continue;	//offscreen
+				if (!R_Water_OnScreen(p))
+					continue;
 				if (!R_Water_InSight(p, norm))
 					continue;	//behind something
-				hits++;
+				R_Water_Seen(i, p);
 				VectorSubtract(r_refdef.vieworg, p, d);
 				dist = max(64, VectorLength(d));	//(not too close, as a few huge samples make for a poor average)
 				c = fabs(DotProduct(d, norm)) / dist;
@@ -3284,15 +3316,13 @@ static void R_Water_AddBatches(batch_t **batches)
 			for (j = 0, lookscore = 0; j < samples*2; j++)
 				if (R_Water_Look(b, &plane->plane, p, &c) && R_Water_InSight(p, norm))
 				{
-					hits++;
+					R_Water_Seen(i, p);
 					lookscore += R_Water_Reflectivity(c);
 				}
-			hits /= samples*3;
 			score = max(score*0.5f/samples, lookscore/(samples*2));	//(both are roughly the fraction of the screen that it covers)
-			r_waterstate[i].vis += (hits - r_waterstate[i].vis) * k;
 			r_waterstate[i].score += (score - r_waterstate[i].score) * k;
 			plane->score += r_waterstate[i].score;
-			if (r_waterstate[i].vis > 0.002)
+			if (realtime - r_waterstate[i].seen < 1)
 				plane->visible = true;
 		}
 }
@@ -3322,12 +3352,16 @@ void R_Water_Begin(batch_t **world, batch_t **ents)
 	{
 		for (i = 0, best = -1, bestscore = 0; i < r_water.numplanes; i++)
 		{
-			if (!r_water.plane[i].canreflect || !r_water.plane[i].visible || r_water.plane[i].reflect || r_water.plane[i].score < 0.0002)	//(don't bother with specks)
+			if (!r_water.plane[i].canreflect || !r_water.plane[i].visible || r_water.plane[i].reflect)
 				continue;
-			score = r_water.plane[i].score;
 			for (m = 0; m < r_numwaterlast; m++)
-				if (fabs(r_waterlast[m].dist - r_water.plane[i].plane.dist) < 0.25 && DotProduct(r_waterlast[m].normal, r_water.plane[i].plane.normal) > 0.9999)
-					score *= 2;	//don't keep swapping between similar ones.
+				if (fabs(r_waterlast[m].dist - r_water.plane[i].plane.dist) < 4 && DotProduct(r_waterlast[m].normal, r_water.plane[i].plane.normal) > 0.9999)
+					break;
+			score = r_water.plane[i].score;
+			if (m < r_numwaterlast)
+				score *= 3;	//don't keep swapping between similar ones.
+			else if (score < 0.0002)
+				continue;	//don't bother with specks (but once it has one, it keeps it until it's out of sight)
 			if (best < 0 || score > bestscore)
 			{
 				best = i;
