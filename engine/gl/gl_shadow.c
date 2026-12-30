@@ -3903,6 +3903,7 @@ void Sh_PreGenerateLights(void)
 	if ((r_shadow_realtime_dlight.ival || r_shadow_realtime_world.ival) && rtlights_max == RTL_FIRST)
 	{
 		qboolean okay = false;
+		r_shadowlights_model = NULL;
 		r_shadow_realtime_world_lightmaps_force = -1;
 		if (!okay && r_shadow_realtime_world_importlightentitiesfrommap.ival <= 1)
 			okay |= R_LoadRTLights();
@@ -4158,6 +4159,7 @@ qboolean r_fogshadowpass;	//rendering shadowmaps for the fog (see gl_alias.c)
 #ifdef VKQUAKE
 //lit fog (vulkan): the lights that may shine into the fog, and their cube shadowmaps.
 //if the map already has a realtime light list (a .rtlights file, or imported because the user asked for it) the fog uses that.
+//(unless it only has the rerelease's _shadowlights: maps have just a few of those, to go with their ordinary lights)
 //otherwise it imports the map's light entities into a private list, so stock maps work without touching the realtime lighting settings.
 #define FOGLIGHTS_MAX 4096
 static dlight_t *foglights;
@@ -4195,7 +4197,7 @@ dlight_t *Sh_FogLights(size_t *count)
 	*count = 0;
 	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
 		return NULL;
-	if (rtlights_max > RTL_FIRST)
+	if (rtlights_max > RTL_FIRST && r_shadowlights_model != cl.worldmodel)
 	{	//use the realtime lights the map already has. (only the map's: moving lights like muzzle flashes sit below RTL_FIRST, and are handled separately.)
 		*count = rtlights_max - RTL_FIRST;
 		return cl_dlights + RTL_FIRST;
@@ -4206,7 +4208,7 @@ dlight_t *Sh_FogLights(size_t *count)
 		Sh_FogLights_Free();
 		foglights = BZ_Malloc(sizeof(*foglights)*FOGLIGHTS_MAX);
 		cl_slightredirect = Sh_FogLights_Alloc;
-		R_ImportRTLights(Mod_GetEntitiesString(cl.worldmodel), 2);
+		R_ImportRTLights(Mod_GetEntitiesString(cl.worldmodel), RTIMPORT_FOG);
 		cl_slightredirect = NULL;
 		r_shadow_realtime_world_lightmaps_force = oldforce;	//importing can set this, but that's for the realtime lighting to decide.
 		foglights_model = cl.worldmodel;

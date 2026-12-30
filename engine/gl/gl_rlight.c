@@ -786,6 +786,8 @@ static int r_editlights_selected = -1;				//the light closest to the cursor
 static vec3_t r_editlights_cursor;					//the position of the crosshair/cursor (new lights will be spawned here)
 static dlight_t r_editlights_copybuffer;			//written by r_editlights_copyinfo, read by r_editlights_pasteinfo. FIXME: use system clipboard?
 
+model_t *r_shadowlights_model;	//the map whose realtime lights are only its few _shadowlights (as used by the 2021 rerelease), rather than all of its lights.
+//importmode: 0 = only _shadowlights. 1+ = ordinary lights too, if there are no _shadowlights. RTIMPORT_FOG = only the ordinary lights.
 qboolean R_ImportRTLights(const char *entlump, int importmode)
 {
 	typedef enum lighttype_e {LIGHTTYPE_MINUSX, LIGHTTYPE_RECIPX, LIGHTTYPE_RECIPXX, LIGHTTYPE_INFINITE, LIGHTTYPE_LOCALMIN, LIGHTTYPE_RECIPXX2, LIGHTTYPE_SUN} lighttype_t;
@@ -805,6 +807,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 	int fogclass;
 	float fogscale;
 	qboolean fogeven;
+	qboolean surfacelight;	//it only says how bright some texture is (_surface), and gives off no light where it is itself.
 	memset(&targets, 0, sizeof(targets));
 
 	//a quick note about tenebrae:
@@ -875,6 +878,9 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 			InfoBuf_SetStarKey(&targets, targetname, va("%f %f %f", origin[0], origin[1], origin[2]));
 	}
 
+	if (importmode == RTIMPORT_FOG)
+		rerelease = false;	//the ordinary lights are still there. the _shadowlights just add to them.
+
 	if (!importmode && !rerelease)
 	{
 		InfoBuf_Clear(&targets, true);
@@ -908,6 +914,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 		VectorSet(colourscales, r_editlights_import_ambient.value, r_editlights_import_diffuse.value, r_editlights_import_specular.value);
 		//effects = 0;
 		islight = false;
+		surfacelight = false;
 		nest = 1;
 		while (1)
 		{
@@ -1100,6 +1107,8 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 						}
 					}
 				}
+				else if (!strcmp("surface", key) && importmode == RTIMPORT_FOG)
+					surfacelight = true;
 				else if (!strcmp("style", key))
 					style = atoi(value);
 				else if (!strcmp("skin", key))
@@ -1157,7 +1166,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 				}
 			}
 		}
-		if (!islight)
+		if (!islight || surfacelight)
 			continue;
 		if (lightscale <= 0)
 			lightscale = 1;
@@ -1216,6 +1225,7 @@ qboolean R_ImportRTLights(const char *entlump, int importmode)
 		
 		if (rerelease)
 		{
+			r_shadowlights_model = cl.worldmodel;
 			if (r_shadow_realtime_world_lightmaps_force < 0)
 				r_shadow_realtime_world_lightmaps_force = 1;
 		}
@@ -1612,6 +1622,7 @@ static void R_ReloadRTLights_f(void)
 	}
 	rtlights_first = RTL_FIRST;
 	rtlights_max = RTL_FIRST;
+	r_shadowlights_model = NULL;
 	r_shadow_realtime_world_lightmaps_force = -1;
 	if (!strcmp(Cmd_Argv(1), "bsp"))
 		R_ImportRTLights(Mod_GetEntitiesString(cl.worldmodel), 1);
