@@ -42,12 +42,12 @@ The short version; each item is described in its section below.
 
 **Stability**
 
-19. **Crash fixes**: quitting right after starting, large maps with coloured lighting, and many lights changing at once.
+19. **Crash fixes**: quitting right after starting, large maps with colored lighting, many lights changing at once, and Vulkan when changing map or restarting video.
 
 **Vulkan rendering**
 
-20. **Lighting and colour match OpenGL**: sRGB swapchain, HDR colour spaces, light styles.
-21. **Script render targets**: CSQC/menuQC render-to-texture, multiple colour targets and depth.
+20. **Lighting and color match OpenGL**: sRGB swapchain, HDR color spaces, light styles.
+21. **Script render targets**: CSQC/menuQC render-to-texture, multiple color targets and depth.
 22. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
 23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
 24. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
@@ -106,7 +106,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 |---|---|---|
 | `linux64` | any 64-bit x86 Linux PC | upstream's generic build |
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
-| `macOS-arm64` | Apple Silicon Macs, macOS 11+ | `FTE-Forked.app` with Metal (the default), Vulkan (via a bundled MoltenVK) and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
+| `macOS-arm64` | Apple Silicon Macs, macOS 12+ | `FTE-Forked.app` with Metal (the default), Vulkan (via a bundled MoltenVK) and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Releases** *(2526668, 219a77a, e386dad)*:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
@@ -134,7 +134,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 ## macOS
 
-- **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTE-Forked.app`. It targets macOS 11 and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
+- **App bundle.** `dist/macos/make_app.sh` builds a signed, self-contained `FTE-Forked.app`. It needs macOS 12 or later, and bundles the official SDL2, not Homebrew's SDL3 shim. *(816ee1c, 3682d15)*
   - **Installing:** follow these steps in this order.
     1. Move `FTE-Forked.app` to `/Applications`.
     2. Allow the app before changing anything inside it. It isn't notarised, so macOS quarantines it when it's downloaded. Clear that in Terminal with `xattr -dr com.apple.quarantine /Applications/FTE-Forked.app`, or open the app once and approve it in **System Settings > Privacy & Security > Open Anyway**.
@@ -169,17 +169,17 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **The mouse pointer shows in menus.** When the mouse isn't captured and the game has no cursor image of its own, FTE shows the desktop's normal arrow. It uses the cursor-shape protocol, so KDE or GNOME draws it at the right scale. If that isn't available, it falls back to the arrow from the cursor theme (`XCURSOR_THEME`/`XCURSOR_SIZE`). The pointer is still hidden while it's captured for gameplay. *(0eebaff)*
 - **Fullscreen at a lower resolution than the screen's.** A fullscreen window on Wayland always covers the whole screen, so with HiDPI support the game always drew at full resolution (e.g. 3840×2160 on a 4K screen at 200%). Pick a lower resolution (e.g. 1920×1080 or 2560×1440) and the game now renders at that size and KDE stretches it to fill the screen, via the viewporter protocol. Any size works, and the mouse is mapped to match. "Desktop" (or `vid_width`/`vid_height` 0) still means native. On a 780M this matters a lot: `timedemo demo1` went from about 340 fps at 4K to about 1,200 at 1080p, because the cost of 4K output on an integrated GPU is mostly memory bandwidth. *(725be47, ba35108)*
 - **EGL:** *(5a866a8, f8b60c2)*
-  - Picks an 8-bit colour config, so switching between renderers no longer fails with "Video mode switch failed".
+  - Picks an 8-bit color config, so switching between renderers no longer fails with "Video mode switch failed".
   - Survives drivers that reject an sRGB window surface.
   - Asks for a 24-bit depth buffer by default, which fixes distant doors and lifts vanishing.
 
 ## Rendering: Vulkan
 
-- **Lighting and colour match OpenGL.** *(e1c7d88, af2aae9, 3deb038, 38d6b97)*
-  - The swapchain prefers the sRGB colour space. With `vid_srgb 2` or higher, the HDR (scRGB) colour spaces rank above plain sRGB.
+- **Lighting and color match OpenGL.** *(e1c7d88, af2aae9, 3deb038, 38d6b97)*
+  - The swapchain prefers the sRGB color space. With `vid_srgb 2` or higher, the HDR (scRGB) color spaces rank above plain sRGB.
   - OpenGL on EGL and Vulkan agree on sRGB-aware rendering.
   - Light styles (flickering and switchable lights) are scaled per batch, as on OpenGL. This finishes a long-standing FIXME.
-- **Script render targets work** (`VF_RT_DESTCOLOUR`), so CSQC/menuQC render-to-texture draws into the texture instead of onto the screen. Multiple colour targets (`VF_RT_DESTCOLOUR1` and up) and depth targets (`VF_RT_DEPTH`) are supported too. *(ed4542a, 6b947bd)*
+- **Script render targets work** (`VF_RT_DESTCOLOUR`), so CSQC/menuQC render-to-texture draws into the texture instead of onto the screen. Multiple color targets (`VF_RT_DESTCOLOUR1` and up) and depth targets (`VF_RT_DEPTH`) are supported too. *(ed4542a, 6b947bd)*
 - **Fewer driver allocations:** freed GPU memory goes back to the pool for reuse, so memory pools (`vk_usememorypools`) are on by default. Upload fences are recycled instead of created per upload. *(d18c47b, 242ad2b)*
 - **Dynamic lights cost less:** only the changed part of a lightmap is uploaded, inside the frame, instead of the whole lightmap with its own submit. *(5cdfa7a)*
 - **Correctness fixes from review:** *(03c3247, 1760761)*
@@ -222,7 +222,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
     - The depth pass includes the view model and other models that cast no shadows, as Vulkan's does, so the world's occlusion no longer shows through the gun and those models darken their surroundings. OpenGL and Vulkan now look nearly the same at the same strength. *(09d18fe)*
 - **Gloss maps load whenever `gl_specular` is above 0.** The check rounded the value down, so at the default `0.3` `_gloss` textures were never loaded; they only appeared after setting `gl_specular 1`, and stayed until the next map. *(0cfeb2f)*
 - **SSAO fades out far away**, where its radius is only a pixel or so across, and its buffers never drop below 360 lines, so a low render scale doesn't make it coarse. *(cc56af4, c0ffc0a)*
-- **New bloom, the same in OpenGL and Vulkan.** Glows keep the colour of whatever is glowing, ease in around the brightness limit and fade out smoothly over several sizes. It works at a quarter of the resolution and below, so it costs much less. It also works with `vid_srgb`, as on Macs. The Bloom and Bloom Size sliders are `r_bloom` and `r_bloom_size`, which is now saved; `r_bloom_downsize` and `r_bloom_initialscale` are gone. *(38345ac, 105955a, 87044dc)*
+- **New bloom, the same in OpenGL and Vulkan.** Glows keep the color of whatever is glowing, ease in around the brightness limit and fade out smoothly over several sizes. It works at a quarter of the resolution and below, so it costs much less. It also works with `vid_srgb`, as on Macs. The Bloom and Bloom Size sliders are `r_bloom` and `r_bloom_size`, which is now saved; `r_bloom_downsize` and `r_bloom_initialscale` are gone. *(38345ac, 105955a, 87044dc)*
 - **Walls are lit the same in OpenGL and Vulkan.** *(45c6bc8)*
   - Vulkan never loaded the maps' light directions (`.lux`), so normal maps on walls didn't respond to the map's lights and `r_ssao 3` wasn't directional there. It now does, with `r_deluxemapping` as in OpenGL.
   - OpenGL drew walls twice as bright as it should whenever light directions were loaded.
@@ -236,25 +236,29 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 The QHD preset uses all of these, and gives teleporters the water's style (`r_telestyle 3`).
 
 - **Reflective water, `r_waterstyle 3`.** You can now see through it, with reflections at low angles. It was a solid mirror in Vulkan. Its reflections work with fog and ambient occlusion, and don't show what's behind walls. Several pools can be in view at once. *(fbb3ee3, 46e54e0, 07f795d, 4ac2b61, 8ef492f)*
-- **Thick slime, `r_slimestyle 6`.** Low, slow swells in the original texture's colours. You can only see a little way into it. Where see-through liquids aren't allowed, it looks the same but solid. *(cb948c0, 203a5d3, 83c4df4)*
+  - **Much faster on big maps.** What you see through the water is one copy of the screen instead of another view of the map. Only water in sight gets a reflection: at most three heights at a time, shared by all the pools at that height, and limited to the part of the screen they cover. Slime shares one extra view. *(2f78027, 82fb4e5, 929db74)*
+  - A waterfall that's level with a pool joins it cleanly. *(30a165a)*
+- **Thick slime, `r_slimestyle 6`.** Low, slow swells in the original texture's colors. You can only see a little way into it. Where see-through liquids aren't allowed, it looks the same but solid. *(cb948c0, 203a5d3, 83c4df4)*
 - **Flowing lava, `r_lavastyle 6`.** Its crust drifts, while the seams heat up and cool down. *(bbf2403, 8ef492f, 740e135)*
 - **`$refractiondepth` works in shaders.** The engine never drew the depth image that it names. *(cb948c0)*
 
 ## Rendering: fog
 
-Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fog colour and density. OpenGL keeps standard fog.
+Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map's own fog color and density. OpenGL keeps standard fog.
 
 - **Lit fog, `r_fog_lit 1`.** The map's lights shine into the fog and are blocked by walls, doors and lifts. Works with standard or volumetric fog. *(4570486, 2ea0683, 73d18de, 57d4400, cc56af4, 74185a9, d02c9c2)*
   - Up to 64 map lights and 4 moving ones (`r_fog_lit_dlights`: muzzle flashes, rockets, explosions) light the fog at once.
   - Torches, lamps and plain invisible lights have separate brightnesses: `r_fog_lit_flame`, `r_fog_lit_fixture` and `r_fog_lit_fill`. A `_fogscale` key on a light in the map's entities overrides them. Plain lights glow evenly, so they don't look like orbs hanging in the air. *(866f92f, 2292111)*
-  - Lava lights the fog above it (`r_fog_lava_strength`, `_colour`, `_height`). Slime can too (`r_fog_slime_strength`, off by default). *(1b75ac8)*
+  - Lava lights the fog above it (`r_fog_lava_strength`, `_color`, `_height`). Slime can too (`r_fog_slime_strength`, off by default). *(1b75ac8)*
+  - Maps made for the 2021 rerelease, such as *Dimension of the Machine*, light the fog with all of their lights. *(61440ce)*
+  - It looks the same at any frame rate. *(2307c82)*
   - Overall settings: `r_fog_lit_strength`, `r_fog_lit_dlight_strength`, `r_fog_lit_scatter` (more glow when looking towards a light), `r_fog_lit_clamp` and `r_fog_lit_smoothing`.
 - **Volumetric fog, `r_fog_volumetric 1`.** Fog varies in thickness, drifts, and lies near the floor of each room. *(1723e56, 28f1e07, e4f40fa, e5ab279, 270e53c, c42d2c1)*
   - Settings: `r_fog_volumetric_midpoint`, `_height` and `_floor` shape it with height above the floor; `_noise`, `_size` and `_wind` control the patches.
   - A lift that rises out of the fog carries you above it. *(5ddff9d)*
   - There's no fog in water, slime or lava, with lit or volumetric fog on. *(43e9e32)*
 - **Transparent water and teleporters are fogged properly**, in OpenGL and Vulkan. OpenGL faded them out instead, and Vulkan applied their transparency twice. *(faedd65)*
-- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with brighter lights (5), less scatter (0.5) and brighter lava (5). *(c4cd92f, c5f0f04, 7d8e50d)*
+- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with less scatter (0.5), brighter lava (4) and slime that lights the fog (0.75). *(c4cd92f, c5f0f04, 7d8e50d, 8e17878, 82fb4e5, 30a165a)*
 
 ## Rendering: upscaling and profiling
 
@@ -298,17 +302,19 @@ Lit and volumetric fog are Vulkan-only, off by default, and use the map's own fo
 - **No crash when quitting moments after starting.** The loader threads' shutdown could free their locks before a newly started thread first used one. *(3ce968e)*
 - **No crash on large maps with `.lit` files** when light directions are on (`r_deluxemapping`). *Dimension of the Machine* did it every time. Two smaller memory errors are fixed too. *(a33f9e3)*
 - **No crash when a lot of lights change at once** in Vulkan or Metal. *(de5d07d)*
+- **No Vulkan crash when changing map or restarting video.** Textures were freed while the graphics card was still using them. *(c06cb59)*
 - **Choosing a mod while playing** no longer says "Unable to connect to internalserver". *(524df87)*
 
 ## Settings, presets and manual
 
 - **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan (Metal on Macs), normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and the new water, slime and lava. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d, 42a7642, 8ef492f)*
   - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
-  - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colours, keys and sound devices are left alone.
+  - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colors, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
   - Everywhere: Vulkan (Metal on Macs), fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
   - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
+- **Settings are spelled "color".** The ones that had "colour" in their names, such as `r_sun_colour`, are now `r_sun_color` and so on. The old names still work. *(30a165a, 4eb456d)*
 - **`sv_progs` is blank by default**, so the game picks `progs.dat` or a mod's `qwprogs.dat` itself. The Mac app no longer includes a `qwprogs.dat`. *(f5e0d75)*
 - **Every setting and command now has a description**, shown in the console and by `apropos`. About 540 settings and 376 commands had none. *(1828344 and later)*
 - **The manual** is at https://github.com/arichmondphoto/fteqw/wiki. The guides are in the `manual` folder, and `.github/workflows/wiki.yml` publishes them from `experimental`. `tools/manual/make_index.py` makes the settings and commands pages from the code. *(1828344, 3035c77)*

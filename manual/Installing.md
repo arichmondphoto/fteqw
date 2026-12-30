@@ -4,7 +4,7 @@ You need `pak0.pak` and `pak1.pak` from the `id1` folder of your own copy of Qua
 
 Download the game from [Releases](https://github.com/arichmondphoto/fteqw/releases).
 
-## macOS (Apple Silicon, macOS 11 or later)
+## macOS (Apple Silicon, macOS 12 or later)
 
 Do these in order. An app that's changed before it's allowed is reported as damaged.
 
