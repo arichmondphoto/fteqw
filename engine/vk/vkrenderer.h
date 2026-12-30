@@ -609,6 +609,7 @@ void VKBE_SelectEntity(entity_t *ent);
 qboolean VKBE_SelectDLight(dlight_t *dl, vec3_t colour, vec3_t axis[3], unsigned int lmode);
 void VKBE_VBO_Begin(vbobctx_t *ctx, size_t maxsize);
 void VKBE_VBO_Data(vbobctx_t *ctx, void *data, size_t size, vboarray_t *varray);
+void *VKBE_EBO_CreateMapped(size_t size, vboarray_t *earray, void **ebomem);
 void VKBE_VBO_Finish(vbobctx_t *ctx, void *edata, size_t esize, vboarray_t *earray, void **vbomem, void **ebomem);
 void VKBE_VBO_Destroy(vboarray_t *vearray, void *mem);
 void VKBE_Scissor(srect_t *rect);

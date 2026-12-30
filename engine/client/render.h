@@ -373,6 +373,7 @@ void Surf_RenderDynamicLightmaps (struct msurface_s *fa);
 void Surf_RenderAmbientLightmaps (struct msurface_s *fa, int ambient);
 int Surf_LightmapShift (struct model_s *model);
 #define LMBLOCK_SIZE_MAX 2048	//single axis
+#define LMDIRTY_SIZE 32	//size of each of lightmapinfo_t::dirtyblocks
 typedef struct glRect_s {
 	unsigned short l,t,r,b;
 } glRect_t;
@@ -388,6 +389,7 @@ typedef struct {
 	int			width;
 	int			height;
 	glRect_t	rectchange;
+	unsigned int dirtyblocks[LMBLOCK_SIZE_MAX/LMDIRTY_SIZE][LMBLOCK_SIZE_MAX/LMDIRTY_SIZE/32];	//bits for which parts of rectchange actually changed, so that the rest needn't be uploaded. all 0 if not known.
 	qbyte		*lightmaps;	//[pixbytes*LMBLOCK_WIDTH*LMBLOCK_HEIGHT];
 	stmap		*stainmaps;	//[3*LMBLOCK_WIDTH*LMBLOCK_HEIGHT];	//rgb no a. added to lightmap for added (hopefully) speed.
 #ifdef GLQUAKE

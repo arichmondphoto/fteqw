@@ -609,6 +609,21 @@ static void Surf_AddDynamicLights_RGB (msurface_t *surf)
 
 
 
+//says which bit of the lightmap needs uploading.
+static void Surf_LightmapChanged(lightmapinfo_t *lm, int s, int t, int w, int h)
+{
+	glRect_t *r = &lm->rectchange;
+	int x, y;
+	r->l = min(r->l, s);
+	r->t = min(r->t, t);
+	r->r = max(r->r, s+w);
+	r->b = max(r->b, t+h);
+	if (s+w <= LMBLOCK_SIZE_MAX && t+h <= LMBLOCK_SIZE_MAX)
+		for (y = t/LMDIRTY_SIZE; y <= (t+h-1)/LMDIRTY_SIZE; y++)
+			for (x = s/LMDIRTY_SIZE; x <= (s+w-1)/LMDIRTY_SIZE; x++)
+				lm->dirtyblocks[y][x>>5] |= 1u<<(x&31);
+	lm->modified = true;
+}
 static void Surf_BuildDeluxMap (model_t *wmodel, msurface_t *surf, qbyte *dest, lightmapinfo_t *lm, vec3_t *blocknormals)
 {
 	int			smax, tmax;
@@ -1372,7 +1387,6 @@ static void Surf_BuildLightMap (model_t *model, msurface_t *surf, int map, int s
 	unsigned	scale;
 	int			maps;
 	unsigned	*bl;
-	glRect_t	*theRect;
 	void		*dest;
 	void		*deluxedest;
 	void		*stainsrc;
@@ -1394,15 +1408,7 @@ static void Surf_BuildLightMap (model_t *model, msurface_t *surf, int map, int s
 	}
 
 	//make sure we flag the output rect properly.
-	theRect = &lm->rectchange;
-	if (theRect->t > surf->light_t[map])
-		theRect->t = surf->light_t[map];
-	if (theRect->l > surf->light_s[map])
-		theRect->l = surf->light_s[map];
-	if (theRect->r < surf->light_s[map]+smax)
-		theRect->r = surf->light_s[map]+smax;
-	if (theRect->b < surf->light_t[map]+tmax)
-		theRect->b = surf->light_t[map]+tmax;
+	Surf_LightmapChanged(lm, surf->light_s[map], surf->light_t[map], smax, tmax);
 
 	dest = lm->lightmaps + (surf->light_t[map] * lm->width + surf->light_s[map]) * lm->pixbytes;
 	if (!r_stains.value || !surf->stained)
@@ -1410,20 +1416,10 @@ static void Surf_BuildLightMap (model_t *model, msurface_t *surf, int map, int s
 	else
 		stainsrc = lm->stainmaps + (surf->light_t[map] * lm->width + surf->light_s[map]) * 3;
 
-	lm->modified = true;
 	if (lm->hasdeluxe && model->deluxdata)
 	{
 		lightmapinfo_t *dlm = lightmap[surf->lightmaptexturenums[map]+1];
-		dlm->modified = true;
-		theRect = &dlm->rectchange;
-		if (theRect->t > surf->light_t[map])
-			theRect->t = surf->light_t[map];
-		if (theRect->l > surf->light_s[map])
-			theRect->l = surf->light_s[map];
-		if (theRect->r < surf->light_s[map]+smax)
-			theRect->r = surf->light_s[map]+smax;
-		if (theRect->b < surf->light_t[map]+tmax)
-			theRect->b = surf->light_t[map]+tmax;
+		Surf_LightmapChanged(dlm, surf->light_s[map], surf->light_t[map], smax, tmax);
 
 		deluxedest = dlm->lightmaps + (surf->light_t[map] * dlm->width + surf->light_s[map]) * dlm->pixbytes;
 
@@ -1676,6 +1672,14 @@ static void Surf_BuildLightMap (model_t *model, msurface_t *surf, int map, int s
 }
 
 #if defined(THREADEDWORLD) && (defined(Q1BSPS)||defined(Q2BSPS))
+static qboolean weborelighting;	//webogenerating is still usable, it's just having its lightmaps updated.
+//the direction only changes when there's more than one lightstyle, or it was or will be entirely unlit.
+static qboolean Surf_SameDeluxe(model_t *wmodel, msurface_t *surf, int *d_lightstylevalue)
+{
+	if (!wmodel->deluxdata)
+		return true;
+	return (MAXCPULIGHTMAPS < 2 || surf->styles[1] == INVALID_LIGHTSTYLE) && surf->cached_light[0] > 0 && d_lightstylevalue[surf->styles[0]] > 0;
+}
 static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int shift, int ambient, int *d_lightstylevalue)
 {
 	int			smax, tmax;
@@ -1691,7 +1695,6 @@ static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int sh
 	qbyte		*dest;
 	qbyte		*deluxedest;
 	stmap		*stainsrc;
-	glRect_t	*theRect;
 
 	static size_t maxblocksize;
 	static vec3_t *blocknormals;
@@ -1718,7 +1721,8 @@ static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int sh
 	else
 		stainsrc = lm->stainmaps + (surf->light_t[0] * lm->width + surf->light_s[0]) * 3;
 
-	if (lm->hasdeluxe)
+	deluxedest = NULL;
+	if (lm->hasdeluxe && !(weborelighting && Surf_SameDeluxe(wmodel, surf, d_lightstylevalue)))
 	{
 		lightmapinfo_t *dlm = lightmap[surf->lightmaptexturenums[0]+1];
 		deluxedest = dlm->lightmaps + (surf->light_t[0] * dlm->width + surf->light_s[0]) * dlm->pixbytes;
@@ -1942,31 +1946,9 @@ static void Surf_BuildLightMap_Worker (model_t *wmodel, msurface_t *surf, int sh
 	}
 
 	//make sure we flag the output rect properly.
-	theRect = &lm->rectchange;
-	if (theRect->t > surf->light_t[0])
-		theRect->t = surf->light_t[0];
-	if (theRect->l > surf->light_s[0])
-		theRect->l = surf->light_s[0];
-	if (theRect->r < surf->light_s[0]+smax)
-		theRect->r = surf->light_s[0]+smax;
-	if (theRect->b < surf->light_t[0]+tmax)
-		theRect->b = surf->light_t[0]+tmax;
-	lm->modified = true;
-
-	if (lm->hasdeluxe)
-	{
-		lightmapinfo_t *dlm = lightmap[surf->lightmaptexturenums[0]+1];
-		theRect = &dlm->rectchange;
-		if (theRect->t > surf->light_t[0])
-			theRect->t = surf->light_t[0];
-		if (theRect->l > surf->light_s[0])
-			theRect->l = surf->light_s[0];
-		if (theRect->r < surf->light_s[0]+smax)
-			theRect->r = surf->light_s[0]+smax;
-		if (theRect->b < surf->light_t[0]+tmax)
-			theRect->b = surf->light_t[0]+tmax;
-		dlm->modified = true;
-	}
+	Surf_LightmapChanged(lm, surf->light_s[0], surf->light_t[0], smax, tmax);
+	if (deluxedest)
+		Surf_LightmapChanged(lightmap[surf->lightmaptexturenums[0]+1], surf->light_s[0], surf->light_t[0], smax, tmax);
 }
 #endif
 
@@ -2447,6 +2429,11 @@ struct webostate_s
 	int numbatches;
 	qbyte areamask[MAX_Q2MAP_AREAS/8];
 	int lightstylevalues[MAX_NET_LIGHTSTYLES];	//when using workers that only reprocessing lighting at 10fps, things get too ugly when things go out of sync
+	qbyte usesstyle[MAX_NET_LIGHTSTYLES];	//whether any of our surfaces are lit by it. changes to any others don't matter.
+	msurface_t **litsurfs;	//the surfaces that have a lightstyle other than 0, so these can be relit without generating everything again.
+	int numlitsurfs, maxlitsurfs;
+	void *ebomap;	//vulkan: the index buffer's memory, when the cpu can write to it directly
+	size_t ebosize;
 
 //TODO	qbyte *bakedsubmodels;	//flags saying whether each submodel was baked or not. baked submodels need to be untinted uncaled unrotated at origin etc
 
@@ -2476,6 +2463,9 @@ struct webostate_s
 	} batches[1];
 };
 #define WEBO_ASLIST (SHADER_SKY|SHADER_NEEDSARRAYS|SHADER_HASREFLECT|SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH|SHADER_HASRIPPLEMAP)
+#ifdef VKQUAKE
+void *VKBE_EBO_CreateMapped(size_t size, vboarray_t *earray, void **ebomem);
+#endif
 static struct webostate_s *webostates;
 static struct webostate_s *webogenerating;
 static int webogeneratingstate;	//1 if generating, 0 if not, for waiting for sync.
@@ -2499,6 +2489,7 @@ static void R_DestroyWorldEBO(struct webostate_s *es)
 		BZ_Free(es->batches[i].idxbuffer);
 		BZ_Free(es->batches[i].list);
 	}
+	BZ_Free(es->litsurfs);
 
 #ifdef GLQUAKE
 	if (qrenderer == QR_OPENGL)
@@ -2529,6 +2520,7 @@ void R_GeneratedWorldEBO(void *ctx, void *data, size_t a_, size_t b_)
 	webostates = webostate;
 	webogenerating = NULL;
 	webogeneratingstate = 0;
+	weborelighting = false;
 	webo_blocklightmapupdates = 1;
 	mod = webostate->wmodel;
 
@@ -2608,11 +2600,21 @@ void R_GeneratedWorldEBO(void *ctx, void *data, size_t a_, size_t b_)
 	if (qrenderer == QR_VULKAN)
 	{	//this malloc is stupid.
 		//with vulkan we really should be doing this on the worker instead, at least the staging part.
-		index_t *indexes = malloc(sizeof(*indexes) * idxcount);
-		BE_VBO_Destroy(&webostate->ebo, webostate->ebomem);
-		memset(&webostate->ebo, 0, sizeof(webostate->ebo));
-		webostate->ebomem = NULL;
-		webostate->ebo.vk.offs = 0;
+		index_t *indexes;
+		if (webostate->ebomap && webostate->ebosize >= sizeof(*indexes) * idxcount)
+			;	//can reuse it. it's not been drawn for several frames, so the gpu's done with it.
+		else
+		{
+			BE_VBO_Destroy(&webostate->ebo, webostate->ebomem);
+			memset(&webostate->ebo, 0, sizeof(webostate->ebo));
+			webostate->ebomem = NULL;
+			webostate->ebosize = sizeof(*indexes) * (idxcount + idxcount/4 + 4096);	//with some spare, so that it can be reused elsewhere.
+			webostate->ebomap = idxcount?VKBE_EBO_CreateMapped(webostate->ebosize, &webostate->ebo, &webostate->ebomem):NULL;
+		}
+		if (webostate->ebomap)
+			indexes = webostate->ebomap;
+		else
+			indexes = malloc(sizeof(*indexes) * idxcount);
 		for (i = 0, idxcount = 0; i < webostate->numbatches; i++)
 		{
 			memcpy(indexes + idxcount, webostate->batches[i].idxbuffer, webostate->batches[i].numidx*sizeof(index_t));
@@ -2621,14 +2623,17 @@ void R_GeneratedWorldEBO(void *ctx, void *data, size_t a_, size_t b_)
 			webostate->batches[i].firstidx = idxcount;
 			idxcount += webostate->batches[i].numidx;
 		}
-		if (idxcount)
+		if (webostate->ebomap)
+			;
+		else if (idxcount)
 			BE_VBO_Finish(NULL, indexes, sizeof(*indexes) * idxcount, &webostate->ebo, NULL, &webostate->ebomem);
 		else
 		{
 			memset(&webostate->ebo, 0, sizeof(webostate->ebo));
 			webostate->ebomem = NULL;
 		}
-		free(indexes);
+		if (!webostate->ebomap)
+			free(indexes);
 
 		vertcount = 0; //unsupported for now.
 	}
@@ -2736,6 +2741,28 @@ static qboolean Surf_CullWorldEBO(struct webostate_s *es)
 	return true;
 }
 #ifdef Q1BSPS
+//remembers which surfaces' lightmaps can change, for R_RelightWorldEBO
+static void Surf_NoteLitSurface(struct webostate_s *es, msurface_t *surf)
+{
+	int maps;
+	qboolean flickers = false;
+	if (surf->lightmaptexturenums[0]<0 || !surf->samples)
+		return;	//(style 0 is always noticed)
+	for (maps = 0; maps < MAXCPULIGHTMAPS && surf->styles[maps] != INVALID_LIGHTSTYLE; maps++)
+	{
+		es->usesstyle[surf->styles[maps]] = true;
+		if (surf->styles[maps])
+			flickers = true;
+	}
+	if (!flickers)
+		return;
+	if (es->numlitsurfs == es->maxlitsurfs)
+	{
+		es->maxlitsurfs = es->maxlitsurfs*2 + 256;
+		es->litsurfs = BZ_Realloc(es->litsurfs, es->maxlitsurfs*sizeof(*es->litsurfs));
+	}
+	es->litsurfs[es->numlitsurfs++] = surf;
+}
 static void Surf_SimpleWorld_Q1BSP(struct webostate_s *es, qbyte *pvs)
 {
 	mleaf_t		*leaf;
@@ -2760,6 +2787,7 @@ static void Surf_SimpleWorld_Q1BSP(struct webostate_s *es, qbyte *pvs)
 				{
 					surf->webovisframe = fc;
 					Surf_RenderDynamicLightmaps_Worker (wmodel, surf, es->lightstylevalues);
+					Surf_NoteLitSurface(es, surf);
 
 					mesh = surf->mesh;
 					eb = &es->batches[surf->sbatch->user.bmodel.ebobatch];
@@ -2829,6 +2857,7 @@ static void Surf_SimpleWorld_Q1BSP(struct webostate_s *es, qbyte *pvs)
 			surf = wmodel->surfaces+f;
 
 			Surf_RenderDynamicLightmaps_Worker (wmodel, surf, es->lightstylevalues);
+			Surf_NoteLitSurface(es, surf);
 /*
 			mesh = surf->mesh;
 			eb = &es->batches[surf->sbatch->webobatch];
@@ -2931,6 +2960,10 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 	batch_t *batch;
 	qboolean inefficient;
 
+	memset(es->usesstyle, 0, sizeof(es->usesstyle));
+	es->usesstyle[0] = true;
+	es->numlitsurfs = 0;
+
 	if (!es->numbatches)
 	{
 		es->numbatches = es->wmodel->numbatches;
@@ -3031,6 +3064,22 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 	}
 
 	COM_AddWork(WG_MAIN, R_GeneratedWorldEBO, es, NULL, 0, 0);
+}
+//for when only the lightstyles changed. most maps have lights that flicker 10 times a second, so this avoids sorting and uploading everything each time.
+static void R_RelitWorldEBO(void *ctx, void *data, size_t a, size_t b)
+{
+	webogenerating = NULL;
+	webogeneratingstate = 0;
+	weborelighting = false;
+	webo_blocklightmapupdates = 1;
+}
+static void R_RelightWorldEBO(void *ctx, void *data, size_t a, size_t b)
+{
+	struct webostate_s *es = ctx;
+	int i;
+	for (i = 0; i < es->numlitsurfs; i++)
+		Surf_RenderDynamicLightmaps_Worker (es->wmodel, es->litsurfs[i], es->lightstylevalues);
+	COM_AddWork(WG_MAIN, R_RelitWorldEBO, es, NULL, 0, 0);
 }
 cvar_t r_temporalscenecache					= CVARAFD ("r_temporalscenecache", "", "r_scenecache", CVAR_ARCHIVE, "Controls whether to generate+reuse a scene cache over multiple frames. This is generated on a separate thread to avoid any associated costs. This can significantly boost framerates on complex maps, but can also stress the gpu more (performance tradeoff that varies per map). An outdated cache may be used if the cache takes too long to build (eg: lightmap animations), which could cause the odd glitch when moving fast (but retain more consistent framerates - another tradeoff).\n0: Tranditional quake rendering.\n1: Generate+Use the scene cache.");
 #else
@@ -4035,9 +4084,12 @@ void Surf_DrawWorld (void)
 #ifdef Q1BSPS
 			else if (currentmodel->fromgame == fg_quake || currentmodel->fromgame == fg_halflife || currentmodel->fromgame == fg_quake3)
 			{
+				if (webogenerating && weborelighting && (webostate != webogenerating || webostate->cluster[0] != r_viewcluster || webostate->cluster[1] != r_viewcluster2))
+					COM_WorkerPartialSync(webogenerating, &webogeneratingstate, true);	//we've moved, so want a new one as soon as possible. relighting doesn't take long.
+
 				if (!webogenerating)
 				{
-					qboolean gennew = false;
+					qboolean gennew = false, relight = false;
 					if (!webostate)
 						gennew = true;	//generate an initial one, if we can.
 					else
@@ -4047,9 +4099,12 @@ void Surf_DrawWorld (void)
 							int i = cl_max_lightstyles;
 							for (i = 0; i < cl_max_lightstyles; i++)
 							{
-								if (webostate->lightstylevalues[i] != d_lightstylevalue[i])
-								{	//a lightstyle changed. something needs to be rebuilt. FIXME: should probably have a bitmask for whether the lightstyle is relevant...
-									gennew = true;
+								if (webostate->lightstylevalues[i] != d_lightstylevalue[i] && webostate->usesstyle[i])
+								{	//a lightstyle changed, and some of our surfaces use it.
+									if (!i)
+										gennew = true;	//that's pretty much everything
+									else
+										relight = true;
 									break;
 								}
 							}
@@ -4114,6 +4169,10 @@ void Surf_DrawWorld (void)
 							memset(&webogenerating->vbo, 0, sizeof(webogenerating->vbo));
 							memset(&webogenerating->ebo, 0, sizeof(webogenerating->ebo));
 							webogenerating->ebomem = NULL;
+							webogenerating->ebomap = NULL;
+							webogenerating->ebosize = 0;
+							webogenerating->litsurfs = NULL;
+							webogenerating->numlitsurfs = webogenerating->maxlitsurfs = 0;
 							webogenerating->numbatches = 0;
 						}
 						VectorCopy(r_refdef.vieworg, webogenerating->lastpos);
@@ -4129,12 +4188,21 @@ void Surf_DrawWorld (void)
 						Q_strncpyz(webogenerating->dbgid, "webostate", sizeof(webogenerating->dbgid));
 						COM_AddWork(WG_LOADER, R_GenWorldEBO, webogenerating, NULL, 0, 0);
 					}
+					else if (relight)
+					{
+						memcpy(webostate->lightstylevalues, d_lightstylevalue, sizeof(webostate->lightstylevalues[0])*cl_max_lightstyles);
+						webogenerating = webostate;
+						webogeneratingstate = true;
+						weborelighting = true;
+						webo_blocklightmapupdates |= 2;	//don't upload anything half-done
+						COM_AddWork(WG_LOADER, R_RelightWorldEBO, webogenerating, NULL, 0, 0);
+					}
 				}
 			}
 #endif
 
 			//if they teleported, don't show something ugly - like obvious wallhacks.
-			if (webogenerating && !r_novis.ival && cl.splitclients<=1 && webostate && (webostate->cluster[0] != r_viewcluster || webostate->cluster[1] != r_viewcluster2))
+			if (webogenerating && !weborelighting && !r_novis.ival && cl.splitclients<=1 && webostate && (webostate->cluster[0] != r_viewcluster || webostate->cluster[1] != r_viewcluster2))
 			{
 				vec3_t m;
 				float d;

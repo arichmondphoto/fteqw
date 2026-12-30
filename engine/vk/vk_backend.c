@@ -4419,6 +4419,7 @@ void VK_UploadLightmap(lightmapinfo_t *lm)
 		tex->height = lm->height;
 	}
 
+	memset(lm->dirtyblocks, 0, sizeof(lm->dirtyblocks));
 	//invert the size so we're not always updating the entire thing.
 	lm->rectchange.l = lm->width;
 	lm->rectchange.t = lm->height;
@@ -4433,11 +4434,12 @@ void VK_UploadLightmap(lightmapinfo_t *lm)
 static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 {
 	vk_image_t *img;
-	VkBufferImageCopy bic;
+	VkBufferImageCopy bic[256];
+	unsigned int regions = 0, r, n;
 	VkBuffer buf;
 	VkDeviceSize offset;
 	qbyte *data;
-	size_t x, y, w, h, i, pb, rowbytes, datasize;
+	size_t x, y, w, h, i, pb, rowbytes, datasize = 0;
 	struct dynbuffer *db;
 
 	if (!vk.frame || lm->external || !TEXVALID(lm->lightmap_texture))
@@ -4455,18 +4457,71 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 			return false;
 	}
 
-	x = lm->rectchange.l;
-	y = lm->rectchange.t;
-	w = lm->rectchange.r - lm->rectchange.l;
-	h = lm->rectchange.b - lm->rectchange.t;
-	rowbytes = w*pb;
-	datasize = (rowbytes*h + 15) & ~(size_t)15;	//keep later offsets aligned (copies need multiples of 4 and of the texel size)
+	//find which parts of it need to be sent. flickering lights tend to change little bits all over the place.
+	memset(bic, 0, sizeof(bic));
+	for (y = 0; y < countof(lm->dirtyblocks) && regions <= countof(bic); y++)
+	{
+		unsigned int prev = regions;
+		for (x = 0; x < countof(lm->dirtyblocks); x++)
+		{
+			if (!(lm->dirtyblocks[y][x>>5] & (1u<<(x&31))))
+				continue;
+			for (w = x+1; w < countof(lm->dirtyblocks) && (lm->dirtyblocks[y][w>>5] & (1u<<(w&31))); w++)
+				;
+			//extend one from the row above, if there's a match
+			for (n = 0; n < prev; n++)
+				if (bic[n].imageOffset.x == x*LMDIRTY_SIZE && bic[n].imageExtent.width == (w-x)*LMDIRTY_SIZE && bic[n].imageOffset.y+bic[n].imageExtent.height == y*LMDIRTY_SIZE)
+					break;
+			if (n < prev)
+				bic[n].imageExtent.height += LMDIRTY_SIZE;
+			else if (regions == countof(bic))
+			{	//too many, just send the lot.
+				regions++;
+				break;
+			}
+			else
+			{
+				bic[regions].imageOffset.x = x*LMDIRTY_SIZE;
+				bic[regions].imageOffset.y = y*LMDIRTY_SIZE;
+				bic[regions].imageExtent.width = (w-x)*LMDIRTY_SIZE;
+				bic[regions].imageExtent.height = LMDIRTY_SIZE;
+				regions++;
+			}
+			x = w;
+		}
+	}
+	if (!regions || regions > countof(bic))
+	{
+		bic[0].imageOffset.x = lm->rectchange.l;
+		bic[0].imageOffset.y = lm->rectchange.t;
+		bic[0].imageExtent.width = lm->rectchange.r - lm->rectchange.l;
+		bic[0].imageExtent.height = lm->rectchange.b - lm->rectchange.t;
+		regions = 1;
+	}
+	for (r = 0; r < regions; r++)
+	{
+		bic[r].imageExtent.width = min(bic[r].imageExtent.width, lm->width - bic[r].imageOffset.x);
+		bic[r].imageExtent.height = min(bic[r].imageExtent.height, lm->height - bic[r].imageOffset.y);
+		bic[r].imageExtent.depth = 1;
+		bic[r].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bic[r].imageSubresource.layerCount = 1;
+		bic[r].bufferOffset = datasize;
+		bic[r].bufferRowLength = bic[r].imageExtent.width;
+		bic[r].bufferImageHeight = bic[r].imageExtent.height;
+		datasize += (bic[r].imageExtent.width*pb*bic[r].imageExtent.height + 15) & ~(size_t)15;	//keep later offsets aligned (copies need multiples of 4 and of the texel size)
+	}
 
 	data = VKBE_AllocateStreamingSpace(DB_STAGING, datasize, &buf, &offset);
-	if (w == lm->width)
-		memcpy(data, lm->lightmaps + pb*(y*lm->width), rowbytes*h);
-	else for (i = 0; i < h; i++)
-		memcpy(data + i*rowbytes, lm->lightmaps + pb*((y+i)*lm->width + x), rowbytes);
+	for (r = 0; r < regions; r++)
+	{
+		x = bic[r].imageOffset.x;
+		y = bic[r].imageOffset.y;
+		h = bic[r].imageExtent.height;
+		rowbytes = bic[r].imageExtent.width*pb;
+		for (i = 0; i < h; i++)
+			memcpy(data + bic[r].bufferOffset + i*rowbytes, lm->lightmaps + pb*((y+i)*lm->width + x), rowbytes);
+		bic[r].bufferOffset += offset;
+	}
 	db = vk.dynbuf[DB_STAGING];
 	if (db && !db->stagingcoherent)
 	{	//this gets submitted before the frame's own flush.
@@ -4480,22 +4535,10 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 	if (!*fw)
 		*fw = VK_FencedBegin(NULL, 0);
 
-	memset(&bic, 0, sizeof(bic));
-	bic.bufferOffset = offset;
-	bic.bufferRowLength = w;
-	bic.bufferImageHeight = h;
-	bic.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	bic.imageSubresource.layerCount = 1;
-	bic.imageOffset.x = x;
-	bic.imageOffset.y = y;
-	bic.imageExtent.width = w;
-	bic.imageExtent.height = h;
-	bic.imageExtent.depth = 1;
-
 	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT);
-	vkCmdCopyBufferToImage((*fw)->cbuf, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
+	vkCmdCopyBufferToImage((*fw)->cbuf, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions, bic);
 	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT,
 			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -4504,6 +4547,7 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 	lm->rectchange.t = lm->height;
 	lm->rectchange.r = 0;
 	lm->rectchange.b = 0;
+	memset(lm->dirtyblocks, 0, sizeof(lm->dirtyblocks));
 	lm->modified = false;
 	return true;
 }
@@ -4513,6 +4557,15 @@ static void BE_UploadLightmaps(qboolean force)
 {
 	int i;
 	struct vk_fencework *fw = NULL;
+#ifdef MULTITHREAD
+	extern int webo_blocklightmapupdates;
+	if (!force)
+	{
+		if (webo_blocklightmapupdates == 3)
+			return;	//a worker might still be changing them. see GLBE_UpdateLightmaps
+		webo_blocklightmapupdates |= 2;
+	}
+#endif
 
 	for (i = 0; i < numlightmaps; i++)
 	{
@@ -9078,6 +9131,47 @@ void VKBE_VBO_Finish(vbobctx_t *ctx, void *edata, size_t esize, vboarray_t *earr
 		/*buffer was pre-created*/VKBE_FinishStaging(n, poolmem);
 		Z_Free(n);
 	}
+}
+//an index buffer that the cpu can just write to, without copies or extra work for the gpu. fails if the gpu's memory isn't directly accessible.
+void *VKBE_EBO_CreateMapped(size_t size, vboarray_t *earray, void **ebomem)
+{
+	VkBufferCreateInfo bufinf = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+	VkMemoryAllocateInfo memAllocInfo = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+	VkMemoryRequirements mem_reqs;
+	VkBuffer buf;
+	VkDeviceMemory mem;
+	vk_poolmem_t *poolmem;
+	void *ptr;
+
+	bufinf.size = size;
+	bufinf.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+	bufinf.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (VK_SUCCESS != vkCreateBuffer(vk.device, &bufinf, vkallocationcb, &buf))
+		return NULL;
+	vkGetBufferMemoryRequirements(vk.device, buf, &mem_reqs);
+	memAllocInfo.allocationSize = mem_reqs.size;
+	memAllocInfo.memoryTypeIndex = vk_find_memory_try(mem_reqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	if (memAllocInfo.memoryTypeIndex == ~0u || VK_SUCCESS != vkAllocateMemory(vk.device, &memAllocInfo, vkallocationcb, &mem))
+	{
+		vkDestroyBuffer(vk.device, buf, vkallocationcb);
+		return NULL;
+	}
+	DebugSetName(VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)mem, "VKBE_EBO_CreateMapped");
+	if (VK_SUCCESS != vkBindBufferMemory(vk.device, buf, mem, 0) || VK_SUCCESS != vkMapMemory(vk.device, mem, 0, size, 0, &ptr))
+	{
+		vkDestroyBuffer(vk.device, buf, vkallocationcb);
+		vkFreeMemory(vk.device, mem, vkallocationcb);
+		return NULL;
+	}
+
+	*ebomem = poolmem = Z_Malloc(sizeof(*poolmem));	//freed (and so unmapped) by VKBE_VBO_Destroy
+	poolmem->pool = NULL;
+	poolmem->offset = 0;
+	poolmem->size = mem_reqs.size;
+	poolmem->memory = mem;
+	earray->vk.buff = buf;
+	earray->vk.offs = 0;
+	return ptr;
 }
 void VKBE_VBO_Destroy(vboarray_t *vearray, void *mem)
 {
