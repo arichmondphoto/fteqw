@@ -121,6 +121,15 @@ static struct {
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
 		texid_t tex_refractiondepth[R_MAX_RECURSE];	/*the (culled) underwater view*/
 		texid_t tex_water[WATERREFLECTIONS];	/*reflections of water, see R_Water_Begin*/
+
+		//r_waterstyle 7
+		texid_t tex_currentdepth;
+		texid_t tex_waterprobe[WATERPROBES];		//pictures of the surroundings, 3 sides across and 2 down
+		texid_t tex_waterprobedepth[WATERPROBES];	//and their depth
+		texid_t tex_watersides;						//the one that's in use
+		texid_t tex_probeview;						//what they're drawn to
+		fbostate_t fbo_probe;
+		qboolean watertrace;						//$reflection etc have other meanings. see Shader_WaterVariant
 		qboolean waterscreen;	/*$refraction is a copy of the screen, which has been made already*/
 		texid_t tex_ripplemap[R_MAX_RECURSE];	/*temp image for waves and things.*/
 
@@ -1393,7 +1402,10 @@ static void Shader_BindTextureForPass(int tmu, const shaderpass_t *pass)
 		t = shaderstate.tex_sourcedepth;
 		break;
 	case T_GEN_REFLECTION:
-		t = shaderstate.tex_reflection[r_refdef.recurse];
+		if (shaderstate.watertrace)
+			t = shaderstate.temptexture;
+		else
+			t = shaderstate.tex_reflection[r_refdef.recurse];
 		break;
 	case T_GEN_REFRACTION:
 		if (shaderstate.waterscreen)
@@ -1409,10 +1421,16 @@ static void Shader_BindTextureForPass(int tmu, const shaderpass_t *pass)
 		t = shaderstate.tex_refraction[r_refdef.recurse];
 		break;
 	case T_GEN_REFRACTIONDEPTH:
-		t = shaderstate.tex_refractiondepth[r_refdef.recurse];
+		if (shaderstate.watertrace)
+			t = r_water.depthokay?shaderstate.tex_currentdepth:r_whiteimage;
+		else
+			t = shaderstate.tex_refractiondepth[r_refdef.recurse];
 		break;
 	case T_GEN_RIPPLEMAP:
-		t = shaderstate.tex_ripplemap[r_refdef.recurse];
+		if (shaderstate.watertrace)
+			t = shaderstate.tex_watersides;
+		else
+			t = shaderstate.tex_ripplemap[r_refdef.recurse];
 		break;
 	case T_GEN_GBUFFERCASE:
 		t = shaderstate.tex_gbuf[pass->texgen-T_GEN_GBUFFER0];
@@ -1582,6 +1600,23 @@ void GLBE_DestroyFBOs(void)
 			Image_DestroyTexture(shaderstate.tex_water[i]);
 		shaderstate.tex_water[i] = r_nulltex;
 	}
+	GLBE_FBO_Destroy(&shaderstate.fbo_probe);
+	for (i = 0; i < countof(shaderstate.tex_waterprobe); i++)
+	{
+		if (shaderstate.tex_waterprobe[i])
+			Image_DestroyTexture(shaderstate.tex_waterprobe[i]);
+		shaderstate.tex_waterprobe[i] = r_nulltex;
+		if (shaderstate.tex_waterprobedepth[i])
+			Image_DestroyTexture(shaderstate.tex_waterprobedepth[i]);
+		shaderstate.tex_waterprobedepth[i] = r_nulltex;
+	}
+	if (shaderstate.tex_probeview)
+		Image_DestroyTexture(shaderstate.tex_probeview);
+	shaderstate.tex_probeview = r_nulltex;
+	if (shaderstate.tex_currentdepth)
+		Image_DestroyTexture(shaderstate.tex_currentdepth);
+	shaderstate.tex_currentdepth = r_nulltex;
+	R_Water_ForgetProbes();
 	if (shaderstate.temptexture)
 	{
 		Image_DestroyTexture(shaderstate.temptexture);
@@ -3997,6 +4032,9 @@ static void BE_Program_Set_Attributes(const program_t *prog, struct programpermu
 		case SP_W_FOG:
 			qglUniform4fvARB(ph, 2, r_refdef.globalfog.colour);	//and density
 			break;
+		case SP_W_WATER:
+			qglUniform4fvARB(ph, countof(r_water.trace), r_water.trace[0]);
+			break;
 		case SP_W_USER:
 			qglUniform4fvARB(ph, countof(r_refdef.userdata), r_refdef.userdata[0]);	//and density
 			break;
@@ -5740,6 +5778,109 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs, unsigne
 	shaderstate.identitylighting = oldil;
 	return true;
 }
+//r_waterstyle 7 needs to be able to read the depth buffer.
+static qboolean GLBE_CanTraceWater(void)
+{
+	return gl_config.ext_framebuffer_objects && gl_config.arb_depth_texture && gl_config.arb_shader_objects && sh_config.texture_non_power_of_two_pic && !gl_config.gles;
+}
+static void GLBE_GenDepthTexture(texid_t *tex, const char *name, int width, int height)
+{
+	if (!*tex)
+		*tex = Image_CreateTexture(name, NULL, IF_NOMIPMAP|IF_NEAREST|IF_CLAMP);
+	if (!(*tex)->num)
+	{
+		qglGenTextures(1, &(*tex)->num);
+		(*tex)->width = 0;
+	}
+	GL_MTBind(0, GL_TEXTURE_2D, *tex);
+	if ((*tex)->width == width && (*tex)->height == height)
+		return;
+	(*tex)->width = width;
+	(*tex)->height = height;
+	(*tex)->status = TEX_LOADED;
+	qglTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24_ARB, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+//as T_Gen_CurrentView, but its depth
+static void T_Gen_CurrentDepth(void)
+{
+	while (qglGetError())
+		;
+	GLBE_GenDepthTexture(&shaderstate.tex_currentdepth, "***$currentdepth***", r_refdef.pxrect.width, r_refdef.pxrect.height);
+	qglCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, r_refdef.pxrect.x, r_refdef.pxrect.maxheight - (r_refdef.pxrect.y+r_refdef.pxrect.height), r_refdef.pxrect.width, r_refdef.pxrect.height);
+	r_water.depthokay = !qglGetError();	//(fails with some kinds of antialiasing)
+}
+//draws one side of the surroundings, for r_waterstyle 7
+void GLR_DrawWaterProbe(void);
+static void GLBE_DrawWaterProbe(int probe, int face)
+{
+	refdef_t oldrefdef = r_refdef;
+	int oldfbo;
+	int oldbem = shaderstate.mode;
+	float oldil = shaderstate.identitylighting;
+	GLenum fmt = ((vid.flags&(VID_SRGBAWARE|VID_FP16)) && sh_config.texfmt[PTI_RGBA8_SRGB])?GL_SRGB8_ALPHA8_EXT:GL_RGBA;
+	texid_t *tex = &shaderstate.tex_waterprobe[probe];
+
+	if (!shaderstate.tex_probeview)
+		shaderstate.tex_probeview = Image_CreateTexture("***waterprobe***", NULL, IF_NOMIPMAP|IF_CLAMP);
+	if (!shaderstate.tex_probeview->num)
+	{
+		qglGenTextures(1, &shaderstate.tex_probeview->num);
+		shaderstate.tex_probeview->width = shaderstate.tex_probeview->height = WATERPROBE_SIZE;
+		GL_MTBind(0, GL_TEXTURE_2D, shaderstate.tex_probeview);
+		qglTexImage2D(GL_TEXTURE_2D, 0, fmt, WATERPROBE_SIZE, WATERPROBE_SIZE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	}
+	if (!*tex)
+		*tex = Image_CreateTexture(va("***waterprobe%i***", probe), NULL, IF_NOMIPMAP|IF_CLAMP);
+	if (!(*tex)->num)
+	{
+		qglGenTextures(1, &(*tex)->num);
+		(*tex)->width = WATERPROBE_SIZE*3;
+		(*tex)->height = WATERPROBE_SIZE*2;
+		(*tex)->status = TEX_LOADED;
+		GL_MTBind(0, GL_TEXTURE_2D, *tex);
+		qglTexImage2D(GL_TEXTURE_2D, 0, fmt, WATERPROBE_SIZE*3, WATERPROBE_SIZE*2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	}
+	GLBE_GenDepthTexture(&shaderstate.tex_waterprobedepth[probe], va("***waterprobedepth%i***", probe), WATERPROBE_SIZE*3, WATERPROBE_SIZE*2);
+
+	r_refdef.vrect.x = r_refdef.vrect.y = 0;
+	r_refdef.vrect.width = r_refdef.vrect.height = WATERPROBE_SIZE;
+	r_refdef.pxrect.x = r_refdef.pxrect.y = 0;
+	r_refdef.pxrect.width = r_refdef.pxrect.height = r_refdef.pxrect.maxheight = WATERPROBE_SIZE;
+	oldfbo = GLBE_FBO_Update(&shaderstate.fbo_probe, FBO_RB_DEPTH, &shaderstate.tex_probeview, 1, r_nulltex, WATERPROBE_SIZE, WATERPROBE_SIZE, 0);
+	GL_ViewportUpdate();
+	GL_ForceDepthWritable();
+	qglClearColor(0, 0, 0, 1);
+	qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+	R_Water_ProbeView(probe, face, true);
+	GLR_DrawWaterProbe();
+
+	GL_MTBind(0, GL_TEXTURE_2D, *tex);
+	qglCopyTexSubImage2D(GL_TEXTURE_2D, 0, (face%3)*WATERPROBE_SIZE, (face/3)*WATERPROBE_SIZE, 0, 0, WATERPROBE_SIZE, WATERPROBE_SIZE);
+	GL_MTBind(0, GL_TEXTURE_2D, shaderstate.tex_waterprobedepth[probe]);
+	qglCopyTexSubImage2D(GL_TEXTURE_2D, 0, (face%3)*WATERPROBE_SIZE, (face/3)*WATERPROBE_SIZE, 0, 0, WATERPROBE_SIZE, WATERPROBE_SIZE);
+
+	GLBE_FBO_Pop(oldfbo);
+	r_refdef = oldrefdef;
+	GL_ViewportUpdate();
+	AngleVectors(r_refdef.viewangles, vpn, vright, vup);
+	VectorCopy(r_refdef.vieworg, r_origin);
+	GLBE_SelectEntity(&r_worldentity);
+	GL_CullFace(0);//make sure flipcull reversion takes effect
+	currententity = NULL;
+	BE_SelectMode(oldbem);
+	shaderstate.identitylighting = oldil;
+}
 //see R_Water_Begin. draws the batch itself.
 static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 {
@@ -5750,7 +5891,9 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 	//only the usual reflective water has variants.
 	qboolean variant = Shader_HasWaterVariants(bs);
 	qboolean screen = variant && plane && plane->screen;
+	qboolean trace = variant && plane && plane->visible && Shader_IsTracedWater(bs) && GLBE_CanTraceWater();
 	qboolean reflect;
+	texnums_t skin;
 
 	if (!plane)
 		return;	//facing away, so it'd get culled anyway.
@@ -5777,6 +5920,37 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 		}
 		shaderstate.tex_reflection[0] = shaderstate.tex_water[plane->view];
 	}
+	if (trace)
+	{
+		int i, f, from;
+		float fade;
+		int probe = R_Water_FindProbe(batch, plane, &from, &fade);
+		while (R_Water_NextProbeFace(&i, &f))
+			GLBE_DrawWaterProbe(i, f);
+		if (probe < 0)
+			probe = R_Water_FindProbe(batch, plane, &from, &fade);
+		if (!r_water.grabbed)
+		{
+			r_water.grabbed = true;
+			T_Gen_CurrentView();
+		}
+		if (!r_water.grabbeddepth)
+		{
+			r_water.grabbeddepth = true;
+			T_Gen_CurrentDepth();
+		}
+		if (batch->skin)
+			skin = *batch->skin;
+		else if (bs->defaulttextures)
+			skin = bs->defaulttextures[bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0];
+		else
+			memset(&skin, 0, sizeof(skin));
+		skin.specular = (probe>=0)?shaderstate.tex_waterprobe[probe]:r_whiteimage;
+		skin.upperoverlay = (from>=0)?shaderstate.tex_waterprobe[from]:skin.specular;
+		shaderstate.tex_watersides = (probe>=0)?shaderstate.tex_waterprobedepth[probe]:r_whiteimage;
+		skin.loweroverlay = (from>=0)?shaderstate.tex_waterprobedepth[from]:shaderstate.tex_watersides;
+		R_Water_SetupTrace(plane, probe, from, fade, 0, 0, 1, 1);
+	}
 	if (screen)
 	{
 		if (!r_water.grabbed)
@@ -5796,9 +5970,15 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 	{
 		if (!batch->skin && bs->defaulttextures)
 			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
-		batch->shader = Shader_WaterVariant(reflect, screen);
+		batch->shader = Shader_WaterVariant(reflect, screen, trace);
+	}
+	if (trace)
+	{
+		batch->skin = &skin;
+		shaderstate.watertrace = true;
 	}
 	GLBE_SubmitBatch(batch);
+	shaderstate.watertrace = false;
 	batch->shader = oshader;
 	batch->skin = oskin;
 	shaderstate.waterscreen = false;

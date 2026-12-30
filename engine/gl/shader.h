@@ -443,6 +443,7 @@ typedef struct {
 		SP_V_EYEPOS, /*viewer's eyepos, in world space*/
 		SP_W_FOG,
 		SP_W_USER,	//user-specified blob of data.
+		SP_W_WATER,	//r_water.trace
 
 		SP_M_ENTBONES_PACKED,
 		SP_M_ENTBONES_MAT3X4,
@@ -772,7 +773,7 @@ void Shader_DefaultBSPQ2		(struct shaderparsestate_s *ps, const char *shortname,
 void Shader_DefaultWaterShader	(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 qboolean Shader_IsReflectiveWater	(shader_t *shader);
 qboolean Shader_HasWaterVariants	(shader_t *shader);
-shader_t *Shader_WaterVariant	(qboolean reflect, qboolean screen);
+shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen, qboolean trace);
 
 #define WATERREFLECTIONS 3	//the most reflections of water to draw per frame. (each draws the whole scene again)
 typedef struct
@@ -786,6 +787,20 @@ typedef struct
 	int view;			//the renderer's image for its reflection, or -1 if that's not been drawn yet
 	float mins[2], maxs[2];	//how much of the screen it covers, -1 to 1. reflections don't need any more than that.
 } r_waterplane_t;
+
+//r_waterstyle 7 reflects whatever's already on the screen, and fills in the rest from pictures of the surroundings (which only get taken once).
+#define WATERPROBES 12
+#define WATERPROBE_SIZE 256
+#define WATERPROBE_NEAR 4
+#define WATERPROBE_FAR 8192
+typedef struct
+{
+	int faces;			//how many sides of the cube have been drawn. it can be used once there's 6.
+	vec3_t org;
+	double used;		//last time it was needed, for picking which to replace
+	double ready;		//when it was finished, so that it can fade in
+} r_waterprobe_t;
+extern r_waterprobe_t r_waterprobe[WATERPROBES];
 typedef struct
 {
 	r_waterplane_t plane[128];	//different heights and angles
@@ -796,9 +811,18 @@ typedef struct
 	qboolean visible;	//there's some in view. (the rest might as well use a copy of the screen, whether that's right or not)
 	float mins[2], maxs[2];	//how much of the screen all of it covers
 	int numviews;		//how many reflections have been drawn
+	qboolean grabbeddepth;	//the renderer's copied the depth buffer too (or tried to)
+	qboolean depthokay;		//and it worked
+	vec4_t trace[6];	//for r_waterstyle 7's glsl. see R_Water_SetupTrace
 	int refractview;	//otherwise, the renderer's image of that (shared by all of them), or -1 if it's not been drawn yet
 } r_water_t;
 extern r_water_t r_water;
+qboolean Shader_IsTracedWater(shader_t *shader);
+int R_Water_FindProbe(const batch_t *batch, const r_waterplane_t *plane, int *from, float *fade);
+qboolean R_Water_NextProbeFace(int *probe, int *face);
+void R_Water_ProbeView(int probe, int face, qboolean bottomup);
+void R_Water_SetupTrace(const r_waterplane_t *plane, int probe, int from, float fade, float x, float y, float w, float h);
+void R_Water_ForgetProbes(void);
 void R_Water_Begin(batch_t **world, batch_t **ents);
 r_waterplane_t *R_Water_Find(const batch_t *batch);
 void R_Water_Frustum(const float *proj, const float *view, const float *mins, const float *maxs);

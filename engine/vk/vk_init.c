@@ -1161,7 +1161,7 @@ static qboolean VK_CreateSwapChain(void)
 				depthinfo.arrayLayers = 1;
 				depthinfo.samples = (rpassflags & RP_MULTISAMPLE)?vk.multisamplebits:VK_SAMPLE_COUNT_1_BIT;
 				depthinfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-				depthinfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+				depthinfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT|((depthinfo.samples==VK_SAMPLE_COUNT_1_BIT)?VK_IMAGE_USAGE_TRANSFER_SRC_BIT:0);	//(r_waterstyle 7 copies it)
 				depthinfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 				depthinfo.queueFamilyIndexCount = 0;
 				depthinfo.pQueueFamilyIndices = NULL;

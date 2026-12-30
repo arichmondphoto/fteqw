@@ -3390,7 +3390,7 @@ static void R_Water_AddBatches(batch_t **batches)
 				plane->screen = true;
 				r_water.numplanes++;
 			}
-			if (b->shader->flags & SHADER_HASREFLECT)
+			if ((b->shader->flags & SHADER_HASREFLECT) && !Shader_IsTracedWater(b->shader))
 				plane->canreflect = true;
 			if (R_Water_IsSolid(b))
 				plane->screen = false;
@@ -3464,6 +3464,324 @@ static void R_Water_AddBatches(batch_t **batches)
 }
 
 //call this once per (non-recursive) view, after its batches are known.
+
+r_waterprobe_t r_waterprobe[WATERPROBES];
+static struct
+{
+	model_t *world;
+	int servercount;
+	double started;		//when we first needed any on this map
+	int wanted;			//the one that's being drawn, or -1
+	int frame;			//cls.framecount
+	int done;			//how many sides were drawn this frame
+} r_waterprobes = {NULL, 0, 0, -1};
+typedef struct
+{	//which picture a surface is using
+	const shader_t *shader;
+	const entity_t *ent;
+	int lightmap;
+	vec4_t plane;
+	int cur, from;
+	double start, seen;
+} r_waterfade_t;
+static r_waterfade_t r_waterfade[32];
+void R_Water_ForgetProbes(void)
+{
+	memset(r_waterprobe, 0, sizeof(r_waterprobe));
+	r_waterprobes.world = NULL;
+	memset(r_waterfade, 0, sizeof(r_waterfade));
+	r_waterprobes.wanted = -1;
+}
+static void R_Water_CheckProbes(void)
+{
+	if (r_waterprobes.world != cl.worldmodel || r_waterprobes.servercount != cl.servercount)
+	{
+		R_Water_ForgetProbes();
+		r_waterprobes.world = cl.worldmodel;
+		r_waterprobes.servercount = cl.servercount;
+		r_waterprobes.started = 0;
+	}
+}
+static void R_Water_NearestPoint(const vec3_t p, const vec3_t a, const vec3_t b, const vec3_t c, vec3_t out)
+{	//the nearest bit of a triangle
+	vec3_t ab, ac, ap, bp, cp;
+	float d1, d2, d3, d4, d5, d6, va, vb, vc, s;
+	VectorSubtract(b, a, ab);	VectorSubtract(c, a, ac);	VectorSubtract(p, a, ap);
+	d1 = DotProduct(ab, ap);	d2 = DotProduct(ac, ap);
+	if (d1 <= 0 && d2 <= 0)		{VectorCopy(a, out); return;}
+	VectorSubtract(p, b, bp);
+	d3 = DotProduct(ab, bp);	d4 = DotProduct(ac, bp);
+	if (d3 >= 0 && d4 <= d3)	{VectorCopy(b, out); return;}
+	vc = d1*d4 - d3*d2;
+	if (vc <= 0 && d1 >= 0 && d3 <= 0)	{s = d1/(d1-d3); VectorMA(a, s, ab, out); return;}
+	VectorSubtract(p, c, cp);
+	d5 = DotProduct(ab, cp);	d6 = DotProduct(ac, cp);
+	if (d6 >= 0 && d5 <= d6)	{VectorCopy(c, out); return;}
+	vb = d5*d2 - d1*d6;
+	if (vb <= 0 && d2 >= 0 && d6 <= 0)	{s = d2/(d2-d6); VectorMA(a, s, ac, out); return;}
+	va = d3*d6 - d5*d4;
+	if (va <= 0 && (d4-d3) >= 0 && (d5-d6) >= 0)
+	{
+		s = (d4-d3)/((d4-d3)+(d5-d6));
+		VectorSubtract(c, b, bp);
+		VectorMA(b, s, bp, out);
+		return;
+	}
+	s = va+vb+vc;
+	if (!s)						{VectorCopy(a, out); return;}
+	VectorMA(a, vb/s, ab, out);
+	VectorMA(out, vc/s, ac, out);
+}
+//picks the picture to use for some water, or -1 if there isn't one yet (which gets one started).
+static int R_Water_NearestProbe(const batch_t *batch, const r_waterplane_t *plane)
+{
+	const float *norm = plane->plane.normal;
+	int i, j, best = -1, partial = -1, old;
+	unsigned int m;
+	vec3_t v[3], p, spot, centre, t;
+	float d, bestd = FLT_MAX, bestp = FLT_MAX;
+	qboolean okay = false;
+	trace_t tr;
+	mesh_t *mesh, *near = NULL;
+	r_waterprobe_t *probe;
+
+	if (!cl.worldmodel->funcs.NativeTrace)
+		return -1;
+	//where's the nearest bit of it?
+	for (m = batch->firstmesh; m < batch->meshes; m++)
+	{
+		mesh = batch->mesh[m];
+		if (!mesh->xyz_array)
+			continue;
+		for (i = 0; i+2 < mesh->numindexes; i += 3)
+		{
+			for (j = 0; j < 3; j++)
+				R_Water_ToWorld(batch->ent, mesh->xyz_array[mesh->indexes[i+j]], v[j], false);
+			R_Water_NearestPoint(r_refdef.vieworg, v[0], v[1], v[2], p);
+			VectorSubtract(p, r_refdef.vieworg, t);
+			d = DotProduct(t, t);
+			if (d < bestd)
+			{
+				bestd = d;
+				VectorCopy(p, spot);
+				near = mesh;
+			}
+		}
+	}
+	if (!near)
+		return -1;
+	if (R_Water_MeshCentre(batch, near, 0, centre))
+	{	//away from the edge, if we can
+		VectorSubtract(centre, spot, t);
+		d = VectorLength(t);
+		VectorMA(spot, (d > 256)?256/d:1, t, spot);
+	}
+	VectorMA(spot, 1, norm, spot);
+
+	//any that can see it will do, whichever surface they were for.
+	for (i = 0, bestd = FLT_MAX; i < WATERPROBES; i++)
+	{
+		probe = &r_waterprobe[i];
+		if (!probe->used || DotProduct(probe->org, norm) - plane->plane.dist < 2)
+			continue;
+		VectorSubtract(probe->org, spot, t);
+		d = DotProduct(t, t);
+		if (d > 1024*1024)
+			continue;
+		if (realtime - probe->used < 0.25)
+			d *= 0.5;	//don't keep swapping between them
+		if (d >= ((probe->faces==6)?bestd:bestp))
+			continue;
+		cl.worldmodel->funcs.NativeTrace(cl.worldmodel, 0, NULLFRAMESTATE, NULL, spot, probe->org, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
+		if (tr.fraction != 1 && !tr.startsolid)
+			continue;	//in some other room
+		if (probe->faces == 6)
+		{
+			best = i;
+			bestd = d;
+		}
+		else
+		{
+			partial = i;
+			bestp = d;
+		}
+	}
+	if (best >= 0)
+		r_waterprobe[best].used = realtime;
+	if (partial >= 0)
+		r_waterprobe[partial].used = realtime;
+	else if ((best < 0 || bestd > 512*512) && r_waterprobes.wanted < 0)
+	{	//start a new one, replacing whichever's been unused for longest.
+		for (i = 1, old = 0; i < WATERPROBES; i++)
+			if (r_waterprobe[i].used < r_waterprobe[old].used)
+				old = i;
+		if (old != best && (!r_waterprobe[old].used || realtime - r_waterprobe[old].used > 1))
+		{
+			//a little way from the surface, but not too close to whatever's above it.
+			VectorMA(spot, 8192, norm, p);
+			cl.worldmodel->funcs.NativeTrace(cl.worldmodel, 0, NULLFRAMESTATE, NULL, spot, p, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
+			okay = !tr.startsolid && !tr.allsolid;
+			if (okay)
+			{
+				probe = &r_waterprobe[old];
+				VectorMA(spot, bound(4, tr.fraction*8192*0.5, 64), norm, probe->org);
+				probe->faces = 0;
+				probe->used = realtime;
+				r_waterprobes.wanted = old;
+				if (!r_waterprobes.started)
+					r_waterprobes.started = realtime;
+			}
+		}
+	}
+	return best;
+}
+//returns the next picture that needs drawing. it's only one side per frame, except when we've only just joined the map.
+qboolean R_Water_NextProbeFace(int *probe, int *face)
+{
+	r_waterprobe_t *p;
+	if (r_waterprobes.wanted < 0)
+		return false;
+	if (r_waterprobes.frame != cls.framecount)
+	{
+		r_waterprobes.frame = cls.framecount;
+		r_waterprobes.done = 0;
+	}
+	if (r_waterprobes.done >= ((realtime - r_waterprobes.started < 1)?6:1))
+		return false;
+	r_waterprobes.done++;
+	p = &r_waterprobe[r_waterprobes.wanted];
+	*probe = r_waterprobes.wanted;
+	*face = p->faces++;
+	if (p->faces == 6)
+	{
+		p->ready = (realtime - r_waterprobes.started < 1)?0:realtime;
+		r_waterprobes.wanted = -1;
+	}
+	return true;
+}
+//sets up r_refdef to look out of one side of the cube. the caller needs to put it all back afterwards.
+void R_Water_ProbeView(int probe, int face, qboolean bottomup)
+{
+	static const vec3_t axis[6][3] = {	//forward, right, up. these are whatever makes textureCube(s, worlddirection) work.
+		{{ 1,0,0},{0,0,-1},{0,1,0}},	{{-1, 0,0},{0,0,1},{0,1,0}},
+		{{ 0,1,0},{1,0,0},{0,0,-1}},	{{ 0,-1,0},{1,0,0},{0,0,1}},
+		{{ 0,0,1},{1,0,0},{0,1,0}},		{{0,0,-1},{-1,0,0},{0,1,0}}
+	};
+	static pvsbuffer_t vis;
+	r_waterprobe_t *p = &r_waterprobe[probe];
+	float vmat[16];
+	vec3_t r;
+	int clust;
+
+	r_refdef.recurse += 1;
+	r_refdef.externalview = true;
+	r_refdef.flags |= RDF_FIXTURESONLY;
+	VectorCopy(p->org, r_refdef.vieworg);
+	VectorCopy(p->org, r_refdef.pvsorigin);
+	VectorCopy(p->org, r_origin);
+	VectorCopy(axis[face][0], vpn);
+	VectorCopy(axis[face][1], vright);
+	VectorCopy(axis[face][2], vup);
+	if (bottomup)
+		VectorNegate(vup, vup);
+	Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
+	r_refdef.fov_x = r_refdef.fov_y = 90;
+	Matrix4x4_CM_Projection_Offset(r_refdef.m_projection_std, -45, 45, -45, 45, WATERPROBE_NEAR, WATERPROBE_FAR, false);
+
+	r_refdef.forcevis = false;
+	r_refdef.forcedvis = NULL;
+	clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, p->org, NULL);
+	if (clust >= 0 && !r_novis.ival)
+	{
+		r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &vis, PVM_REPLACE);
+		r_refdef.forcevis = !!r_refdef.forcedvis;
+	}
+
+	R_SetFrustum(r_refdef.m_projection_std, vmat);
+	memcpy(r_refdef.m_view, vmat, sizeof(r_refdef.m_view));
+	VectorAngles(vpn, vup, r_refdef.viewangles, false);
+	CrossProduct(vpn, vup, r);
+	if (DotProduct(r, vright) < 0)
+		r_refdef.flipcull |= SHADER_CULL_FLIP;
+	else
+		r_refdef.flipcull &= ~SHADER_CULL_FLIP;
+	currententity = NULL;
+}
+//x,y,w,h is where the view is within the copy of the screen, 0-1
+//which picture(s) of the surroundings to use. crossfades from one to the next, so that nothing pops.
+//returns -1 if there's none yet. *from is what it's fading from, if anything.
+int R_Water_FindProbe(const batch_t *batch, const r_waterplane_t *plane, int *from, float *fade)
+{
+	int best = R_Water_NearestProbe(batch, plane), i;
+	r_waterfade_t *f = NULL, *old = &r_waterfade[0];
+
+	*from = -1;
+	*fade = 1;
+	for (i = 0; i < countof(r_waterfade); i++)
+	{
+		f = &r_waterfade[i];
+		if (f->shader == batch->shader && f->ent == batch->ent && f->lightmap == batch->lightmap[0] && DotProduct(f->plane, plane->plane.normal) > 0.999 && fabs(f->plane[3] - plane->plane.dist) < 1)
+			break;
+		if (f->seen < old->seen)
+			old = f;
+	}
+	if (i == countof(r_waterfade) || realtime - f->seen > 0.5 || realtime < f->seen)
+	{	//wasn't visible, so it can just use whichever's best.
+		if (i == countof(r_waterfade))
+			f = old;
+		f->shader = batch->shader;
+		f->ent = batch->ent;
+		f->lightmap = batch->lightmap[0];
+		VectorCopy(plane->plane.normal, f->plane);
+		f->plane[3] = plane->plane.dist;
+		f->cur = best;
+		f->from = -1;
+		f->start = (best >= 0)?r_waterprobe[best].ready:0;
+	}
+	f->seen = realtime;
+	if (f->from >= 0 && realtime - f->start > 0.5)
+		f->from = -1;
+	if (best >= 0 && best != f->cur && (f->cur < 0 || realtime - f->start > 0.5))
+	{
+		f->from = f->cur;
+		f->start = realtime;
+		if (f->cur < 0 && !r_waterprobe[best].ready)
+			f->start = 0;	//map's only just started
+		f->cur = best;
+	}
+	if (f->cur >= 0)
+	{
+		r_waterprobe[f->cur].used = realtime;	//(so it doesn't get replaced)
+		*fade = bound(0, (realtime - f->start)*2, 1);
+	}
+	if (f->from >= 0)
+	{
+		r_waterprobe[f->from].used = realtime;
+		*from = f->from;
+	}
+	return f->cur;
+}
+void R_Water_SetupTrace(const r_waterplane_t *plane, int probe, int from, float fade, float x, float y, float w, float h)
+{
+	double f = WATERPROBE_FAR, n = WATERPROBE_NEAR;
+	VectorCopy(plane->plane.normal, r_water.trace[0]);
+	r_water.trace[0][3] = plane->plane.dist;
+	Vector4Set(r_water.trace[1], x, y, w, h);
+	Vector4Set(r_water.trace[2], r_refdef.m_projection_std[10], r_refdef.m_projection_std[14], r_water.depthokay, 0);
+	Vector4Set(r_water.trace[3], 0, 0, 0, WATERPROBE_SIZE);
+	Vector4Set(r_water.trace[4], -(f+n)/(f-n), -2*f*n/(f-n), WATERPROBE_FAR, 0);
+	Vector4Set(r_water.trace[5], 0, 0, 0, 1);
+	if (probe >= 0)
+	{
+		VectorCopy(r_waterprobe[probe].org, r_water.trace[3]);
+		r_water.trace[2][3] = (from >= 0)?1:fade;
+		if (from >= 0)
+		{
+			VectorCopy(r_waterprobe[from].org, r_water.trace[5]);
+			r_water.trace[5][3] = fade;
+		}
+	}
+}
 void R_Water_Begin(batch_t **world, batch_t **ents)
 {
 	int i, j, best;
@@ -3474,7 +3792,8 @@ void R_Water_Begin(batch_t **world, batch_t **ents)
 	r_water.visible = false;
 	r_water.refractview = -1;
 	r_water.numviews = 0;
-	r_water.grabbed = false;
+	r_water.grabbed = r_water.grabbeddepth = r_water.depthokay = false;
+	R_Water_CheckProbes();
 	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
 		return;
 	if (world)

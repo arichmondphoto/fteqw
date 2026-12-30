@@ -967,6 +967,13 @@ static void R_RenderScene (void)
 	r_refdef.flipcull = cull;
 	r_refdef.colourmask = colourmask;
 }
+
+//the view's already been set up, for GLBE_DrawWaterProbe
+void GLR_DrawWaterProbe(void)
+{
+	Surf_SetupFrame();
+	R_RenderScene();
+}
 /*generates a new modelview matrix, as well as vpn vectors*/
 static void R_MirrorMatrix(plane_t *plane)
 {

@@ -292,6 +292,8 @@ struct vk_rendertarg
 	image_t *mrtcopytexture[R_MAX_RENDERTARGETS-1];	//blitted to/from like copytexture.
 	unsigned int mrtneedsclear;	//bitmask of mrt attachments that couldn't be preloaded and need clearing once the pass has begun.
 	image_t *depthcopytexture;	//if set, the depth buffer is copied into this texture at VKBE_RT_End (VF_RT_DEPTH).
+	vk_image_t *probeimage, *probedepth;	//as above, for r_waterstyle 7
+	int probeface;
 
 	struct vk_rendertarg *prevtarg;
 };

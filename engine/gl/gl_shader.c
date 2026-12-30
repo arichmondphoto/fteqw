@@ -2444,6 +2444,7 @@ struct shader_field_names_s shader_unif_names[] =
 	/*viewer properties*/
 	{"v_eyepos",				SP_V_EYEPOS},	//eye pos in worldspace
 /**/{"w_fog",					SP_W_FOG},		//read by sys/fog.h
+	{"w_water",					SP_W_WATER},	//r_waterstyle 7
 	{"w_user",					SP_W_USER},		//set via VF_USERDATA
 
 	/*ent properties*/
@@ -6877,11 +6878,34 @@ qboolean Shader_IsReflectiveWater(shader_t *shader)
 qboolean Shader_HasWaterVariants(shader_t *shader)
 {	//(not if it's some mod's own)
 	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
-	return (shader->flags & SHADER_HASREFLECT) && prog && prog->name && !strcmp(prog->name, "altwater#REFLECT" WATER_REFLECT_ARGS);
+	return (shader->flags & SHADER_HASREFLECT) && prog && prog->name && (!strcmp(prog->name, "altwater#REFLECT" WATER_REFLECT_ARGS) || !strcmp(prog->name, "altwater#REFLECT#TRACED=1" WATER_REFLECT_ARGS));
 }
-shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen)
+//r_waterstyle 7. its own shader only gets used when it can't have a variant.
+qboolean Shader_IsTracedWater(shader_t *shader)
+{
+	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
+	return prog && prog->name && !strcmp(prog->name, "altwater#REFLECT#TRACED=1" WATER_REFLECT_ARGS);
+}
+shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen, qboolean trace)
 {
 	char script[1024];
+	if (trace)
+	{	//$reflection is a copy of the screen, $refractiondepth is its depth, and $ripplemap is the depth of the surroundings.
+		Q_snprintfz(script, sizeof(script),
+				"{\n"
+					"surfaceparm nodlight\n"
+					"surfaceparm nomarks\n"
+					"{\n"
+						"program altwater#TRACE%s" WATER_REFLECT_ARGS "\n"
+						"map $refraction\n"
+						"map $reflection\n"
+						"map $ripplemap\n"
+						"map $refractiondepth\n"
+					"}\n"
+					"surfaceparm hasdiffuse\n"
+				"}\n", screen?"#SCREEN":"");
+		return R_RegisterShader(va("water_trace_%s", screen?"screen":"view"), SUF_NONE, script);
+	}
 	Q_snprintfz(script, sizeof(script),
 			"{\n"
 				"surfaceparm nodlight\n"
@@ -6963,7 +6987,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 #endif
 #ifdef VKQUAKE
 	case QR_VULKAN:
-		if (wstyle > 3 && wstyle != 6)
+		if (wstyle > 3 && wstyle != 6 && wstyle != 7)
 			wstyle = 3;
 		break;
 #endif
@@ -7053,6 +7077,21 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 				"surfaceparm nomarks\n"
 				"{\n"
 					"program altwater#REFLECT" WATER_REFLECT_ARGS "\n"
+					"map $refraction\n"
+					"map $reflection\n"
+					"map $null\n"//$ripplemap
+					"map $null\n"//$refractiondepth
+				"}\n"
+				"surfaceparm hasdiffuse\n"
+			"}\n"
+		);
+	case 7:	//as 3, but without drawing the scene again
+		return (
+			"{\n"
+				"surfaceparm nodlight\n"
+				"surfaceparm nomarks\n"
+				"{\n"
+					"program altwater#REFLECT#TRACED=1" WATER_REFLECT_ARGS "\n"
 					"map $refraction\n"
 					"map $reflection\n"
 					"map $null\n"//$ripplemap

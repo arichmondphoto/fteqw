@@ -30,6 +30,8 @@ layout(std140, binding=0) uniform entityblock
 	float w_fogdensity;	float w_fogdepthbias;	 vec2 epad7;
 	vec4 w_volfogrect;		//gl_FragCoord.xy*xy+zw = 0-1 position in the fog grid's view
 	vec4 w_volfogslice;		//near, 1/log2(far/near), far, slices
+	vec4 w_water[6];		//r_waterstyle 7: the surface's plane; where the view is in the copy of the screen; projection z scale+bias, whether there's depth, strength of the surroundings;
+							//where they're from, size of each side; their projection z scale+bias, far; where the ones it's fading from are from, how much of the new ones
 };
 #define w_volfogactive (epad7.x > 0.5)
 #define w_volfogdebug (epad7.y > 0.5)	//r_fog_lit_debug 3: show the grid lookup instead of fog	//the fog grid (s_volfog) is valid for this view

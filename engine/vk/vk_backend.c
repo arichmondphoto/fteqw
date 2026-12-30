@@ -213,6 +213,7 @@ typedef struct
 	float w_fogdensity;		float w_fogdepthbias;	vec2_t pad7;	//pad7[0] = fog grid active (w_volfogactive)
 	vec4_t w_volfogrect;
 	vec4_t w_volfogslice;
+	vec4_t w_water[6];	//r_water.trace
 } vkcbuf_entity_t;
 
 enum 
@@ -286,6 +287,14 @@ typedef struct
 
 	texid_t tex_currentrender;
 	int currentrenderfmt;
+
+	//r_waterstyle 7
+	texid_t tex_currentdepth;
+	struct vk_rendertarg rt_waterprobe;
+	texid_t tex_waterprobe[WATERPROBES];		//pictures of the surroundings, 3 sides across and 2 down
+	texid_t tex_waterprobedepth[WATERPROBES];	//and their depth
+	texid_t tex_watersides;						//the one that's in use
+	qboolean watertrace;						//$reflection etc have other meanings. see Shader_WaterVariant
 
 	struct vk_rendertarg rt_reflection[8];	//these all get drawn before anything that uses them, so each surface needs its own.
 	struct vk_rendertarg rt_refraction[8];
@@ -1591,6 +1600,12 @@ void VKBE_ShutdownFramePools(struct vkframe *frame)
 	}
 }
 
+static void T_Gen_DestroyTexture(texid_t *tex)
+{
+	if (*tex && (*tex)->vkimage)
+		VK_DestroyTexture(*tex);	//(once it's not being used any more)
+	*tex = NULL;	//the images themselves are about to go too
+}
 void VKBE_WaterShutdown(void)
 {
 	unsigned int i;
@@ -1600,6 +1615,14 @@ void VKBE_WaterShutdown(void)
 		VKBE_RT_Gen(&shaderstate.rt_refraction[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
 	}
 	shaderstate.tex_refraction = NULL;
+	VKBE_RT_Gen(&shaderstate.rt_waterprobe, NULL, 0, 0, false, RT_IMAGEFLAGS);
+	for (i = 0; i < WATERPROBES; i++)
+	{
+		T_Gen_DestroyTexture(&shaderstate.tex_waterprobe[i]);
+		T_Gen_DestroyTexture(&shaderstate.tex_waterprobedepth[i]);
+	}
+	T_Gen_DestroyTexture(&shaderstate.tex_currentdepth);
+	R_Water_ForgetProbes();
 }
 
 void VKBE_Shutdown(void)
@@ -1713,12 +1736,18 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 		return shaderstate.currentshadowmap;
 
 	case T_GEN_REFLECTION:	//reflection image (mirror-as-fbo)
+		if (shaderstate.watertrace)
+			return shaderstate.tex_currentrender;
 		return &shaderstate.rt_reflection[shaderstate.waterview].q_colour;
 	case T_GEN_REFRACTION:	//refraction image (portal-as-fbo)
 		return shaderstate.tex_refraction;
 	case T_GEN_REFRACTIONDEPTH:	//refraction image (portal-as-fbo)
+		if (shaderstate.watertrace)
+			return r_water.depthokay?shaderstate.tex_currentdepth:r_whiteimage;
 		return &shaderstate.rt_refraction[shaderstate.refractview].q_depth;
 	case T_GEN_RIPPLEMAP:	//ripplemap image (water surface distortions-as-fbo)
+		if (shaderstate.watertrace)
+			return shaderstate.tex_watersides;
 		return shaderstate.tex_ripplemap;
 
 	case T_GEN_SOURCECOLOUR: //used for render-to-texture targets
@@ -1743,7 +1772,9 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 	return r_nulltex;
 }
 
-static void T_Gen_CurrentRender(void)
+static qboolean VKBE_RT_DepthFormatHasStencil(VkFormat fmt);
+static qboolean VKBE_RT_CopyDepth(VkCommandBuffer cbuf, struct vk_rendertarg *targ, vk_image_t *tex);
+static void T_Gen_CurrentRender(qboolean withdepth)
 {
 	//copies what's been drawn so far into $currentrender.
 	//this used to always copy from the swapchain's backbuffer, even when we were rendering into an offscreen target
@@ -1831,6 +1862,22 @@ static void T_Gen_CurrentRender(void)
 				srclayout,					VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 
 		img->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+
+	if (withdepth && !(rt->rpassflags & RP_MULTISAMPLE) && rt->depth.image)
+	{
+		if (!shaderstate.tex_currentdepth)
+			shaderstate.tex_currentdepth = Image_CreateTexture("***$currentdepth***", NULL, IF_CLAMP|IF_NEAREST|IF_NOMIPMAP);
+		if (shaderstate.tex_currentdepth->vkimage && (shaderstate.tex_currentdepth->vkimage->width != w || shaderstate.tex_currentdepth->vkimage->height != h))
+			VK_DestroyTexture(shaderstate.tex_currentdepth);
+		if (!shaderstate.tex_currentdepth->vkimage)
+		{
+			img = shaderstate.tex_currentdepth->vkimage = Z_Malloc(sizeof(*img));
+			*img = VK_CreateTexture2DArray(w, h, 1, 1, PTI_DEPTH24, PTI_2D, true, shaderstate.tex_currentdepth->ident);
+			VK_CreateSampler(shaderstate.tex_currentdepth->flags, img);
+			shaderstate.tex_currentdepth->status = TEX_LOADED;
+		}
+		r_water.depthokay = VKBE_RT_CopyDepth(rt->cbuf, rt, shaderstate.tex_currentdepth->vkimage);
 	}
 
 	vkCmdBeginRenderPass(rt->cbuf, &rt->restartinfo, VK_SUBPASS_CONTENTS_INLINE);
@@ -3487,7 +3534,7 @@ static void BE_DrawMeshChain_Internal(void)
 	}
 
 	if (altshader->flags & SHADER_HASCURRENTRENDER)
-		T_Gen_CurrentRender();	//requires lots of pass-related work...
+		T_Gen_CurrentRender(false);	//requires lots of pass-related work...
 
 	//if this flag is set, then we have to generate our own arrays. to avoid processing extra verticies this may require that we re-pack the verts
 	if (shaderstate.meshlist[0]->xyz2_array)// && !altshader->prog)
@@ -4862,6 +4909,7 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 	}
 	Vector4Copy(shaderstate.volfog_rect, cbe->w_volfogrect);
 	Vector4Copy(shaderstate.volfog_slice, cbe->w_volfogslice);
+	memcpy(cbe->w_water, r_water.trace, sizeof(cbe->w_water));
 
 	memcpy(VKBE_AllocateStreamingSpace(DB_UBO, (sizeof(*cbe) + 0x0ff) & ~0xff, &shaderstate.ubo_entity.buffer, &shaderstate.ubo_entity.offset), cbe, sizeof(*cbe));
 	shaderstate.ubo_entity.range = sizeof(*cbe);
@@ -5597,6 +5645,7 @@ static qboolean VKBE_RT_CopyDepth(VkCommandBuffer cbuf, struct vk_rendertarg *ta
 	return true;
 }
 
+static void BE_CopyWaterProbe(struct vk_rendertarg *rt, vk_image_t *image, vk_image_t *depth, int face);
 void VKBE_RT_Begin(struct vk_rendertarg *targ)
 {
 	if (vk.rendertarg == targ)
@@ -5736,6 +5785,8 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 				VKBE_RT_CopyTexture(targ->cbuf, targ, targ->mrtcolour[m].image, targ->mrtcopytexture[m]->vkimage, true);
 		if (targ->depthcopytexture)
 			VKBE_RT_CopyDepth(targ->cbuf, targ, targ->depthcopytexture->vkimage);
+		if (targ->probeimage)
+			BE_CopyWaterProbe(targ, targ->probeimage, targ->probedepth, targ->probeface);
 	}
 	VK_Prof_EndCBuf(targ->cbuf);
 	vkEndCommandBuffer(targ->cbuf);
@@ -5766,6 +5817,114 @@ static void BE_WaterView(struct vk_rendertarg *rt, float scale, batch_t *batch, 
 	r_refdef.vrect = ovrect;
 	r_refdef.pxrect = oprect;
 }
+//copies what's just been drawn, and its depth, to that side's part of the textures.
+//must be in the render target's own command buffer, outside of any pass.
+static void BE_CopyWaterProbe(struct vk_rendertarg *rt, vk_image_t *image, vk_image_t *depth, int face)
+{
+	VkImageCopy region;
+	VkImageMemoryBarrier b[2];
+	VkImageAspectFlags depthaspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+	int i;
+	if (VKBE_RT_DepthFormatHasStencil(vk.depthformat))
+		depthaspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
+
+	set_image_layout(rt->cbuf, rt->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT);
+	set_image_layout(rt->cbuf, rt->depth.image, depthaspect,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+	memset(b, 0, sizeof(b));
+	for (i = 0; i < 2; i++)
+	{
+		vk_image_t *img = i?depth:image;
+		b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		b[i].srcQueueFamilyIndex = b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		b[i].image = img->image;
+		b[i].oldLayout = img->layout;
+		b[i].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		b[i].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		b[i].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		b[i].subresourceRange.aspectMask = i?depthaspect:VK_IMAGE_ASPECT_COLOR_BIT;
+		b[i].subresourceRange.levelCount = 1;
+		b[i].subresourceRange.layerCount = 1;
+	}
+	vkCmdPipelineBarrier(rt->cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 2, b);
+
+	memset(&region, 0, sizeof(region));
+	region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	region.srcSubresource.layerCount = region.dstSubresource.layerCount = 1;
+	region.dstOffset.x = (face%3)*WATERPROBE_SIZE;
+	region.dstOffset.y = (face/3)*WATERPROBE_SIZE;
+	region.extent.width = region.extent.height = WATERPROBE_SIZE;
+	region.extent.depth = 1;
+	vkCmdCopyImage(rt->cbuf, rt->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+	region.srcSubresource.aspectMask = region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	vkCmdCopyImage(rt->cbuf, rt->depth.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+	for (i = 0; i < 2; i++)
+	{
+		b[i].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		b[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		b[i].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		b[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	}
+	vkCmdPipelineBarrier(rt->cbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 2, b);
+	image->layout = depth->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+	set_image_layout(rt->cbuf, rt->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+	set_image_layout(rt->cbuf, rt->depth.image, depthaspect,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,		VK_ACCESS_TRANSFER_READ_BIT,					VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,	VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT);
+}
+//draws one side of the surroundings, for r_waterstyle 7
+static void BE_DrawWaterProbe(int probe, int face)
+{
+	refdef_t oldrefdef = r_refdef;
+	struct vk_rendertarg *rt = &shaderstate.rt_waterprobe;
+	texid_t *tex = &shaderstate.tex_waterprobe[probe], *depth = &shaderstate.tex_waterprobedepth[probe];
+
+	if (!*tex)
+		*tex = Image_CreateTexture(va("***waterprobe%i***", probe), NULL, IF_CLAMP|IF_NOMIPMAP);
+	if (!(*tex)->vkimage)
+	{
+		(*tex)->vkimage = Z_Malloc(sizeof(*(*tex)->vkimage));
+		*(*tex)->vkimage = VK_CreateTexture2DArray(WATERPROBE_SIZE*3, WATERPROBE_SIZE*2, 1, 1, -(int)vk.backbufformat, PTI_2D, false, (*tex)->ident);
+		VK_CreateSampler((*tex)->flags, (*tex)->vkimage);
+		(*tex)->status = TEX_LOADED;
+	}
+	if (!*depth)
+		*depth = Image_CreateTexture(va("***waterprobedepth%i***", probe), NULL, IF_CLAMP|IF_NEAREST|IF_NOMIPMAP);
+	if (!(*depth)->vkimage)
+	{
+		(*depth)->vkimage = Z_Malloc(sizeof(*(*depth)->vkimage));
+		*(*depth)->vkimage = VK_CreateTexture2DArray(WATERPROBE_SIZE*3, WATERPROBE_SIZE*2, 1, 1, PTI_DEPTH24, PTI_2D, true, (*depth)->ident);
+		VK_CreateSampler((*depth)->flags, (*depth)->vkimage);
+		(*depth)->status = TEX_LOADED;
+	}
+
+	r_refdef.vrect.x = r_refdef.vrect.y = 0;
+	r_refdef.vrect.width = r_refdef.vrect.height = WATERPROBE_SIZE;
+	VKBE_RT_Gen(rt, NULL, WATERPROBE_SIZE, WATERPROBE_SIZE, true, RT_IMAGEFLAGS);
+	rt->nested = true;
+	VKBE_RT_Begin(rt);
+	R_Water_ProbeView(probe, face, false);
+	VKBE_SelectEntity(&r_worldentity);
+	Surf_SetupFrame();
+	Surf_DrawWorld();
+	rt->probeimage = (*tex)->vkimage;
+	rt->probedepth = (*depth)->vkimage;
+	rt->probeface = face;
+	VKBE_RT_End(rt);
+	rt->probeimage = NULL;
+
+	r_refdef = oldrefdef;
+	AngleVectors(r_refdef.viewangles, vpn, vright, vup);
+	VectorCopy(r_refdef.vieworg, r_origin);
+}
 //see R_Water_Begin. draws the batch itself.
 static void BE_SubmitWater(batch_t *batch)
 {
@@ -5778,6 +5937,8 @@ static void BE_SubmitWater(batch_t *batch)
 	qboolean variant = Shader_HasWaterVariants(bs);
 	qboolean screen = variant && plane && plane->screen;
 	qboolean reflect = (bs->flags & SHADER_HASREFLECT) && plane && plane->reflect;
+	qboolean trace = variant && plane && plane->visible && Shader_IsTracedWater(bs);
+	texnums_t skin;
 
 	if (!plane)
 		return;	//facing away, so it'd get culled anyway.
@@ -5796,12 +5957,38 @@ static void BE_SubmitWater(batch_t *batch)
 		}
 		shaderstate.waterview = plane->view;
 	}
+	if (trace)
+	{
+		int i, f, from;
+		float fade;
+		int probe = R_Water_FindProbe(batch, plane, &from, &fade);
+		while (R_Water_NextProbeFace(&i, &f))
+			BE_DrawWaterProbe(i, f);
+		if (probe < 0)
+			probe = R_Water_FindProbe(batch, plane, &from, &fade);
+		if (!r_water.grabbeddepth)
+		{
+			r_water.grabbed = r_water.grabbeddepth = true;
+			T_Gen_CurrentRender(true);
+		}
+		if (batch->skin)
+			skin = *batch->skin;
+		else if (bs->defaulttextures)
+			skin = bs->defaulttextures[bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0];
+		else
+			memset(&skin, 0, sizeof(skin));
+		skin.specular = (probe>=0)?shaderstate.tex_waterprobe[probe]:r_blackimage;
+		skin.upperoverlay = (from>=0)?shaderstate.tex_waterprobe[from]:skin.specular;
+		shaderstate.tex_watersides = (probe>=0)?shaderstate.tex_waterprobedepth[probe]:r_whiteimage;
+		skin.loweroverlay = (from>=0)?shaderstate.tex_waterprobedepth[from]:shaderstate.tex_watersides;
+		R_Water_SetupTrace(plane, probe, from, fade, (float)r_refdef.pxrect.x/vk.rendertarg->width, (float)r_refdef.pxrect.y/vk.rendertarg->height, (float)r_refdef.pxrect.width/vk.rendertarg->width, (float)r_refdef.pxrect.height/vk.rendertarg->height);
+	}
 	if (screen)
 	{
 		if (!r_water.grabbed)
 		{
 			r_water.grabbed = true;
-			T_Gen_CurrentRender();
+			T_Gen_CurrentRender(false);
 		}
 		shaderstate.tex_refraction = shaderstate.tex_currentrender;
 	}
@@ -5822,9 +6009,16 @@ static void BE_SubmitWater(batch_t *batch)
 	{
 		if (!batch->skin && bs->defaulttextures)
 			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
-		batch->shader = Shader_WaterVariant(reflect, screen);
+		batch->shader = Shader_WaterVariant(reflect, screen, trace);
+	}
+	if (trace)
+	{
+		batch->skin = &skin;
+		shaderstate.watertrace = true;
+		shaderstate.curentity = NULL;	//so that it generates new uniforms
 	}
 	VKBE_SubmitBatch(batch);
+	shaderstate.watertrace = false;
 	batch->shader = bs;
 	batch->skin = oskin;
 }
@@ -5894,7 +6088,7 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		else
 		{
 			R_DrawPortal(batch, cl.worldmodel->batches, NULL, 3);
-			T_Gen_CurrentRender();
+			T_Gen_CurrentRender(false);
 			shaderstate.tex_refraction = shaderstate.tex_currentrender;
 		}
 	}

@@ -2982,6 +2982,9 @@ void BE_GenModelBatches(batch_t **batches, const dlight_t *dl, unsigned int bemo
 		if (worldpvs && !cl.worldmodel->funcs.EdictInFatPVS(cl.worldmodel, &ent->pvscache, worldpvs, worldareas))
 			continue;
 
+		if ((r_refdef.flags & RDF_FIXTURESONLY) && ent->keynum && !(ent->rtype == RT_MODEL && ent->model && (ent->model->type == mod_brush || (ent->model->engineflags & MDLF_FLAME))))
+			continue;	//(static entities have no number)
+
 		switch(ent->rtype)
 		{
 		case RT_MODEL:
