@@ -285,11 +285,13 @@ typedef struct
 	vk_poolmem_t staticbufmem;
 
 	texid_t tex_currentrender;
+	int currentrenderfmt;
 
 	struct vk_rendertarg rt_reflection[8];	//these all get drawn before anything that uses them, so each surface needs its own.
 	struct vk_rendertarg rt_refraction[8];
 	unsigned int waterview;		//the ones that the current surface uses.
 	unsigned int numwaterviews;	//how many have been used so far this frame.
+	unsigned int refractview;	//as waterview, but for what's below the surface.
 	texid_t tex_refraction;	//separate from rt_reflection, because $reasons
 	texid_t tex_ssao;		//current view's ambient occlusion (NULL when inactive, which gives r_nossaoimage)
 	qboolean volfog_active;	//current view's fog goes through the froxel grid (lit/volumetric fog)
@@ -1715,7 +1717,7 @@ static texid_t SelectPassTexture(const shaderpass_t *pass)
 	case T_GEN_REFRACTION:	//refraction image (portal-as-fbo)
 		return shaderstate.tex_refraction;
 	case T_GEN_REFRACTIONDEPTH:	//refraction image (portal-as-fbo)
-		return &shaderstate.rt_refraction[shaderstate.waterview].q_depth;
+		return &shaderstate.rt_refraction[shaderstate.refractview].q_depth;
 	case T_GEN_RIPPLEMAP:	//ripplemap image (water surface distortions-as-fbo)
 		return shaderstate.tex_ripplemap;
 
@@ -1754,17 +1756,21 @@ static void T_Gen_CurrentRender(void)
 	VkAccessFlags srcaccess;
 	VkPipelineStageFlags srcstage;
 	uint32_t w = rt->width?rt->width:vid.fbpwidth, h = rt->height?rt->height:vid.fbpheight;
+	int fmt = (rt->rpassflags & RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
 	/*gah... I pitty the gl drivers*/
 	if (!shaderstate.tex_currentrender)
+		shaderstate.tex_currentrender = Image_CreateTexture("***$currentrender***", NULL, IF_CLAMP);
+	if (shaderstate.tex_currentrender->vkimage && (shaderstate.tex_currentrender->vkimage->width != w || shaderstate.tex_currentrender->vkimage->height != h || shaderstate.currentrenderfmt != fmt))
+		VK_DestroyTexture(shaderstate.tex_currentrender);	//(once it's not being used any more)
+	if (!shaderstate.tex_currentrender->vkimage)
 	{
-		shaderstate.tex_currentrender = Image_CreateTexture("***$currentrender***", NULL, 0);
+		shaderstate.currentrenderfmt = fmt;
 		shaderstate.tex_currentrender->vkimage = Z_Malloc(sizeof(*shaderstate.tex_currentrender->vkimage));
 	}
 	img = shaderstate.tex_currentrender->vkimage;
 	if (img->width != w || img->height != h)
 	{
-		//FIXME: free the old image when its safe to do so.
-		*img = VK_CreateTexture2DArray(w, h, 1, 1, -vk.backbufformat, PTI_2D, false, shaderstate.tex_currentrender->ident);
+		*img = VK_CreateTexture2DArray(w, h, 1, 1, -fmt, PTI_2D, false, shaderstate.tex_currentrender->ident);
 
 		if (!img->sampler)
 			VK_CreateSampler(shaderstate.tex_currentrender->flags, img);
@@ -5742,6 +5748,86 @@ void VKBE_RT_End(struct vk_rendertarg *targ)
 	VKBE_SelectMode(shaderstate.mode);
 }
 
+static void BE_WaterView(struct vk_rendertarg *rt, float scale, batch_t *batch, int portaltype)
+{
+	vrect_t ovrect = r_refdef.vrect;
+	pxrect_t oprect = r_refdef.pxrect;
+
+	r_refdef.vrect.x = 0;
+	r_refdef.vrect.y = 0;
+	r_refdef.vrect.width = max(1, vid.fbpwidth*scale);	//real pixels (the virtual size is the hud's, which is a lot smaller)
+	r_refdef.vrect.height = max(1, vid.fbpheight*scale);
+	VKBE_RT_Gen(rt, NULL, r_refdef.vrect.width, r_refdef.vrect.height, true, RT_IMAGEFLAGS);
+	rt->nested = true;
+	VKBE_RT_Begin(rt);
+	R_DrawPortal(batch, cl.worldmodel->batches, NULL, portaltype);
+	VKBE_RT_End(rt);
+
+	r_refdef.vrect = ovrect;
+	r_refdef.pxrect = oprect;
+}
+//see R_Water_Begin. draws the batch itself.
+static void BE_SubmitWater(batch_t *batch)
+{
+	r_waterplane_t *plane = R_Water_Find(batch);
+	shader_t *bs = batch->shader;
+	texnums_t *oskin = batch->skin;
+	int oldbem = shaderstate.mode;
+	float oldil = shaderstate.identitylighting;
+	//only the usual reflective water has variants.
+	qboolean variant = Shader_HasWaterVariants(bs);
+	qboolean screen = variant && r_water.screen;
+	qboolean reflect = (bs->flags & SHADER_HASREFLECT) && plane && plane->reflect;
+
+	if (!plane)
+		return;	//facing away, so it'd get culled anyway.
+	if (!plane->visible && !(bs->flags & SHADER_HASRIPPLEMAP))
+		variant = screen = true;	//it's behind something, as far as we can tell. so don't go to any trouble.
+	if ((bs->flags & SHADER_HASREFLECT) && !variant)
+		reflect = true;	//can't do without.
+
+	if (reflect)
+	{
+		if (plane->view < 0)
+		{
+			plane->view = min(r_water.numviews, countof(shaderstate.rt_reflection)-1);	//(mods' own shaders can go over the limit)
+			r_water.numviews++;
+			BE_WaterView(&shaderstate.rt_reflection[plane->view], bs->portalfboscale, batch, 1);
+		}
+		shaderstate.waterview = plane->view;
+	}
+	if (screen)
+	{
+		if (!r_water.grabbed)
+		{
+			r_water.grabbed = true;
+			T_Gen_CurrentRender();
+		}
+		shaderstate.tex_refraction = shaderstate.tex_currentrender;
+	}
+	else
+	{
+		if (r_water.refractview < 0)
+		{
+			r_water.refractview = 0;
+			BE_WaterView(&shaderstate.rt_refraction[r_water.refractview], 0.5, batch, 4);	//a little blurry, but so is water.
+		}
+		shaderstate.refractview = r_water.refractview;
+		shaderstate.tex_refraction = &shaderstate.rt_refraction[r_water.refractview].q_colour;
+	}
+	VKBE_SelectMode(oldbem);
+	shaderstate.identitylighting = oldil;
+
+	if (variant)
+	{
+		if (!batch->skin && bs->defaulttextures)
+			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
+		batch->shader = Shader_WaterVariant(reflect, screen);
+	}
+	VKBE_SubmitBatch(batch);
+	batch->shader = bs;
+	batch->skin = oskin;
+}
 static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 {
 	float oldil;
@@ -5754,17 +5840,16 @@ static qboolean BE_GenerateRefraction(batch_t *batch, shader_t *bs)
 		return false;
 	if (shaderstate.mode != BEM_STANDARD && shaderstate.mode != BEM_DEPTHDARK)
 		return false;
-	if (batch->ent == &r_worldentity && Shader_IsReflectiveWater(bs))
-	{	//don't waste time (or one of our images) on water that's facing away from us, as it'll get culled.
-		mesh_t *mesh = batch->mesh[batch->firstmesh];
-		if (mesh->xyz_array && mesh->normals_array && DotProduct(r_refdef.vieworg, mesh->normals_array[0])-DotProduct(mesh->xyz_array[0], mesh->normals_array[0]) < -r_refdef.mindist)
-			return false;
+	if (Shader_IsReflectiveWater(bs) && cl.worldmodel && r_refdef.scenevis)
+	{
+		BE_SubmitWater(batch);
+		return false;	//already drawn
 	}
 	oldbem = shaderstate.mode;
 	oldil = shaderstate.identitylighting;
 //	targ = vk.rendertarg;
 
-	shaderstate.waterview = min(shaderstate.numwaterviews, countof(shaderstate.rt_refraction)-1);
+	shaderstate.waterview = shaderstate.refractview = min(shaderstate.numwaterviews, countof(shaderstate.rt_refraction)-1);
 	shaderstate.numwaterviews++;
 
 	if (bs->flags & SHADER_HASREFLECT)
@@ -6094,7 +6179,7 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 			return;
 	}
 	//if we're behind it, then also don't draw anything. for our purposes, behind is when the entire near clipplane is behind.
-	if (DotProduct(r_refdef.vieworg, plane.normal)-plane.dist < -r_refdef.mindist)
+	if (portaltype != 4 && DotProduct(r_refdef.vieworg, plane.normal)-plane.dist < -r_refdef.mindist)
 		return;
 
 	TRACE(("R_DrawPortal: portal type %i\n", portaltype));
@@ -6119,28 +6204,9 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 		if (Shader_IsReflectiveWater(batch->shader) && cl.worldmodel && cl.worldmodel->funcs.ClusterPVS && !r_novis.ival)
 		{	//one point isn't enough to see everything that should be reflected, and any missing walls would show what's behind them.
 			//so use what's visible from the viewer and from each part of the surface.
-			int clust, j;
-			vec3_t point;
 			newvis.buffer = alloca(newvis.buffersize=cl.worldmodel->pvsbytes);
-			clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, oldrefdef.vieworg, NULL);
-			if (clust >= 0)
-			{
-				r_refdef.forcevis = true;
-				r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_REPLACE);
-				for (i = batch->firstmesh; i < batch->meshes; i++)
-				{
-					if (!batch->mesh[i]->xyz_array || !batch->mesh[i]->numvertexes)
-						continue;
-					VectorClear(point);
-					for (j = 0; j < batch->mesh[i]->numvertexes; j++)
-						VectorAdd(point, batch->mesh[i]->xyz_array[j], point);
-					VectorScale(point, 1.0f/batch->mesh[i]->numvertexes, point);
-					VectorMA(point, 0.1, plane.normal, point);	//on the viewer's side of it.
-					clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, point, NULL);
-					if (clust >= 0)
-						r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
-				}
-			}
+			r_refdef.forcedvis = R_Water_Vis(oldrefdef.vieworg, R_Water_Find(batch), 0.1, &newvis);
+			r_refdef.forcevis = !!r_refdef.forcedvis;
 		}
 		break;
 	
@@ -6188,6 +6254,19 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
 			}
 //			memset(newvis, 0xff, pvsbytes);
+		}
+		Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
+		break;
+
+	case 4:	/*what's below all of the water: the normal view, just without any water in it*/
+		r_refdef.externalview = oldrefdef.externalview;
+		r_refdef.globalfog.density = 0;
+		VectorCopy(r_origin, r_refdef.pvsorigin);
+		if (cl.worldmodel && cl.worldmodel->funcs.ClusterPVS && !r_novis.ival)
+		{
+			newvis.buffer = alloca(newvis.buffersize=cl.worldmodel->pvsbytes);
+			r_refdef.forcedvis = R_Water_Vis(oldrefdef.vieworg, NULL, -1, &newvis);
+			r_refdef.forcevis = !!r_refdef.forcedvis;
 		}
 		Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
 		break;
@@ -6303,7 +6382,15 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 	}
 */	//fixme: we can probably scissor a smaller frusum
 	R_SetFrustum (r_refdef.m_projection_std, vmat);
-	if (r_refdef.frustum_numplanes < MAXFRUSTUMPLANES)
+	if (portaltype == 4)
+		R_Water_Frustum(r_refdef.m_projection_std, vmat, r_water.mins, r_water.maxs);
+	else if (portaltype == 1 && !oldrefdef.recurse && Shader_IsReflectiveWater(batch->shader))
+	{	//(it's in the same part of the screen as the surface itself)
+		r_waterplane_t *w = R_Water_Find(batch);
+		if (w)
+			R_Water_Frustum(r_refdef.m_projection_std, vmat, w->mins, w->maxs);
+	}
+	if (portaltype != 4 && r_refdef.frustum_numplanes < MAXFRUSTUMPLANES)
 	{
 		extern int SignbitsForPlane (mplane_t *out);
 		mplane_t fp;
@@ -8697,7 +8784,8 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 			}
 			VKBE_SelectMode(BEM_STANDARD);
 
-			
+			if (!r_refdef.recurse)
+				R_Water_Begin(worldbatches, batches);
 			VKBE_SubmitMeshes(worldbatches, batches, SHADER_SORT_PORTAL, SHADER_SORT_SEETHROUGH+1);
 			RSpeedEnd(RSPEED_OPAQUE);
 

@@ -771,6 +771,38 @@ void Shader_DefaultBSPQ1		(struct shaderparsestate_s *ps, const char *shortname,
 void Shader_DefaultBSPQ2		(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultWaterShader	(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 qboolean Shader_IsReflectiveWater	(shader_t *shader);
+qboolean Shader_HasWaterVariants	(shader_t *shader);
+shader_t *Shader_WaterVariant	(qboolean reflect, qboolean screen);
+
+#define WATERREFLECTIONS 3	//the most reflections of water to draw per frame. (each draws the whole scene again)
+typedef struct
+{
+	plane_t plane;
+	float score;
+	qboolean visible;
+	qboolean canreflect;
+	qboolean reflect;	//gets one
+	int view;			//the renderer's image for its reflection, or -1 if that's not been drawn yet
+	float mins[2], maxs[2];	//how much of the screen it covers, -1 to 1. reflections don't need any more than that.
+} r_waterplane_t;
+typedef struct
+{
+	r_waterplane_t plane[128];	//different heights and angles
+	int numplanes;
+	struct {batch_t *batch; int plane;} batch[512];
+	int numbatches;
+	qboolean screen;	//what's below the surfaces has been drawn already, so a copy of the screen will do.
+	qboolean grabbed;	//the renderer's got that copy
+	qboolean visible;	//there's some in view. (the rest might as well use a copy of the screen, whether that's right or not)
+	float mins[2], maxs[2];	//how much of the screen all of it covers
+	int numviews;		//how many reflections have been drawn
+	int refractview;	//otherwise, the renderer's image of that (shared by all of them), or -1 if it's not been drawn yet
+} r_water_t;
+extern r_water_t r_water;
+void R_Water_Begin(batch_t **world, batch_t **ents);
+r_waterplane_t *R_Water_Find(const batch_t *batch);
+void R_Water_Frustum(const float *proj, const float *view, const float *mins, const float *maxs);
+qbyte *R_Water_Vis(const vec3_t vieworg, const r_waterplane_t *plane, float ofs, pvsbuffer_t *buf);
 void R_SMAA_LoadImages				(void);
 void Shader_DefaultSkybox		(struct shaderparsestate_s *ps, const char *shortname, const void *args);
 void Shader_DefaultCinematic	(struct shaderparsestate_s *ps, const char *shortname, const void *args);

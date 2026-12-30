@@ -220,6 +220,9 @@ struct mtlbinding
 	uint32_t passwidth, passheight;
 	MTLPixelFormat passcolour[MTL_MAXCOLOUR], passdepth;
 	unsigned int passnumcolour, passsamples;
+	VkViewport viewport;	//these outlast the pass that they were set in
+	VkRect2D scissor;
+	bool hasviewport, hasscissor;
 
 	//what the encoder currently has set, so we only send changes. (cleared for each new encoder)
 	__unsafe_unretained FTEPipeline *pipe, *cpipe;
@@ -1450,6 +1453,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_BeginCommandBuffer(VkCommandBuffer cbu
 	c->pipe = c->cpipe = nil;
 	c->cset = nil;
 	c->pushsize = 0;
+	c->hasviewport = c->hasscissor = false;
 	c->timed = nil;
 	return c->cb?VK_SUCCESS:VK_ERROR_OUT_OF_DEVICE_MEMORY;
 }
@@ -1576,6 +1580,8 @@ static MTLLoadAction MTL_Load(VkAttachmentLoadOp op)
 {
 	return (op == VK_ATTACHMENT_LOAD_OP_LOAD)?MTLLoadActionLoad:(op == VK_ATTACHMENT_LOAD_OP_CLEAR)?MTLLoadActionClear:MTLLoadActionDontCare;
 }
+static VKAPI_ATTR void VKAPI_CALL MTL_CmdSetViewport(VkCommandBuffer cbuf, uint32_t first, uint32_t num, const VkViewport *v);
+static VKAPI_ATTR void VKAPI_CALL MTL_CmdSetScissor(VkCommandBuffer cbuf, uint32_t first, uint32_t num, const VkRect2D *r);
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdBeginRenderPass(VkCommandBuffer cbuf, const VkRenderPassBeginInfo *info, VkSubpassContents contents)
 {
 	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
@@ -1650,6 +1656,11 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdBeginRenderPass(VkCommandBuffer cbuf, c
 		c->re = [c->cb renderCommandEncoderWithDescriptor:d];
 	}
 	MTL_ForgetState(c);
+	//vulkan keeps these from one pass to the next (eg: when a pass was only interrupted to copy the screen).
+	if (c->hasviewport)
+		MTL_CmdSetViewport(cbuf, 0, 1, &c->viewport);
+	if (c->hasscissor)
+		MTL_CmdSetScissor(cbuf, 0, 1, &c->scissor);
 }
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdEndRenderPass(VkCommandBuffer cbuf)
 {
@@ -1669,6 +1680,8 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdSetViewport(VkCommandBuffer cbuf, uint3
 {
 	__unsafe_unretained FTECmd *c = H2O(FTECmd, cbuf);
 	MTLViewport m = {v->x, v->y, v->width, v->height, v->minDepth, v->maxDepth};
+	c->viewport = *v;
+	c->hasviewport = true;
 	[c->re setViewport:m];
 }
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdSetScissor(VkCommandBuffer cbuf, uint32_t first, uint32_t num, const VkRect2D *r)
@@ -1677,6 +1690,8 @@ static VKAPI_ATTR void VKAPI_CALL MTL_CmdSetScissor(VkCommandBuffer cbuf, uint32
 	int64_t x1 = bound(0, (int64_t)r->offset.x, (int64_t)c->passwidth), y1 = bound(0, (int64_t)r->offset.y, (int64_t)c->passheight);
 	int64_t x2 = bound(x1, (int64_t)r->offset.x + r->extent.width, (int64_t)c->passwidth), y2 = bound(y1, (int64_t)r->offset.y + r->extent.height, (int64_t)c->passheight);
 	MTLScissorRect m = {(NSUInteger)x1, (NSUInteger)y1, (NSUInteger)(x2-x1), (NSUInteger)(y2-y1)};
+	c->scissor = *r;
+	c->hasscissor = true;
 	[c->re setScissorRect:m];
 }
 static VKAPI_ATTR void VKAPI_CALL MTL_CmdBindIndexBuffer(VkCommandBuffer cbuf, VkBuffer buf, VkDeviceSize offset, VkIndexType type)

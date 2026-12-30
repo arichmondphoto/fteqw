@@ -160,7 +160,9 @@ void main (void)
 #endif
 
 	//what's underwater is drawn without any fog, so give it the surface's.
+#ifndef SCREEN	//(unless it's a copy of the screen, which already has fog)
 	refr = fog3(refr);
+#endif
 
 	//reflection/diffuse
 #ifdef REFLECT	//(this has its own fog already)

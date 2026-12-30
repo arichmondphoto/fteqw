@@ -2964,6 +2964,479 @@ cvar_t r_temporalscenecache					= CVARAFD ("r_temporalscenecache", "", "r_scenec
 cvar_t r_temporalscenecache					= CVARAFD ("r_temporalscenecache", "", "r_scenecache", CVAR_NOSET, "Controls whether to generate+reuse a scene cache over multiple frames. This is generated on a separate thread to avoid any associated costs. This can significantly boost framerates on complex maps, but can also stress the gpu more (performance tradeoff that varies per map). An outdated cache may be used if the cache takes too long to build (eg: lightmap animations), which could cause the odd glitch when moving fast (but retain more consistent framerates - another tradeoff).\n0: Tranditional quake rendering.\n1: Generate+Use the scene cache.");
 #endif
 
+#if defined(GLQUAKE) || defined(VKQUAKE)
+/*
+reflective (and see-through) water. each reflection draws the whole scene again, which is far too slow for maps with lots of pools and waterfalls. so:
+batches of water at the same height and angle share a reflection, water that can't be seen from here doesn't get one, and only the most noticeable few do otherwise.
+what's below the surface has (usually) been drawn already, so it can come from a copy of the screen.
+*/
+r_water_t r_water;
+
+#define WATERSTATES 256
+static struct
+{	//how much of each batch can be seen, averaged over a few frames.
+	const void *key1, *key2;
+	double time;	//last updated
+	float vis;		//0-1
+	float score;	//how much of the screen it takes up, and how reflective it is from here.
+} r_waterstate[WATERSTATES];
+static plane_t r_waterlast[WATERREFLECTIONS];	//what got reflections last frame.
+static int r_numwaterlast;
+
+static void R_Water_ToWorld(const entity_t *ent, const vec3_t in, vec3_t out, qboolean direction)
+{
+	int i;
+	if (ent == &r_worldentity)
+		VectorCopy(in, out);
+	else for (i = 0; i < 3; i++)
+		out[i] = in[0]*ent->axis[0][i] + in[1]*ent->axis[1][i] + in[2]*ent->axis[2][i] + (direction?0:ent->origin[i]);
+}
+static float R_Water_Random(void)
+{
+	return (rand()&0x7fff) * (1.0f/0x7fff);
+}
+static qboolean R_Water_MeshCentre(const batch_t *b, const mesh_t *mesh, float ofs, vec3_t out)
+{
+	int i;
+	vec3_t c, n = {0,0,1};
+	if (!mesh->xyz_array || !mesh->numvertexes)
+		return false;
+	VectorClear(c);
+	for (i = 0; i < mesh->numvertexes; i++)
+		VectorAdd(c, mesh->xyz_array[i], c);
+	VectorScale(c, 1.0f/mesh->numvertexes, c);
+	if (mesh->normals_array)
+		VectorCopy(mesh->normals_array[0], n);
+	VectorMA(c, ofs, n, c);
+	R_Water_ToWorld(b->ent, c, out, false);
+	return true;
+}
+//picks some random spot on the surface. returns the area that it stands for.
+static float R_Water_Spot(const batch_t *b, vec3_t out)
+{
+	int nummeshes = b->meshes - b->firstmesh, i;
+	const mesh_t *mesh = b->mesh[b->firstmesh + (rand() % nummeshes)];
+	vec3_t e1, e2, n, p;
+	float s, t, scale;
+	const float *v0, *v1, *v2;
+	if (!mesh->xyz_array || mesh->numvertexes < 3)
+		return 0;
+	i = rand() % (mesh->numvertexes-2);
+	if (b->ent == &r_worldentity)
+		v0 = mesh->xyz_array[0];	//each mesh is one convex polygon
+	else
+		v0 = mesh->xyz_array[i];	//lots of polygons merged into one, but most neighbouring verts are part of the same one.
+	v1 = mesh->xyz_array[i+1];
+	v2 = mesh->xyz_array[i+2];
+	s = R_Water_Random();
+	t = R_Water_Random();
+	if (s + t > 1)
+	{
+		s = 1-s;
+		t = 1-t;
+	}
+	VectorSubtract(v1, v0, e1);
+	VectorSubtract(v2, v0, e2);
+	CrossProduct(e1, e2, n);
+	scale = 0.5f * (mesh->numvertexes-2) * nummeshes;
+	VectorMA(v0, s, e1, p);
+	VectorMA(p, t, e2, p);
+	R_Water_ToWorld(b->ent, p, out, false);
+	return VectorLength(n) * scale;
+}
+
+static float R_Water_Reflectivity(float c)
+{	//(more at low angles)
+	return 0.05 + 0.9*(1-c)*(1-c)*(1-c);
+}
+//looks in a random direction. if the water's plane is there, returns whether the batch covers it.
+static qboolean R_Water_Look(const batch_t *b, const plane_t *plane, vec3_t out, float *c)
+{
+	vec3_t dir, e, d, x;
+	float sx = (R_Water_Random()*2-1) / r_refdef.m_projection_std[0];
+	float sy = (R_Water_Random()*2-1) / r_refdef.m_projection_std[5];
+	float t, s;
+	unsigned int m;
+	int i, sides;
+	VectorMA(vpn, sx, vright, dir);
+	VectorMA(dir, sy, vup, dir);
+	VectorNormalize(dir);
+	t = DotProduct(dir, plane->normal);
+	if (fabs(t) < 0.0001)
+		return false;
+	*c = fabs(t);
+	t = (plane->dist - DotProduct(r_refdef.vieworg, plane->normal)) / t;
+	if (t <= 0)
+		return false;
+	VectorMA(r_refdef.vieworg, t, dir, out);
+	if (b->ent != &r_worldentity)
+	{	//its polygons are all merged together, so its bounds will have to do.
+		VectorSubtract(out, b->ent->origin, d);
+		x[0] = DotProduct(d, b->ent->axis[0]);
+		x[1] = DotProduct(d, b->ent->axis[1]);
+		x[2] = DotProduct(d, b->ent->axis[2]);
+		for (i = 0; i < 3; i++)
+			if (x[i] < b->ent->model->mins[i]-1 || x[i] > b->ent->model->maxs[i]+1)
+				return false;
+		return true;
+	}
+	for (m = b->firstmesh; m < b->meshes; m++)
+	{
+		const mesh_t *mesh = b->mesh[m];
+		if (!mesh->xyz_array)
+			continue;
+		for (i = 0, sides = 0; i < mesh->numvertexes && sides != 3; i++)
+		{
+			const float *v0 = mesh->xyz_array[i], *v1 = mesh->xyz_array[(i+1)%mesh->numvertexes];
+			VectorSubtract(v1, v0, e);
+			VectorSubtract(out, v0, d);
+			CrossProduct(e, d, x);
+			s = DotProduct(x, plane->normal);
+			sides |= (s > 0)?1:((s < 0)?2:0);
+		}
+		if (sides != 3)
+			return true;	//inside all of its edges
+	}
+	return false;
+}
+static qboolean R_Water_InSight(const vec3_t point, const vec3_t norm)
+{
+	vec3_t p;
+	trace_t tr;
+	if (!cl.worldmodel->funcs.NativeTrace)
+		return true;
+	VectorMA(point, 1, norm, p);
+	cl.worldmodel->funcs.NativeTrace(cl.worldmodel, 0, NULLFRAMESTATE, NULL, r_refdef.vieworg, p, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
+	return tr.fraction == 1 || tr.startsolid;
+}
+//expands the bounds to include this batch.
+static void R_Water_AddBounds(const batch_t *b, const float *mvp, float *mins, float *maxs)
+{
+	unsigned int m;
+	int i, j, last;
+	vec4_t p, l, c;
+	vec3_t v;
+	float f;
+	for (m = b->firstmesh; m < b->meshes; m++)
+	{
+		const mesh_t *mesh = b->mesh[m];
+		if (!mesh->xyz_array)
+			continue;
+		for (i = -1; i < mesh->numvertexes; i++)
+		{
+			last = (i < 0)?mesh->numvertexes-1:i;
+			R_Water_ToWorld(b->ent, mesh->xyz_array[last], v, false);
+			for (j = 0; j < 4; j++)
+				p[j] = mvp[0+j]*v[0] + mvp[4+j]*v[1] + mvp[8+j]*v[2] + mvp[12+j];
+			if (p[3] < 1 && b->ent != &r_worldentity)
+			{	//partly behind us, and we can't tell where its polygons start and end.
+				Vector2Set(mins, -1, -1);
+				Vector2Set(maxs, 1, 1);
+				return;
+			}
+			if (i >= 0 && (p[3] < 1) != (l[3] < 1))
+			{	//this edge goes behind us, so stop just in front.
+				f = (1 - l[3]) / (p[3] - l[3]);
+				for (j = 0; j < 2; j++)
+				{
+					c[j] = l[j] + (p[j]-l[j])*f;
+					mins[j] = min(mins[j], c[j]);
+					maxs[j] = max(maxs[j], c[j]);
+				}
+			}
+			if (p[3] >= 1)
+				for (j = 0; j < 2; j++)
+				{
+					mins[j] = min(mins[j], p[j]/p[3]);
+					maxs[j] = max(maxs[j], p[j]/p[3]);
+				}
+			Vector4Copy(p, l);
+		}
+	}
+}
+//narrows the frustum's sides to only include part of the screen.
+void R_Water_Frustum(const float *proj, const float *view, const float *mins, const float *maxs)
+{
+	extern int SignbitsForPlane (mplane_t *out);
+	float mvp[16], scale;
+	int i, axis;
+	mplane_t *p;
+	if (r_refdef.frustum_numplanes < 4)
+		return;
+	Matrix4_Multiply(proj, view, mvp);
+	for (i = 0; i < 4; i++)
+	{
+		p = &r_refdef.frustum[i];
+		axis = i>>1;
+		if (i & 1)
+		{	//x <= max*w
+			p->normal[0] = maxs[axis]*mvp[3] - mvp[axis];
+			p->normal[1] = maxs[axis]*mvp[7] - mvp[4+axis];
+			p->normal[2] = maxs[axis]*mvp[11] - mvp[8+axis];
+			p->dist = -(maxs[axis]*mvp[15] - mvp[12+axis]);
+		}
+		else
+		{	//x >= min*w
+			p->normal[0] = mvp[axis] - mins[axis]*mvp[3];
+			p->normal[1] = mvp[4+axis] - mins[axis]*mvp[7];
+			p->normal[2] = mvp[8+axis] - mins[axis]*mvp[11];
+			p->dist = -(mvp[12+axis] - mins[axis]*mvp[15]);
+		}
+		scale = 1/sqrt(DotProduct(p->normal, p->normal));
+		VectorScale(p->normal, scale, p->normal);
+		p->dist *= scale;
+		p->type = PLANE_ANYZ;
+		p->signbits = SignbitsForPlane(p);
+	}
+}
+
+static void R_Water_AddBatches(batch_t **batches)
+{
+	batch_t *b;
+	int s, i, j, samples;
+	mesh_t *mesh;
+	vec3_t norm, p, d;
+	float dist, area, score, lookscore, hits, k, c;
+	const void *key1, *key2;
+	r_waterplane_t *plane;
+
+	for (s = SHADER_SORT_PORTAL; s < SHADER_SORT_COUNT; s++)
+		for (b = batches[s]; b; b = b->next)
+		{
+			if (b->meshes == b->firstmesh)
+				continue;
+			if (b->buildmeshes)
+				b->buildmeshes(b);
+			if (!b->shader || !(b->shader->flags & (SHADER_HASREFLECT|SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH)) || !Shader_IsReflectiveWater(b->shader))
+				continue;
+			mesh = b->mesh[b->firstmesh];
+			if (!mesh->xyz_array || r_water.numbatches == countof(r_water.batch))
+				continue;
+			if (mesh->normals_array)
+				R_Water_ToWorld(b->ent, mesh->normals_array[0], norm, true);
+			else
+				VectorSet(norm, 0, 0, 1);
+			R_Water_ToWorld(b->ent, mesh->xyz_array[0], p, false);
+			dist = DotProduct(p, norm);
+			if (DotProduct(r_refdef.vieworg, norm) - dist < -r_refdef.mindist)
+				continue;	//facing away, so it'll get culled.
+
+			for (i = 0; i < r_water.numplanes; i++)
+				if (fabs(r_water.plane[i].plane.dist - dist) < 0.25 && DotProduct(r_water.plane[i].plane.normal, norm) > 0.9999)
+					break;
+			if (i == countof(r_water.plane))
+				continue;
+			plane = &r_water.plane[i];
+			if (i == r_water.numplanes)
+			{
+				memset(plane, 0, sizeof(*plane));
+				VectorCopy(norm, plane->plane.normal);
+				plane->plane.dist = dist;
+				plane->view = -1;
+				r_water.numplanes++;
+			}
+			if (b->shader->flags & SHADER_HASREFLECT)
+				plane->canreflect = true;
+			r_water.batch[r_water.numbatches].batch = b;
+			r_water.batch[r_water.numbatches].plane = i;
+			r_water.numbatches++;
+
+			//see how much of it is visible.
+			key1 = (b->ent == &r_worldentity)?(const void*)b:(const void*)b->ent->model;
+			key2 = b->texture;
+			i = (((size_t)key1>>4) ^ ((size_t)key2>>6)) % WATERSTATES;
+			for (j = 0; j < 8; j++, i = (i+1)%WATERSTATES)
+				if ((r_waterstate[i].key1 == key1 && r_waterstate[i].key2 == key2) || realtime - r_waterstate[i].time > 1 || realtime < r_waterstate[i].time)
+					break;
+			if (r_waterstate[i].key1 != key1 || r_waterstate[i].key2 != key2 || realtime - r_waterstate[i].time > 0.25 || realtime < r_waterstate[i].time)
+			{	//not seen recently, so there's no average yet.
+				r_waterstate[i].key1 = key1;
+				r_waterstate[i].key2 = key2;
+				samples = 32;
+				k = 1;
+			}
+			else
+			{
+				samples = 4;
+				k = 1 - exp(-8*(realtime - r_waterstate[i].time));
+			}
+			r_waterstate[i].time = realtime;
+			for (j = 0, score = 0, hits = 0; j < samples; j++)
+			{
+				int f;
+				area = R_Water_Spot(b, p);
+				if (area <= 0)
+					continue;
+				for (f = 0; f < r_refdef.frustum_numplanes; f++)
+					if (DotProduct(p, r_refdef.frustum[f].normal) < r_refdef.frustum[f].dist)
+						break;
+				if (f < r_refdef.frustum_numplanes)
+					continue;	//offscreen
+				if (!R_Water_InSight(p, norm))
+					continue;	//behind something
+				hits++;
+				VectorSubtract(r_refdef.vieworg, p, d);
+				dist = max(64, VectorLength(d));	//(not too close, as a few huge samples make for a poor average)
+				c = fabs(DotProduct(d, norm)) / dist;
+				score += area * c / (dist*dist) * R_Water_Reflectivity(c);
+			}
+			//that finds small far-away pools, but can miss a bit of a huge one that's right in front of us. so look in some random directions too.
+			for (j = 0, lookscore = 0; j < samples*2; j++)
+				if (R_Water_Look(b, &plane->plane, p, &c) && R_Water_InSight(p, norm))
+				{
+					hits++;
+					lookscore += R_Water_Reflectivity(c);
+				}
+			hits /= samples*3;
+			score = max(score*0.5f/samples, lookscore/(samples*2));	//(both are roughly the fraction of the screen that it covers)
+			r_waterstate[i].vis += (hits - r_waterstate[i].vis) * k;
+			r_waterstate[i].score += (score - r_waterstate[i].score) * k;
+			plane->score += r_waterstate[i].score;
+			if (r_waterstate[i].vis > 0.002)
+				plane->visible = true;
+		}
+}
+
+//call this once per (non-recursive) view, after its batches are known.
+void R_Water_Begin(batch_t **world, batch_t **ents)
+{
+	int i, j, best, clust;
+	unsigned int m;
+	float bestscore, score;
+	vec3_t p;
+	float mvp[16];
+	r_water.numplanes = r_water.numbatches = 0;
+	r_water.screen = true;
+	r_water.visible = false;
+	r_water.refractview = -1;
+	r_water.numviews = 0;
+	r_water.grabbed = false;
+	if (!cl.worldmodel || cl.worldmodel->loadstate != MLS_LOADED)
+		return;
+	if (world)
+		R_Water_AddBatches(world);
+	if (ents)
+		R_Water_AddBatches(ents);
+
+	for (j = 0; j < WATERREFLECTIONS; j++)
+	{
+		for (i = 0, best = -1, bestscore = 0; i < r_water.numplanes; i++)
+		{
+			if (!r_water.plane[i].canreflect || !r_water.plane[i].visible || r_water.plane[i].reflect || r_water.plane[i].score < 0.0002)	//(don't bother with specks)
+				continue;
+			score = r_water.plane[i].score;
+			for (m = 0; m < r_numwaterlast; m++)
+				if (fabs(r_waterlast[m].dist - r_water.plane[i].plane.dist) < 0.25 && DotProduct(r_waterlast[m].normal, r_water.plane[i].plane.normal) > 0.9999)
+					score *= 2;	//don't keep swapping between similar ones.
+			if (best < 0 || score > bestscore)
+			{
+				best = i;
+				bestscore = score;
+			}
+		}
+		if (best < 0)
+			break;
+		r_water.plane[best].reflect = true;
+	}
+	r_numwaterlast = 0;
+	for (i = 0; i < r_water.numplanes; i++)
+		if (r_water.plane[i].reflect)
+			r_waterlast[r_numwaterlast++] = r_water.plane[i].plane;
+
+	//see how much of the screen it covers.
+	Matrix4_Multiply(r_refdef.m_projection_std, r_refdef.m_view, mvp);
+	for (i = 0; i < r_water.numplanes; i++)
+	{
+		Vector2Set(r_water.plane[i].mins, 9, 9);
+		Vector2Set(r_water.plane[i].maxs, -9, -9);
+	}
+	for (i = 0; i < r_water.numbatches; i++)
+		if (r_water.plane[r_water.batch[i].plane].visible)
+			R_Water_AddBounds(r_water.batch[i].batch, mvp, r_water.plane[r_water.batch[i].plane].mins, r_water.plane[r_water.batch[i].plane].maxs);
+	Vector2Set(r_water.mins, 1, 1);
+	Vector2Set(r_water.maxs, -1, -1);
+	for (i = 0; i < r_water.numplanes; i++)
+	{
+		if (!r_water.plane[i].visible)
+			continue;
+		r_water.visible = true;
+		for (j = 0; j < 2; j++)
+		{	//(with a little extra, for the ripples)
+			r_water.plane[i].mins[j] = bound(-1, r_water.plane[i].mins[j]-0.1, 1);
+			r_water.plane[i].maxs[j] = bound(-1, r_water.plane[i].maxs[j]+0.1, 1);
+			r_water.mins[j] = min(r_water.mins[j], r_water.plane[i].mins[j]);
+			r_water.maxs[j] = max(r_water.maxs[j], r_water.plane[i].maxs[j]);
+		}
+	}
+
+	//has whatever's below it been drawn? it won't have been if the map was built with solid-looking water.
+	if (r_refdef.scenevis && cl.worldmodel->funcs.ClusterForPoint)
+		for (i = 0; i < r_water.numbatches && r_water.screen; i++)
+		{
+			batch_t *b = r_water.batch[i].batch;
+			if (!r_water.plane[r_water.batch[i].plane].visible || b->ent != &r_worldentity)
+				continue;
+			for (m = b->firstmesh; m < b->meshes; m++)
+			{
+				if (!R_Water_MeshCentre(b, b->mesh[m], -1, p))
+					continue;
+				clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, p, NULL);
+				if (clust >= 0 && !(r_refdef.scenevis[clust>>3] & (1<<(clust&7))))
+				{
+					r_water.screen = false;
+					break;
+				}
+			}
+		}
+}
+r_waterplane_t *R_Water_Find(const batch_t *batch)
+{
+	int i;
+	for (i = 0; i < r_water.numbatches; i++)
+		if (r_water.batch[i].batch == batch)
+			return &r_water.plane[r_water.batch[i].plane];
+	return NULL;
+}
+//everything that's visible from the viewer, and from just above (or below, if ofs is negative) each part of the water on that plane (or all of them).
+//buf needs to be big enough already.
+qbyte *R_Water_Vis(const vec3_t vieworg, const r_waterplane_t *plane, float ofs, pvsbuffer_t *buf)
+{
+	int i, clust;
+	unsigned int m;
+	vec3_t p;
+	batch_t *b;
+	qbyte *vis, *done;
+	size_t donesize = (cl.worldmodel->numclusters+7)>>3;
+
+	clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, vieworg, NULL);
+	if (clust < 0)
+		return NULL;
+	done = alloca(donesize);
+	memset(done, 0, donesize);
+	done[clust>>3] |= 1<<(clust&7);
+	vis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, buf, PVM_REPLACE);
+	for (i = 0; i < r_water.numbatches; i++)
+	{
+		if (plane && &r_water.plane[r_water.batch[i].plane] != plane)
+			continue;
+		if (!plane && !r_water.plane[r_water.batch[i].plane].visible)
+			continue;
+		b = r_water.batch[i].batch;
+		for (m = b->firstmesh; m < b->meshes; m++)
+		{
+			if (!R_Water_MeshCentre(b, b->mesh[m], ofs, p))
+				continue;
+			clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, p, NULL);
+			if (clust < 0 || (done[clust>>3] & (1<<(clust&7))))
+				continue;
+			done[clust>>3] |= 1<<(clust&7);
+			vis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, buf, PVM_MERGE);
+		}
+	}
+	return vis;
+}
+#endif
+
 /*
 =============
 R_DrawWorld

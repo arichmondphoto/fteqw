@@ -1167,7 +1167,7 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 			return;
 	}
 	//if we're behind it, then also don't draw anything. for our purposes, behind is when the entire near clipplane is behind.
-	if (DotProduct(r_refdef.vieworg, plane.normal)-plane.dist < -r_refdef.mindist)
+	if (portaltype != 4 && DotProduct(r_refdef.vieworg, plane.normal)-plane.dist < -r_refdef.mindist)
 		return;
 
 	if (r_refdef.recurse >= R_MAX_RECURSE-1)
@@ -1201,28 +1201,9 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 		if (Shader_IsReflectiveWater(batch->shader) && cl.worldmodel && cl.worldmodel->funcs.ClusterPVS && !r_novis.ival)
 		{	//one point isn't enough to see everything that should be reflected, and any missing walls would show what's behind them.
 			//so use what's visible from the viewer and from each part of the surface.
-			int clust, j;
-			vec3_t point;
 			newvis.buffer = alloca(newvis.buffersize=cl.worldmodel->pvsbytes);
-			clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, oldrefdef.vieworg, NULL);
-			if (clust >= 0)
-			{
-				r_refdef.forcevis = true;
-				r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_REPLACE);
-				for (i = batch->firstmesh; i < batch->meshes; i++)
-				{
-					if (!batch->mesh[i]->xyz_array || !batch->mesh[i]->numvertexes)
-						continue;
-					VectorClear(point);
-					for (j = 0; j < batch->mesh[i]->numvertexes; j++)
-						VectorAdd(point, batch->mesh[i]->xyz_array[j], point);
-					VectorScale(point, 1.0f/batch->mesh[i]->numvertexes, point);
-					VectorMA(point, 0.1, plane.normal, point);	//on the viewer's side of it.
-					clust = cl.worldmodel->funcs.ClusterForPoint(cl.worldmodel, point, NULL);
-					if (clust >= 0)
-						r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
-				}
-			}
+			r_refdef.forcedvis = R_Water_Vis(oldrefdef.vieworg, R_Water_Find(batch), 0.1, &newvis);
+			r_refdef.forcevis = !!r_refdef.forcedvis;
 		}
 		break;
 	
@@ -1273,6 +1254,19 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 					r_refdef.forcedvis = cl.worldmodel->funcs.ClusterPVS(cl.worldmodel, clust, &newvis, PVM_MERGE);
 			}
 //			memset(newvis, 0xff, pvsbytes);
+		}
+		Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
+		break;
+
+	case 4:	/*what's below all of the water: the normal view, just without any water in it*/
+		r_refdef.externalview = oldrefdef.externalview;
+		r_refdef.globalfog.density = 0;
+		VectorCopy(r_origin, r_refdef.pvsorigin);
+		if (cl.worldmodel && cl.worldmodel->funcs.ClusterPVS && !r_novis.ival)
+		{
+			newvis.buffer = alloca(newvis.buffersize=cl.worldmodel->pvsbytes);
+			r_refdef.forcedvis = R_Water_Vis(oldrefdef.vieworg, NULL, -1, &newvis);
+			r_refdef.forcevis = !!r_refdef.forcedvis;
 		}
 		Matrix4x4_CM_ModelViewMatrixFromAxis(vmat, vpn, vright, vup, r_refdef.vieworg);
 		break;
@@ -1427,7 +1421,15 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 	}
 */	//fixme: we can probably scissor a smaller frusum
 	R_SetFrustum (r_refdef.m_projection_std, vmat);
-	if (r_refdef.frustum_numplanes < MAXFRUSTUMPLANES)
+	if (portaltype == 4)
+		R_Water_Frustum(r_refdef.m_projection_std, vmat, r_water.mins, r_water.maxs);
+	else if (portaltype == 1 && !oldrefdef.recurse && Shader_IsReflectiveWater(batch->shader))
+	{	//(it's in the same part of the screen as the surface itself)
+		r_waterplane_t *w = R_Water_Find(batch);
+		if (w)
+			R_Water_Frustum(r_refdef.m_projection_std, vmat, w->mins, w->maxs);
+	}
+	if (portaltype != 4 && r_refdef.frustum_numplanes < MAXFRUSTUMPLANES)
 	{
 		extern int SignbitsForPlane (mplane_t *out);
 		mplane_t fp;

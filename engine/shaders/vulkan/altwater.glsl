@@ -19,6 +19,7 @@
 !!arg3f tint_refr=0.7 0.8 0.7	//some colour value
 !!arg3f tint_refl=1.0 1.0 1.0	//some colour value
 !!argb depth=0			//s_t3 is a depth image
+!!argb screen=0			//s_t0 is a copy of the screen, so already has fog
 !!argf alpha=0			//blend in the alpha channel
 !!arg3f fogtint=0.2 0.3 0.2 //tints as it gets deeper
 
@@ -48,11 +49,11 @@ void main (void)
 
 void main (void)
 {
-	vec2 stc, ntc;
+	vec2 stc, ntc, vtc;
 	vec3 n, refr, refl;
 	float fres;
 	float depth;
-	stc = (1.0 + (tf.xy / tf.w)) * 0.5;
+	stc = vtc = (1.0 + (tf.xy / tf.w)) * 0.5;
 	//hack the texture coords slightly so that there are no obvious gaps
 	float inwards = 1.5*sign(eye.z);	//in texels, towards the bottom of the screen for water seen from above. (the normals aren't always available)
 
@@ -104,16 +105,19 @@ void main (void)
 
 
 	//refraction image (and water fog, if possible)
+	if (arg_screen)
+		stc = gl_FragCoord.xy / vec2(textureSize(s_refract, 0)) - vec2(0.0, inwards/float(textureSize(s_refract, 0).y));	//(it's of the whole window. and there aren't any gaps in it.)
 	refr = texture2D(s_refract, stc + vec2(0.0, inwards/float(textureSize(s_refract, 0).y)) + n.st*arg_strength_refr*cvar_r_glsl_turbscale_refract).rgb * arg_tint_refr;
 	if (arg_depth)
 		refr = mix(refr, arg_fogtint, min(depth/4096.0, 1.0));
 
 	//what's underwater is drawn without any fog, so give it the surface's. (this handles lit fog too)
-	refr = fog3(refr);
+	if (!arg_screen)
+		refr = fog3(refr);
 
 	//reflection/diffuse
 	if (arg_reflect)	//(this has its own fog already)
-		refl = texture2D(s_reflect, stc + vec2(0.0, inwards/float(textureSize(s_reflect, 0).y)) - n.st*arg_strength_refl*cvar_r_glsl_turbscale_reflect).rgb * arg_tint_refl;
+		refl = texture2D(s_reflect, vtc + vec2(0.0, inwards/float(textureSize(s_reflect, 0).y)) - n.st*arg_strength_refl*cvar_r_glsl_turbscale_reflect).rgb * arg_tint_refl;
 	else
 		refl = fog3(texture2D(s_diffuse, ntc).xyz);
 

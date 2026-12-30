@@ -5906,7 +5906,7 @@ done:;
 	if (!s->sort)
 	{
 		extern cvar_t r_refract_fbo;
-		if ((s->flags & SHADER_HASREFRACT) && !r_refract_fbo.ival)
+		if ((s->flags & SHADER_HASREFRACT) && (!r_refract_fbo.ival || Shader_IsReflectiveWater(s)))	//(water needs whatever's below it to have been drawn already)
 			s->sort = SHADER_SORT_UNDERWATER;
 		else
 			s->sort = SHADER_SORT_OPAQUE;
@@ -6872,6 +6872,31 @@ qboolean Shader_IsReflectiveWater(shader_t *shader)
 
 //see-through from above, reflective at low angles, with gentle ripples and a little of the original texture so it still looks like quake.
 #define WATER_REFLECT_ARGS "#FRESNEL_MIN=0.05#FRESNEL_EXP=3.0#FRESNEL_RANGE=0.9#STRENGTH_REFR=0.025#STRENGTH_REFL=0.04#TINT_REFR=0.95,1.0,0.95#TINT_REFL=0.7,0.8,0.7#ALPHA=0.2"
+//r_waterstyle 3, for when it doesn't get its own reflection (so its texture shows at low angles instead), or when what's below it comes from a copy of the screen.
+//these use whatever textures the original shader had.
+qboolean Shader_HasWaterVariants(shader_t *shader)
+{	//(not if it's some mod's own)
+	program_t *prog = shader->prog?shader->prog:(shader->numpasses?shader->passes[0].prog:NULL);
+	return (shader->flags & SHADER_HASREFLECT) && prog && prog->name && !strcmp(prog->name, "altwater#REFLECT" WATER_REFLECT_ARGS);
+}
+shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen)
+{
+	char script[1024];
+	Q_snprintfz(script, sizeof(script),
+			"{\n"
+				"surfaceparm nodlight\n"
+				"surfaceparm nomarks\n"
+				"{\n"
+					"program altwater%s%s" WATER_REFLECT_ARGS "\n"
+					"map $refraction\n"
+					"map %s\n"
+					"map $null\n"
+					"map $null\n"
+				"}\n"
+				"surfaceparm hasdiffuse\n"
+			"}\n", reflect?"#REFLECT":"", screen?"#SCREEN":"", reflect?"$reflection":"$null");
+	return R_RegisterShader(va("water_%s_%s", reflect?"reflect":"plain", screen?"screen":"view"), SUF_NONE, script);
+}
 char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buffer, size_t buffersize)
 {
 	shader_t *s = ps->s;

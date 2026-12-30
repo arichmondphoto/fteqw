@@ -1306,7 +1306,7 @@ struct
 		"seta r_slimealpha 0.75\n"
 		"seta r_slimestyle 6\n"
 		"seta r_telealpha 0.5\n"
-		"seta r_telestyle 1\n"	//(3 draws the whole scene again for every surface, and some maps have dozens in view)
+		"seta r_telestyle 1\n"
 		"seta r_wateralpha 0.65\n"
 		"seta r_waterstyle 3\n"
 		"seta r_waterwarp 0\n"

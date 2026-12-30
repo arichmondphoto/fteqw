@@ -120,6 +120,8 @@ static struct {
 		texid_t tex_reflection[R_MAX_RECURSE];	/*basically a portal rendered to texture*/
 		texid_t tex_refraction[R_MAX_RECURSE];	/*the (culled) underwater view*/
 		texid_t tex_refractiondepth[R_MAX_RECURSE];	/*the (culled) underwater view*/
+		texid_t tex_water[WATERREFLECTIONS];	/*reflections of water, see R_Water_Begin*/
+		qboolean waterscreen;	/*$refraction is a copy of the screen, which has been made already*/
 		texid_t tex_ripplemap[R_MAX_RECURSE];	/*temp image for waves and things.*/
 
 		int curpatchverts;
@@ -1183,6 +1185,28 @@ void GLBE_EndShadowMap(int restorefbo)
 }
 #endif
 
+//as T_Gen_CurrentRender, but only the part that we're drawing to, so that it matches the other images that water uses.
+static void T_Gen_CurrentView(void)
+{
+	GLenum fmt;
+	if (vid.flags&VID_FP16)
+		fmt = GL_RGBA16F;
+	else if (vid.flags&VID_SRGB_FB)
+		fmt = GL_SRGB8_EXT;
+	else
+		fmt = GL_RGB;
+	if (!TEXVALID(shaderstate.temptexture))
+	{
+		TEXASSIGN(shaderstate.temptexture, Image_CreateTexture("***$currentrender***", NULL, 0));
+		qglGenTextures(1, &shaderstate.temptexture->num);
+	}
+	GL_MTBind(0, GL_TEXTURE_2D, shaderstate.temptexture);
+	qglCopyTexImage2D(GL_TEXTURE_2D, 0, fmt, r_refdef.pxrect.x, r_refdef.pxrect.maxheight - (r_refdef.pxrect.y+r_refdef.pxrect.height), r_refdef.pxrect.width, r_refdef.pxrect.height, 0);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
 static void T_Gen_CurrentRender(int tmu)
 {
 	int vwidth, vheight;
@@ -1372,6 +1396,11 @@ static void Shader_BindTextureForPass(int tmu, const shaderpass_t *pass)
 		t = shaderstate.tex_reflection[r_refdef.recurse];
 		break;
 	case T_GEN_REFRACTION:
+		if (shaderstate.waterscreen)
+		{
+			t = shaderstate.temptexture;
+			break;
+		}
 		if (!r_refract_fboival)
 		{
 			T_Gen_CurrentRender(tmu);
@@ -1546,6 +1575,12 @@ void GLBE_DestroyFBOs(void)
 			Image_DestroyTexture(shaderstate.tex_refractiondepth[i]);
 			shaderstate.tex_refractiondepth[i] = r_nulltex;
 		}
+	}
+	for (i = 0; i < countof(shaderstate.tex_water); i++)
+	{
+		if (shaderstate.tex_water[i])
+			Image_DestroyTexture(shaderstate.tex_water[i]);
+		shaderstate.tex_water[i] = r_nulltex;
 	}
 	if (shaderstate.temptexture)
 	{
@@ -5505,7 +5540,8 @@ static void GLBE_SubmitMeshesPortals(batch_t **worldlist, batch_t *dynamiclist)
 	}
 }
 
-static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
+//flags says which images are needed (usually those that the shader uses)
+static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs, unsigned int flags, qboolean allwater)
 {
 	int oldfbo;
 	float oldil;
@@ -5519,7 +5555,7 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 	oldbem = shaderstate.mode;
 	oldil = shaderstate.identitylighting;
 
-	if ((bs->flags & SHADER_HASREFLECT) && gl_config.ext_framebuffer_objects)
+	if ((flags & SHADER_HASREFLECT) && gl_config.ext_framebuffer_objects)
 	{
 		float renderscale = bs->portalfboscale;
 		vrect_t orect = r_refdef.vrect;
@@ -5568,9 +5604,9 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 		r_refdef.pxrect = oprect;
 		GL_ViewportUpdate();
 	}
-	if (bs->flags & (SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH))
+	if (flags & (SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH))
 	{
-		if (r_refract_fboival || (bs->flags&SHADER_HASPORTAL) || ((bs->flags&SHADER_HASREFRACTDEPTH) && gl_config.ext_framebuffer_objects))
+		if (allwater || r_refract_fboival || (flags&SHADER_HASPORTAL) || ((flags&SHADER_HASREFRACTDEPTH) && gl_config.ext_framebuffer_objects))
 		{
 			float renderscale = min(1, bs->portalfboscale);
 			vrect_t ovrect = r_refdef.vrect;
@@ -5606,7 +5642,7 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 				qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 				qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 			}
-			if (bs->flags & SHADER_HASREFRACTDEPTH)
+			if (flags & SHADER_HASREFRACTDEPTH)
 			{
 				if (!shaderstate.tex_refractiondepth[r_refdef.recurse])
 				{
@@ -5637,10 +5673,10 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 			GL_ForceDepthWritable();
 			qglClearColor(0, 0, 0, 1);
 			qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-			if (bs->flags&SHADER_HASPORTAL)
+			if (flags&SHADER_HASPORTAL)
 				GLR_DrawPortal(batch, cl.worldmodel->batches, NULL, 0);
 			else
-				GLR_DrawPortal(batch, cl.worldmodel->batches, NULL, ((bs->flags & SHADER_HASREFRACTDEPTH)?3:2));	//fixme
+				GLR_DrawPortal(batch, cl.worldmodel->batches, NULL, allwater?4:((flags & SHADER_HASREFRACTDEPTH)?3:2));	//fixme
 			GLBE_FBO_Pop(oldfbo);
 
 			r_refdef.vrect = ovrect;
@@ -5650,7 +5686,7 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 		else
 			GLR_DrawPortal(batch, cl.worldmodel->batches, NULL, 3);
 	}
-	if ((bs->flags & SHADER_HASRIPPLEMAP) && gl_config.ext_framebuffer_objects)
+	if ((flags & SHADER_HASRIPPLEMAP) && gl_config.ext_framebuffer_objects)
 	{
 		float renderscale = bs->portalfboscale;
 		vrect_t orect = r_refdef.vrect;
@@ -5703,6 +5739,70 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs)
 	BE_SelectMode(oldbem);
 	shaderstate.identitylighting = oldil;
 	return true;
+}
+//see R_Water_Begin. draws the batch itself.
+static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
+{
+	r_waterplane_t *plane = R_Water_Find(batch);
+	shader_t *oshader = batch->shader;
+	texnums_t *oskin = batch->skin;
+	texid_t oreflection = shaderstate.tex_reflection[0];
+	//only the usual reflective water has variants.
+	qboolean variant = Shader_HasWaterVariants(bs);
+	qboolean screen = variant && r_water.screen;
+	qboolean reflect;
+
+	if (!plane)
+		return;	//facing away, so it'd get culled anyway.
+	if (shaderstate.mode != BEM_STANDARD && shaderstate.mode != BEM_DEPTHDARK)
+		return;
+	if (!plane->visible && !(bs->flags & SHADER_HASRIPPLEMAP))
+		variant = screen = true;	//it's behind something, as far as we can tell. so don't go to any trouble.
+	reflect = (bs->flags & SHADER_HASREFLECT) && plane->reflect;
+	if ((bs->flags & SHADER_HASREFLECT) && !variant)
+	{	//can't do without.
+		if (GLBE_GenerateBatchTextures(batch, bs, bs->flags, false))
+			GLBE_SubmitBatch(batch);
+		return;
+	}
+
+	if (reflect)
+	{
+		if (plane->view < 0)
+		{
+			plane->view = r_water.numviews++;
+			shaderstate.tex_reflection[0] = shaderstate.tex_water[plane->view];
+			GLBE_GenerateBatchTextures(batch, bs, SHADER_HASREFLECT, false);
+			shaderstate.tex_water[plane->view] = shaderstate.tex_reflection[0];
+		}
+		shaderstate.tex_reflection[0] = shaderstate.tex_water[plane->view];
+	}
+	if (screen)
+	{
+		if (!r_water.grabbed)
+		{
+			r_water.grabbed = true;
+			T_Gen_CurrentView();
+		}
+		shaderstate.waterscreen = true;
+	}
+	else if (r_water.refractview < 0)
+	{
+		r_water.refractview = 0;
+		GLBE_GenerateBatchTextures(batch, bs, bs->flags & (SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH), true);
+	}
+
+	if (variant)
+	{
+		if (!batch->skin && bs->defaulttextures)
+			batch->skin = bs->defaulttextures + (bs->numdefaulttextures?((int)(bs->defaulttextures_fps * (r_refdef.time - batch->ent->shaderTime)) % bs->numdefaulttextures):0);
+		batch->shader = Shader_WaterVariant(reflect, screen);
+	}
+	GLBE_SubmitBatch(batch);
+	batch->shader = oshader;
+	batch->skin = oskin;
+	shaderstate.waterscreen = false;
+	shaderstate.tex_reflection[0] = oreflection;
 }
 static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 {
@@ -5769,7 +5869,12 @@ static void GLBE_SubmitMeshesSortList(batch_t *sortlist)
 
 		if ((bs->flags & (SHADER_HASREFLECT | SHADER_HASREFRACT | SHADER_HASRIPPLEMAP)) && shaderstate.mode != BEM_WIREFRAME)
 		{
-			if (!GLBE_GenerateBatchTextures(batch, bs))
+			if (!r_refdef.recurse && r_refdef.scenevis && cl.worldmodel && Shader_IsReflectiveWater(bs))
+			{
+				GLBE_SubmitWater(batch, bs);
+				continue;
+			}
+			if (!GLBE_GenerateBatchTextures(batch, bs, bs->flags, false))
 				continue;
 			if ((bs->flags&SHADER_HASPORTAL) && shaderstate.mode != BEM_DEPTHONLY && gl_config.arb_depth_clamp)
 			{	//this little bit of code is meant to prevent issues when the near clip plane intersects the portal surface, allowing us to be that little bit closer to the portal.
@@ -6859,6 +6964,8 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 			}
 
 			RSpeedRemark();
+			if (!r_refdef.recurse && worldbatches)
+				R_Water_Begin(worldbatches, shaderstate.mbatches);
 			GLBE_SubmitMeshes(worldbatches, SHADER_SORT_PORTAL, SHADER_SORT_SEETHROUGH+1);
 			RSpeedEnd(RSPEED_OPAQUE);
 
