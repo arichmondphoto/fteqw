@@ -482,6 +482,7 @@ typedef struct msurface_s
 	batch_t		*sbatch;
 	mtexinfo_t	*texinfo;
 	int			visframe;		// should be drawn when node is crossed
+	int			webovisframe;	// as visframe, but for r_temporalscenecache's worker thread
 #ifdef RTLIGHTS
 	int			shadowframe;
 #endif

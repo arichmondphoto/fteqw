@@ -2467,8 +2467,15 @@ struct webostate_s
 		vbo_t vbo;
 
 		size_t maxverts;
+
+		//skies, and liquids that reflect or refract, keep their surfaces separate because drawing them needs their vertices.
+		qboolean aslist;
+		mesh_t **list;		//everything in the pvs
+		mesh_t **shown;		//just the ones on screen (the second half of the same memory)
+		int numlist, maxlist;
 	} batches[1];
 };
+#define WEBO_ASLIST (SHADER_SKY|SHADER_NEEDSARRAYS|SHADER_HASREFLECT|SHADER_HASREFRACT|SHADER_HASREFRACTDEPTH|SHADER_HASRIPPLEMAP)
 static struct webostate_s *webostates;
 static struct webostate_s *webogenerating;
 static int webogeneratingstate;	//1 if generating, 0 if not, for waiting for sync.
@@ -2490,6 +2497,7 @@ static void R_DestroyWorldEBO(struct webostate_s *es)
 			BZ_Free(es->batches[i].m.tnormals_array);
 		}
 		BZ_Free(es->batches[i].idxbuffer);
+		BZ_Free(es->batches[i].list);
 	}
 
 #ifdef GLQUAKE
@@ -2632,10 +2640,22 @@ void R_GeneratedWorldEBO(void *ctx, void *data, size_t a_, size_t b_)
 		webostate->rbatches[sortid] = NULL;
 		for (batch = mod->batches[sortid]; batch != NULL; batch = batch->next, i++)
 		{
-			if (!webostate->batches[i].numidx)
+			if (batch->shader->flags & SHADER_NODRAW)
 				continue;
 
-			if (batch->shader->flags & SHADER_NODRAW)
+			if (webostate->batches[i].numlist)
+			{	//drawn from the model's own vertices+indexes, as normal.
+				webostate->batches[i].shown = webostate->batches[i].list + webostate->batches[i].maxlist;
+				b = &webostate->batches[i].b;
+				memcpy(b, batch, sizeof(*b));
+				b->mesh = webostate->batches[i].shown;
+				b->firstmesh = b->meshes = 0;	//see Surf_CullWorldEBO
+				b->next = webostate->rbatches[sortid];
+				webostate->rbatches[sortid] = b;
+				continue;
+			}
+
+			if (!webostate->batches[i].numidx)
 				continue;
 
 			m = &webostate->batches[i].m;
@@ -2677,6 +2697,44 @@ void R_GeneratedWorldEBO(void *ctx, void *data, size_t a_, size_t b_)
 
 	r_loaderstalltime += Sys_DoubleTime() - starttime;
 }
+//works out which of the separate surfaces are on screen. returns false if the shaders have changed enough that it needs rebuilding.
+static qboolean Surf_CullWorldEBO(struct webostate_s *es)
+{
+	int i, j, p, v;
+	batch_t *batch;
+	mesh_t *mesh;
+	struct wesbatch_s *eb;
+	int sortid;
+
+	if (es->wmodel->fromgame == fg_quake || es->wmodel->fromgame == fg_halflife)
+		for (sortid = 0; sortid < SHADER_SORT_COUNT; sortid++)
+			for (batch = es->wmodel->batches[sortid]; batch != NULL; batch = batch->next)
+				if (batch->shader && es->batches[batch->user.bmodel.ebobatch].aslist != !!(batch->shader->flags & WEBO_ASLIST))
+					return false;
+
+	for (i = 0; i < es->numbatches; i++)
+	{
+		eb = &es->batches[i];
+		if (!eb->numlist || !eb->shown)
+			continue;
+		eb->b.firstmesh = eb->b.meshes = 0;
+		for (j = 0; j < eb->numlist; j++)
+		{
+			mesh = eb->list[j];
+			for (p = 0; p < r_refdef.frustum_numplanes; p++)
+			{
+				for (v = 0; v < mesh->numvertexes; v++)
+					if (DotProduct(mesh->xyz_array[v], r_refdef.frustum[p].normal) >= r_refdef.frustum[p].dist)
+						break;
+				if (v == mesh->numvertexes)
+					break;	//all of it's outside
+			}
+			if (p == r_refdef.frustum_numplanes)
+				eb->shown[eb->b.meshes++] = mesh;
+		}
+	}
+	return true;
+}
 #ifdef Q1BSPS
 static void Surf_SimpleWorld_Q1BSP(struct webostate_s *es, qbyte *pvs)
 {
@@ -2698,13 +2756,23 @@ static void Surf_SimpleWorld_Q1BSP(struct webostate_s *es, qbyte *pvs)
 			while(mark < end)
 			{
 				surf = *mark++;
-				if (surf->visframe != fc)
+				if (surf->webovisframe != fc)	//(not visframe, as the main thread might be drawing a reflection at the same time)
 				{
-					surf->visframe = fc;
+					surf->webovisframe = fc;
 					Surf_RenderDynamicLightmaps_Worker (wmodel, surf, es->lightstylevalues);
 
 					mesh = surf->mesh;
 					eb = &es->batches[surf->sbatch->user.bmodel.ebobatch];
+					if (eb->aslist)
+					{
+						if (eb->numlist == eb->maxlist)
+						{
+							eb->maxlist = eb->maxlist*2 + 32;
+							eb->list = BZ_Realloc(eb->list, eb->maxlist*2 * sizeof(*eb->list));
+						}
+						eb->list[eb->numlist++] = mesh;
+						continue;
+					}
 					if (eb->maxidx < eb->numidx + mesh->numindexes)
 					{
 						//FIXME: pre-allocate
@@ -2874,6 +2942,9 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 			es->batches[i].maxidx = 0;
 			es->batches[i].idxbuffer = NULL;
 			es->batches[i].inefficient = false;
+			es->batches[i].aslist = false;
+			es->batches[i].list = es->batches[i].shown = NULL;
+			es->batches[i].numlist = es->batches[i].maxlist = 0;
 
 			es->batches[i].maxverts = 0;
 			memset(&es->batches[i].m, 0, sizeof(es->batches[i].m));
@@ -2886,6 +2957,7 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 		{
 			es->batches[i].firstidx = 0;
 			es->batches[i].numidx = 0;
+			es->batches[i].numlist = 0;
 			es->batches[i].m.numvertexes = 0;
 		}
 	}
@@ -2895,6 +2967,7 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 		for (batch = es->wmodel->batches[sortid]; batch != NULL; batch = batch->next)
 		{
 			inefficient = false;
+			es->batches[batch->user.bmodel.ebobatch].aslist = batch->shader && (batch->shader->flags & WEBO_ASLIST) && (es->wmodel->fromgame == fg_quake || es->wmodel->fromgame == fg_halflife);
 			if (r_temporalscenecache.ival < 2)
 			{
 #if MAXRLIGHTMAPS > 1
@@ -2903,7 +2976,7 @@ void R_GenWorldEBO(void *ctx, void *data, size_t a, size_t b)
 #endif
 				if (!batch->shader)
 					inefficient = true;
-				else if (batch->shader->flags & SHADER_NEEDSARRAYS)
+				else if ((batch->shader->flags & SHADER_NEEDSARRAYS) && !es->batches[batch->user.bmodel.ebobatch].aslist)
 					inefficient = true;
 			}
 			if (es->batches[batch->user.bmodel.ebobatch].inefficient != inefficient)
@@ -3565,7 +3638,7 @@ void Surf_DrawWorld (void)
 		{	//when empty, pick a suitable default.
 			//at what point is it a win? should we consider batch counts? probability of offscreen-only surfaces?
 			if (cl.worldmodel->fromgame == fg_quake || cl.worldmodel->fromgame == fg_halflife)
-				sc = ((r_novis.ival==1)||(cl.worldmodel->numleafs > 6000)) && r_waterstyle.ival<=1 && r_telestyle.ival<=1 && r_slimestyle.ival<=1 && r_lavastyle.ival<=1 && Media_Capturing()<2;
+				sc = ((r_novis.ival==1)||(cl.worldmodel->numleafs > 6000)) && Media_Capturing()<2;
 		}
 		if (sc != r_temporalscenecache.ival)
 		{
@@ -3759,6 +3832,12 @@ void Surf_DrawWorld (void)
 			{	//block the first time around to avoid possible race conditions.
 				webostate = webogenerating;
 				COM_WorkerPartialSync(webogenerating, &webogeneratingstate, true);
+			}
+
+			if (webostate && !Surf_CullWorldEBO(webostate))
+			{
+				r_temporalscenecache.modified = true;	//start again next frame, and do without it for this one.
+				webostate = NULL;
 			}
 
 			if (webostate)
