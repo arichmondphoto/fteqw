@@ -6890,21 +6890,21 @@ shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen, qboolean trace)
 {
 	char script[1024];
 	if (trace)
-	{	//$reflection is a copy of the screen, $refractiondepth is its depth, and $ripplemap is the depth of the surroundings.
+	{	//$reflection is a copy of the screen, $refractiondepth is its depth, and $ripplemap is the depth of the surroundings. reflect means there's some models too.
 		Q_snprintfz(script, sizeof(script),
 				"{\n"
 					"surfaceparm nodlight\n"
 					"surfaceparm nomarks\n"
 					"{\n"
-						"program altwater#TRACE%s" WATER_REFLECT_ARGS "\n"
+						"program altwater#TRACE%s%s" WATER_REFLECT_ARGS "\n"
 						"map $refraction\n"
 						"map $reflection\n"
 						"map $ripplemap\n"
 						"map $refractiondepth\n"
 					"}\n"
 					"surfaceparm hasdiffuse\n"
-				"}\n", screen?"#SCREEN":"");
-		return R_RegisterShader(va("water_trace_%s", screen?"screen":"view"), SUF_NONE, script);
+				"}\n", screen?"#SCREEN":"", reflect?"#MODELS":"");
+		return R_RegisterShader(va("water_trace_%s%s", screen?"screen":"view", reflect?"_models":""), SUF_NONE, script);
 	}
 	Q_snprintfz(script, sizeof(script),
 			"{\n"

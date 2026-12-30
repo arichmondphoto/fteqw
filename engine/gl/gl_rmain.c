@@ -1459,6 +1459,8 @@ void GLR_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist[2], 
 		}
 		if (portaltype == 1 || portaltype == 2)
 			R_ObliqueNearClip(vmat, &fp);
+		if (r_refdef.flags & RDF_MODELSONLY)
+			R_Water_ModelView(&plane);
 
 		//our own culling should be an epsilon forwards so we don't still draw things behind the line due to precision issues.
 		fp.dist += 0.01;

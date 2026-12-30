@@ -786,6 +786,7 @@ typedef struct
 	qboolean screen;	//what's below it has been drawn already, so a copy of the screen will do.
 	int view;			//the renderer's image for its reflection, or -1 if that's not been drawn yet
 	float mins[2], maxs[2];	//how much of the screen it covers, -1 to 1. reflections don't need any more than that.
+	vec4_t modelproj;	//r_waterstyle 7 only draws models in its reflection. this is for working out how far away they are.
 } r_waterplane_t;
 
 //r_waterstyle 7 reflects whatever's already on the screen, and fills in the rest from pictures of the surroundings (which only get taken once).
@@ -813,7 +814,8 @@ typedef struct
 	int numviews;		//how many reflections have been drawn
 	qboolean grabbeddepth;	//the renderer's copied the depth buffer too (or tried to)
 	qboolean depthokay;		//and it worked
-	vec4_t trace[6];	//for r_waterstyle 7's glsl. see R_Water_SetupTrace
+	vec4_t modelproj;	//of the one that was just drawn
+	vec4_t trace[8];	//for r_waterstyle 7's glsl. see R_Water_SetupTrace
 	int refractview;	//otherwise, the renderer's image of that (shared by all of them), or -1 if it's not been drawn yet
 } r_water_t;
 extern r_water_t r_water;
@@ -823,6 +825,9 @@ qboolean R_Water_NextProbeFace(int *probe, int *face);
 void R_Water_ProbeView(int probe, int face, qboolean bottomup);
 void R_Water_SetupTrace(const r_waterplane_t *plane, int probe, int from, float fade, float x, float y, float w, float h);
 void R_Water_ForgetProbes(void);
+void R_Water_ModelView(const plane_t *plane);
+qboolean R_Water_ModelVisible(entity_t *ent);
+void R_Water_SetupModels(const r_waterplane_t *plane, int width, int height, qboolean topdown);
 void R_Water_Begin(batch_t **world, batch_t **ents);
 r_waterplane_t *R_Water_Find(const batch_t *batch);
 void R_Water_Frustum(const float *proj, const float *view, const float *mins, const float *maxs);

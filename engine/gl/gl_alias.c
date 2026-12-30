@@ -2982,8 +2982,10 @@ void BE_GenModelBatches(batch_t **batches, const dlight_t *dl, unsigned int bemo
 		if (worldpvs && !cl.worldmodel->funcs.EdictInFatPVS(cl.worldmodel, &ent->pvscache, worldpvs, worldareas))
 			continue;
 
-		if ((r_refdef.flags & RDF_FIXTURESONLY) && ent->keynum && !(ent->rtype == RT_MODEL && ent->model && (ent->model->type == mod_brush || (ent->model->engineflags & MDLF_FLAME))))
+		if ((r_refdef.flags & RDF_FIXTURESONLY) && ent->keynum && !(ent->rtype == RT_MODEL && ent->model && (ent->model->engineflags & MDLF_FLAME)))
 			continue;	//(static entities have no number)
+		if ((r_refdef.flags & RDF_MODELSONLY) && !R_Water_ModelVisible(ent))
+			continue;	//there's nothing else to hide it.
 
 		switch(ent->rtype)
 		{

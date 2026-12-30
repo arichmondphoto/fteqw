@@ -213,7 +213,7 @@ typedef struct
 	float w_fogdensity;		float w_fogdepthbias;	vec2_t pad7;	//pad7[0] = fog grid active (w_volfogactive)
 	vec4_t w_volfogrect;
 	vec4_t w_volfogslice;
-	vec4_t w_water[6];	//r_water.trace
+	vec4_t w_water[8];	//r_water.trace
 } vkcbuf_entity_t;
 
 enum 
@@ -6006,7 +6006,11 @@ static void BE_SubmitWater(batch_t *batch)
 		{
 			plane->view = min(r_water.numviews, countof(shaderstate.rt_reflection)-1);	//(mods' own shaders can go over the limit)
 			r_water.numviews++;
+			if (trace)
+				r_refdef.flags |= RDF_MODELSONLY;	//it knows what the rest looks like
 			BE_WaterView(&shaderstate.rt_reflection[plane->view], bs->portalfboscale, batch, 1);
+			r_refdef.flags &= ~RDF_MODELSONLY;
+			Vector4Copy(r_water.modelproj, plane->modelproj);
 		}
 		shaderstate.waterview = plane->view;
 	}
@@ -6035,6 +6039,14 @@ static void BE_SubmitWater(batch_t *batch)
 		shaderstate.tex_watersides = (probe>=0)?shaderstate.tex_waterprobedepth[probe]:r_whiteimage;
 		skin.loweroverlay = (from>=0)?shaderstate.tex_waterprobedepth[from]:shaderstate.tex_watersides;
 		R_Water_SetupTrace(plane, probe, from, fade, (float)r_refdef.pxrect.x/vk.rendertarg->width, (float)r_refdef.pxrect.y/vk.rendertarg->height, (float)r_refdef.pxrect.width/vk.rendertarg->width, (float)r_refdef.pxrect.height/vk.rendertarg->height);
+		if (reflect)
+		{
+			struct vk_rendertarg *rt = &shaderstate.rt_reflection[plane->view];
+			rt->q_depth.status = TEX_LOADED;
+			skin.fullbright = &rt->q_colour;
+			skin.reflectmask = &rt->q_depth;
+			R_Water_SetupModels(plane, rt->width, rt->height, true);
+		}
 	}
 	if (screen)
 	{
@@ -6660,6 +6672,8 @@ static void R_DrawPortal(batch_t *batch, batch_t **blist, batch_t *depthmasklist
 		}
 		if (portaltype == 1 || portaltype == 2)
 			R_ObliqueNearClip(vmat, &fp);
+		if (r_refdef.flags & RDF_MODELSONLY)
+			R_Water_ModelView(&plane);
 
 		//our own culling should be an epsilon forwards so we don't still draw things behind the line due to precision issues.
 		fp.dist += 0.01;
@@ -9041,7 +9055,8 @@ void VKBE_DrawWorld (batch_t **worldbatches)
 			VKBE_SelectEntity(&r_worldentity);
 			{
 				R_PROF_BEGIN(prof_rt, "realtime lights");
-				Sh_DrawLights(r_refdef.scenevis);
+				if (!(r_refdef.flags & RDF_MODELSONLY))
+					Sh_DrawLights(r_refdef.scenevis);
 				R_PROF_END(prof_rt);
 			}
 			RSpeedEnd(RSPEED_RTLIGHTS);

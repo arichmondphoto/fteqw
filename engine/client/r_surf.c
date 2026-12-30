@@ -3439,7 +3439,7 @@ static void R_Water_AddBatches(batch_t **batches)
 				plane->screen = true;
 				r_water.numplanes++;
 			}
-			if ((b->shader->flags & SHADER_HASREFLECT) && !Shader_IsTracedWater(b->shader))
+			if (b->shader->flags & SHADER_HASREFLECT)
 				plane->canreflect = true;
 			if (R_Water_IsSolid(b))
 				plane->screen = false;
@@ -3581,6 +3581,74 @@ static void R_Water_NearestPoint(const vec3_t p, const vec3_t a, const vec3_t b,
 	VectorMA(a, vb/s, ab, out);
 	VectorMA(out, vc/s, ac, out);
 }
+//for when drawing just the models that some water reflects. the view's been set up for that already.
+static plane_t r_watermodelplane;
+void R_Water_ModelView(const plane_t *plane)
+{
+	const float *m = r_refdef.m_projection_std;
+	r_watermodelplane = *plane;
+	//the near plane is the surface of the water, so depth depends on the screen position too. for x and y from -1 to 1:
+	//distance = [3] / (z - ([0]*x + [1]*y + [2]))
+	r_water.modelproj[0] = m[2]/m[0];
+	r_water.modelproj[1] = m[6]/m[5];
+	r_water.modelproj[2] = m[2]*m[8]/m[0] + m[6]*m[9]/m[5] - m[10];
+	r_water.modelproj[3] = m[14];
+}
+//whether any of the reflected ray gets to it. only for things that are entirely hidden, the glsl handles the rest.
+qboolean R_Water_ModelVisible(entity_t *ent)
+{
+	const float *norm = r_watermodelplane.normal;
+	float dist = r_watermodelplane.dist, eye, d, r;
+	vec3_t p, s, mins, maxs;
+	trace_t tr;
+	int i;
+	qboolean unknown = true;
+	if (ent->rtype != RT_MODEL || !ent->model || ent->model->type == mod_brush || !cl.worldmodel->funcs.NativeTrace)
+		return true;
+	eye = DotProduct(r_refdef.vieworg, norm) - dist;	//(this is the mirrored one, so it's on the far side)
+	if (eye > -0.1)
+		return true;
+	r = ent->scale?ent->scale:1;
+	if (ent->axis[2][2] > 0.9)
+	{	//upright
+		d = max(max(-ent->model->mins[0], ent->model->maxs[0]), max(-ent->model->mins[1], ent->model->maxs[1]));
+		VectorSet(mins, -d*0.7*r, -d*0.7*r, ent->model->mins[2]*r);
+		VectorSet(maxs,  d*0.7*r,  d*0.7*r, ent->model->maxs[2]*r);
+	}
+	else
+	{
+		d = ent->model->radius*r;
+		VectorSet(mins, -d, -d, -d);
+		VectorSet(maxs, d, d, d);
+	}
+	for (i = 0; i < 9; i++)
+	{
+		if (!i)
+			VectorAvg(mins, maxs, p);
+		else
+			VectorSet(p, (i&1)?mins[0]:maxs[0], (i&2)?mins[1]:maxs[1], (i&4)?mins[2]:maxs[2]);
+		VectorAdd(p, ent->origin, p);
+		d = DotProduct(p, norm) - dist;
+		if (d < 1)
+			continue;	//under the surface
+		VectorInterpolate(r_refdef.vieworg, (1-eye)/(d-eye), p, s);	//just above the surface
+		if (cl.worldmodel->funcs.PointContents(cl.worldmodel, NULL, s) & MASK_WORLDSOLID)
+			continue;	//there's no water there, so that doesn't say much.
+		cl.worldmodel->funcs.NativeTrace(cl.worldmodel, 0, NULLFRAMESTATE, NULL, s, p, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
+		if (tr.fraction == 1)
+			return true;
+		unknown = false;
+	}
+	return unknown;
+}
+//after R_Water_SetupTrace, when there's models to mix in
+void R_Water_SetupModels(const r_waterplane_t *plane, int width, int height, qboolean topdown)
+{
+	Vector4Copy(plane->modelproj, r_water.trace[6]);
+	if (topdown)
+		r_water.trace[6][1] *= -1;
+	Vector4Set(r_water.trace[7], width, height, 0, 0);
+}
 //picks the picture to use for some water, or -1 if there isn't one yet (which gets one started).
 static int R_Water_NearestProbe(const batch_t *batch, const r_waterplane_t *plane)
 {
@@ -3669,7 +3737,7 @@ static int R_Water_NearestProbe(const batch_t *batch, const r_waterplane_t *plan
 			//a little way from the surface, but not too close to whatever's above it.
 			VectorMA(spot, 8192, norm, p);
 			cl.worldmodel->funcs.NativeTrace(cl.worldmodel, 0, NULLFRAMESTATE, NULL, spot, p, vec3_origin, vec3_origin, false, MASK_WORLDSOLID, &tr);
-			okay = !tr.startsolid && !tr.allsolid;
+			okay = !tr.startsolid && !tr.allsolid && tr.fraction*8192 >= 8;	//(can't be seen, if there's hardly any space)
 			if (okay)
 			{
 				probe = &r_waterprobe[old];
@@ -3820,6 +3888,8 @@ void R_Water_SetupTrace(const r_waterplane_t *plane, int probe, int from, float 
 	Vector4Set(r_water.trace[3], 0, 0, 0, WATERPROBE_SIZE);
 	Vector4Set(r_water.trace[4], -(f+n)/(f-n), -2*f*n/(f-n), WATERPROBE_FAR, 0);
 	Vector4Set(r_water.trace[5], 0, 0, 0, 1);
+	Vector4Set(r_water.trace[6], 0, 0, 0, 0);
+	Vector4Set(r_water.trace[7], 0, 0, 0, 0);
 	if (probe >= 0)
 	{
 		VectorCopy(r_waterprobe[probe].org, r_water.trace[3]);
@@ -4264,6 +4334,28 @@ void Surf_DrawWorld (void)
 		if (r_shadow_realtime_dlight.ival || currentmodel->type != mod_brush || !(currentmodel->fromgame == fg_quake || currentmodel->fromgame == fg_halflife) || !currentmodel->funcs.MarkLights)
 			r_dlightlightmaps = false; //don't do double lighting.
 #endif
+
+		if (r_refdef.flags & RDF_MODELSONLY)
+		{	//no need to look for any surfaces. (static entities were already added for the main view)
+			static batch_t *nobatches[SHADER_SORT_COUNT];
+			static pvsbuffer_t allvis;
+			surfvis = r_refdef.forcevis?r_refdef.forcedvis:NULL;
+			if (!surfvis)
+			{
+				if (allvis.buffersize < currentmodel->pvsbytes)
+					allvis.buffer = BZ_Realloc(allvis.buffer, allvis.buffersize=currentmodel->pvsbytes);
+				memset(allvis.buffer, 0xff, allvis.buffersize);
+				surfvis = allvis.buffer;
+			}
+			areas[0] = 1;
+			areas[1] = r_viewarea;
+			r_refdef.sceneareas = areas;
+			r_refdef.scenevis = surfvis;
+			R_PROF_END(prof_vis);
+			BE_DrawWorld(nobatches);
+			r_refdef.sceneareas = NULL;
+			return;
+		}
 
 		Surf_PushChains(currentmodel->batches);
 

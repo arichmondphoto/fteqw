@@ -6,7 +6,7 @@
 !!cvarf gl_maxdist=8192
 !!cvarf gl_mindist=4
 !!samps volfog
-!!samps normalmap diffuse specular upper lower 4
+!!samps normalmap diffuse specular upper lower fullbright reflectmask 4
 !!argb reflect=0		//s_t1 is a reflection instead of diffusemap
 !!argf strength_refl=0.1	//0.1 = fairly gentle, 0.2 = big waves
 !!argf strength_refr=0.1	//0.1 = fairly gentle, 0.2 = big waves
@@ -21,6 +21,7 @@
 !!argb depth=0			//s_t3 is a depth image
 !!argb screen=0			//s_t0 is a copy of the screen, so already has fog
 !!argb trace=0			//s_t1 and s_t3 are always a copy of the screen and its depth, s_specular is the surroundings and s_t2 their depth, s_upper+s_lower the previous ones
+!!argb models=0			//with trace, s_fullbright and s_reflectmask are the models it reflects, and their depth
 !!argb traced=0			//(just for the engine to know which one it is)
 !!argf alpha=0			//blend in the alpha channel
 !!arg3f fogtint=0.2 0.3 0.2 //tints as it gets deeper
@@ -69,6 +70,7 @@ vec4 toclip(vec4 p)
 	return c;
 }
 //rgb, and how much to believe it
+float hitdist = 1.0e6;
 vec4 tracescreen(vec3 p, vec3 dir, vec2 wobble)
 {
 	const int STEPS = 32;
@@ -119,6 +121,7 @@ vec4 tracescreen(vec3 p, vec3 dir, vec2 wobble)
 				{
 					hit = uv;
 					found = true;
+					hitdist = len * h*ib/mix(ia, ib, h);
 					break;
 				}
 			}
@@ -156,18 +159,65 @@ vec3 sidepos(vec3 v)
 	t = clamp(t/m*0.5+0.5, 0.5/w_water[3].w, 1.0-0.5/w_water[3].w);
 	return vec3((vec2(mod(side, 3.0), floor(side/3.0)) + t) / vec2(3.0, 2.0), m);
 }
-vec3 surroundings(sampler2D pic, sampler2D depth, vec3 org, vec3 p, vec3 dir)
+//rgb, and how far away it is
+vec4 surroundings(sampler2D pic, sampler2D depth, vec3 org, vec3 p, vec3 dir)
 {
-	//the picture's from somewhere else, so work out which bit of it the ray hits.
-	vec3 o = p - org, v, s;
-	float t = 256.0;
-	for (int i = 0; i < 5; i++)
+	//the picture's from somewhere else, so follow the ray to see which bit of it gets hit.
+	vec3 o = p - org, s;
+	float l = 0.0, h = w_water[4].z, t = 8.0, m, behind;
+	for (int i = 0; i < 14; i++)
 	{
-		v = normalize(o + dir*t);
-		s = sidepos(v);
-		t = clamp(dot(v*min(w_water[4].y / (2.0*texture2D(depth, s.xy).x - 1.0 + w_water[4].x) / s.z, w_water[4].z) - o, dir), 1.0, w_water[4].z);
+		s = sidepos(o + dir*t);
+		behind = s.z - w_water[4].y / (2.0*texture2D(depth, s.xy).x - 1.0 + w_water[4].x);
+		if (behind > 0.0 && behind < 32.0+(t-l)*1.5)
+		{	//gone past something. (not just hidden by something nearer)
+			h = t;
+			break;
+		}
+		l = t;
+		t *= 1.6;
 	}
-	return texture2D(pic, sidepos(o + dir*t).xy).rgb;
+	if (h < w_water[4].z)
+	{
+		for (int i = 0; i < 5; i++)
+		{
+			m = (l+h)*0.5;
+			s = sidepos(o + dir*m);
+			if (s.z > w_water[4].y / (2.0*texture2D(depth, s.xy).x - 1.0 + w_water[4].x))
+				h = m;
+			else
+				l = m;
+		}
+	}
+	return vec4(texture2D(pic, sidepos(o + dir*h).xy).rgb, h);
+}
+//the models that are reflected, which get drawn separately. mixes them into some of the reflection, dist is how far away that part of it is.
+vec3 modelcolor;
+float modelcover, modeldist;
+void findmodels(vec2 uv, float surfacedist, float eyedist)
+{
+	vec2 size = w_water[7].xy, t = uv*size - 0.5, f = fract(t), ndc = uv*2.0-1.0;
+	vec4 d, m;
+	float a = dot(w_water[6].xyz, vec3(ndc, 1.0)), z;
+	t = (floor(t)+0.5)/size;
+	d.x = texture2D(s_reflectmask, t).x;
+	d.y = texture2D(s_reflectmask, t + vec2(1.0/size.x, 0.0)).x;
+	d.z = texture2D(s_reflectmask, t + vec2(0.0, 1.0/size.y)).x;
+	d.w = texture2D(s_reflectmask, t + vec2(1.0, 1.0)/size).x;
+	//there's something wherever the depth isn't still clear. this matches how the color gets filtered.
+	m = vec4(lessThan(d, vec4(1.0)));
+	m *= vec4((1.0-f.x)*(1.0-f.y), f.x*(1.0-f.y), (1.0-f.x)*f.y, f.x*f.y);
+	modelcover = m.x+m.y+m.z+m.w;
+	modelcolor = (modelcover > 0.0)?texture2D(s_fullbright, uv).rgb:vec3(0.0);
+	z = min(min(d.x, d.y), min(d.z, d.w));
+	modeldist = w_water[6].w / (2.0*z - 1.0 - a);	//from the reflected eye
+	modeldist = eyedist * (modeldist/surfacedist - 1.0);	//from the surface
+}
+vec3 addmodels(vec3 c, float dist)
+{	//neither distance is exact, so be a little generous.
+	float slack = 24.0 + dist*0.1;
+	float see = 1.0 - smoothstep(dist+slack, dist+slack*1.5, modeldist);
+	return c*(1.0 - modelcover*see) + modelcolor*see;
 }
 
 void main (void)
@@ -250,14 +300,27 @@ void main (void)
 		if (worthit > 0.0)
 			hit = tracescreen(p + wn*0.5, dir, -wobble);
 		refl = fog3(texture2D(s_diffuse, ntc).xyz);
-		if (w_water[2].w > 0.0)
+		if (arg_models)
+			findmodels(vtc + vec2(0.0, inwards/w_water[7].y) - wobble, tf.w, length(eye));
+		if (arg_models)
+			refl = addmodels(refl, 1.0e6);
+		if (w_water[2].w > 0.0 && hit.a*worthit < 0.99)
 		{
 			vec3 wp = (m_model*vec4(p, 1.0)).xyz;
-			vec3 around = surroundings(s_specular, s_sidesdepth, w_water[3].xyz, wp, bent);
+			vec4 around = surroundings(s_specular, s_sidesdepth, w_water[3].xyz, wp, bent);
+			if (arg_models)
+				around.rgb = addmodels(around.rgb, around.a);
 			if (w_water[5].w < 1.0)	//fading from one to another
-				around = mix(surroundings(s_upper, s_lower, w_water[5].xyz, wp, bent), around, w_water[5].w);
-			refl = mix(refl, around, w_water[2].w);
+			{
+				vec4 old = surroundings(s_upper, s_lower, w_water[5].xyz, wp, bent);
+				if (arg_models)
+					old.rgb = addmodels(old.rgb, old.a);
+				around = mix(old, around, w_water[5].w);
+			}
+			refl = mix(refl, around.rgb, w_water[2].w);
 		}
+		if (arg_models)
+			hit.rgb = addmodels(hit.rgb, hitdist);
 		refl = mix(refl, hit.rgb, hit.a*worthit) * arg_tint_refl;
 	}
 	else if (arg_reflect)	//(this has its own fog already)

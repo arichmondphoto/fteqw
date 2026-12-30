@@ -127,6 +127,7 @@ static struct {
 		texid_t tex_waterprobe[WATERPROBES];		//pictures of the surroundings, 3 sides across and 2 down
 		texid_t tex_waterprobedepth[WATERPROBES];	//and their depth
 		texid_t tex_watersides;						//the one that's in use
+		texid_t tex_watermodeldepth[WATERREFLECTIONS];	//goes with tex_water
 		texid_t tex_probeview;						//what they're drawn to
 		fbostate_t fbo_probe;
 		qboolean watertrace;						//$reflection etc have other meanings. see Shader_WaterVariant
@@ -1609,6 +1610,12 @@ void GLBE_DestroyFBOs(void)
 		if (shaderstate.tex_waterprobedepth[i])
 			Image_DestroyTexture(shaderstate.tex_waterprobedepth[i]);
 		shaderstate.tex_waterprobedepth[i] = r_nulltex;
+	}
+	for (i = 0; i < countof(shaderstate.tex_watermodeldepth); i++)
+	{
+		if (shaderstate.tex_watermodeldepth[i])
+			Image_DestroyTexture(shaderstate.tex_watermodeldepth[i]);
+		shaderstate.tex_watermodeldepth[i] = r_nulltex;
 	}
 	if (shaderstate.tex_probeview)
 		Image_DestroyTexture(shaderstate.tex_probeview);
@@ -5579,6 +5586,27 @@ static void GLBE_SubmitMeshesPortals(batch_t **worldlist, batch_t *dynamiclist)
 }
 
 //flags says which images are needed (usually those that the shader uses)
+static void GLBE_GenDepthTexture(texid_t *tex, const char *name, int width, int height)
+{
+	if (!*tex)
+		*tex = Image_CreateTexture(name, NULL, IF_NOMIPMAP|IF_NEAREST|IF_CLAMP);
+	if (!(*tex)->num)
+	{
+		qglGenTextures(1, &(*tex)->num);
+		(*tex)->width = 0;
+	}
+	GL_MTBind(0, GL_TEXTURE_2D, *tex);
+	if ((*tex)->width == width && (*tex)->height == height)
+		return;
+	(*tex)->width = width;
+	(*tex)->height = height;
+	(*tex)->status = TEX_LOADED;
+	qglTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24_ARB, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
 static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs, unsigned int flags, qboolean allwater)
 {
 	int oldfbo;
@@ -5637,6 +5665,12 @@ static qboolean GLBE_GenerateBatchTextures(batch_t *batch, shader_t *bs, unsigne
 		qglClearColor(0, 0, 0, 1);
 		qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		GLR_DrawPortal(batch, cl.worldmodel->batches, NULL, 1);
+		if (r_refdef.flags & RDF_MODELSONLY)
+		{	//(r_water.numviews-1 is this one)
+			texid_t *depth = &shaderstate.tex_watermodeldepth[r_water.numviews-1];
+			GLBE_GenDepthTexture(depth, va("***watermodeldepth%i***", r_water.numviews-1), r_refdef.pxrect.width, r_refdef.pxrect.height);
+			qglCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, r_refdef.pxrect.maxheight - r_refdef.pxrect.height, r_refdef.pxrect.width, r_refdef.pxrect.height);
+		}
 		GLBE_FBO_Pop(oldfbo);
 		r_refdef.vrect = orect;
 		r_refdef.pxrect = oprect;
@@ -5783,27 +5817,6 @@ static qboolean GLBE_CanTraceWater(void)
 {
 	return gl_config.ext_framebuffer_objects && gl_config.arb_depth_texture && gl_config.arb_shader_objects && sh_config.texture_non_power_of_two_pic && !gl_config.gles;
 }
-static void GLBE_GenDepthTexture(texid_t *tex, const char *name, int width, int height)
-{
-	if (!*tex)
-		*tex = Image_CreateTexture(name, NULL, IF_NOMIPMAP|IF_NEAREST|IF_CLAMP);
-	if (!(*tex)->num)
-	{
-		qglGenTextures(1, &(*tex)->num);
-		(*tex)->width = 0;
-	}
-	GL_MTBind(0, GL_TEXTURE_2D, *tex);
-	if ((*tex)->width == width && (*tex)->height == height)
-		return;
-	(*tex)->width = width;
-	(*tex)->height = height;
-	(*tex)->status = TEX_LOADED;
-	qglTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24_ARB, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
-	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
 //as T_Gen_CurrentView, but its depth
 static void T_Gen_CurrentDepth(void)
 {
@@ -5915,7 +5928,11 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 		{
 			plane->view = r_water.numviews++;
 			shaderstate.tex_reflection[0] = shaderstate.tex_water[plane->view];
+			if (trace)
+				r_refdef.flags |= RDF_MODELSONLY;	//it knows what the rest looks like
 			GLBE_GenerateBatchTextures(batch, bs, SHADER_HASREFLECT, false);
+			r_refdef.flags &= ~RDF_MODELSONLY;
+			Vector4Copy(r_water.modelproj, plane->modelproj);
 			shaderstate.tex_water[plane->view] = shaderstate.tex_reflection[0];
 		}
 		shaderstate.tex_reflection[0] = shaderstate.tex_water[plane->view];
@@ -5950,6 +5967,12 @@ static void GLBE_SubmitWater(batch_t *batch, shader_t *bs)
 		shaderstate.tex_watersides = (probe>=0)?shaderstate.tex_waterprobedepth[probe]:r_whiteimage;
 		skin.loweroverlay = (from>=0)?shaderstate.tex_waterprobedepth[from]:shaderstate.tex_watersides;
 		R_Water_SetupTrace(plane, probe, from, fade, 0, 0, 1, 1);
+		if (reflect)
+		{
+			skin.fullbright = shaderstate.tex_water[plane->view];
+			skin.reflectmask = shaderstate.tex_watermodeldepth[plane->view];
+			R_Water_SetupModels(plane, skin.reflectmask->width, skin.reflectmask->height, false);
+		}
 	}
 	if (screen)
 	{
@@ -7157,7 +7180,8 @@ void GLBE_DrawWorld (batch_t **worldbatches)
 				GLBE_SelectEntity(&r_worldentity);
 				{
 					R_PROF_BEGIN(prof_rt, "realtime lights");
-					Sh_DrawLights(r_refdef.scenevis);
+					if (!(r_refdef.flags & RDF_MODELSONLY))
+						Sh_DrawLights(r_refdef.scenevis);
 					R_PROF_END(prof_rt);
 				}
 				RSpeedEnd(RSPEED_RTLIGHTS);
