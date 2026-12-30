@@ -3542,7 +3542,7 @@ static int R_Water_NearestProbe(const batch_t *batch, const r_waterplane_t *plan
 	float d, bestd = FLT_MAX, bestp = FLT_MAX;
 	qboolean okay = false;
 	trace_t tr;
-	mesh_t *mesh, *near = NULL;
+	mesh_t *mesh, *nearest = NULL;
 	r_waterprobe_t *probe;
 
 	if (!cl.worldmodel->funcs.NativeTrace)
@@ -3564,13 +3564,13 @@ static int R_Water_NearestProbe(const batch_t *batch, const r_waterplane_t *plan
 			{
 				bestd = d;
 				VectorCopy(p, spot);
-				near = mesh;
+				nearest = mesh;
 			}
 		}
 	}
-	if (!near)
+	if (!nearest)
 		return -1;
-	if (R_Water_MeshCentre(batch, near, 0, centre))
+	if (R_Water_MeshCentre(batch, nearest, 0, centre))
 	{	//away from the edge, if we can
 		VectorSubtract(centre, spot, t);
 		d = VectorLength(t);
