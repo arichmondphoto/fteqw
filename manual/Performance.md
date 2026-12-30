@@ -6,7 +6,7 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 |---|---|
 | Draw the 3D view smaller | **Rendering Options > Render Scale**, such as 0.75. The HUD stays sharp. |
 | Sharpen it again | **Upscaling > FSR 1**. Costs a little, looks clearer than a plain stretch. |
-| Turn off reflective water | `r_waterstyle 1` and `r_telestyle 1`. [More below](#the-qhd-preset-on-integrated-graphics). |
+| Turn off reflective water, slime and teleporters | `r_waterstyle 1`, `r_slimestyle 1` and `r_telestyle 1`. [More below](#the-qhd-preset-on-integrated-graphics). |
 | Turn off lit fog | `r_fog_lit 0`, or `r_fog_lit_dlights 0` to drop only the moving lights |
 | Turn off ambient occlusion | `r_ssao 0` |
 | Turn off bloom | `r_bloom 0` |
@@ -15,14 +15,15 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 
 ## The QHD preset on integrated graphics
 
-Integrated graphics are the kind built into the processor, as in most laptops. If the QHD preset runs slowly on one, turn off the reflective water and teleporters first. Type these in the console:
+Integrated graphics are the kind built into the processor, as in most laptops. If the QHD preset runs slowly on one, turn off the reflective water, slime and teleporters first. Type these in the console:
 
 ```
 r_waterstyle 1
+r_slimestyle 1
 r_telestyle 1
 ```
 
-Each [reflection](Lighting#reflective-water) draws much of the scene again, so this helps most on big maps with a lot of water, such as those in Arcane Dimensions. Everything else in the preset stays as it is. To bring the reflections back, set both to 3.
+Each [reflection](Lighting#reflective-water) draws much of the scene again, and so does the thick slime, so this helps most on big maps with a lot of water or slime, such as those in Arcane Dimensions. Everything else in the preset stays as it is. To bring them back, set `r_waterstyle` and `r_telestyle` to 3, and `r_slimestyle` to 6.
 
 Not every integrated GPU needs this: the full preset runs OK on an M5 MacBook Air.
 
