@@ -208,7 +208,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 ### Fast vsync (`vid_vsync 3`)
 
-"Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.
+"Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default on Linux and Windows. Macs default to `vid_vsync 4` with `cl_maxfps 120`. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.
 
 - **How it works:** the present skipping thread waits for the screen to refresh, then picks from the finished frames. It goes by the time each frame was drawn for, and picks the one that keeps movement even, instead of whichever is newest.
 - **Metal and MoltenVK:** always works this way.
@@ -328,12 +328,12 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
 ## Settings, presets and manual
 
 - **QHD preset**, in Options > Graphics Presets or `fps_preset qhd`. The full high-definition look, for use with the [QHD packs](https://github.com/arichmondphoto/qhd) only: Vulkan (Metal on Macs), normal maps, Modern FPS particles, bloom, SSDO, lit and volumetric fog, and the new water, slime and lava. It lists any missing packs and offers to open the Updates menu, and falls back to OpenGL with standard fog where there's no Vulkan. *(2d2271b, c4cd92f, c5f0f04, 7d8e50d, 42a7642, 8ef492f)*
-  - On Macs it also uses a 0.75 render scale and present skipping. Linux and Windows use full scale.
+  - On Macs it also uses a 0.75 render scale, present skipping, and frame matching at up to 120 fps. Linux and Windows use full scale.
   - It sets nearly everything that affects how the game looks and plays, including movement, mouse speed, sound levels and gamma, so settings left over from another preset or another engine's `config.cfg` don't change it. Names, colors, keys and sound devices are left alone.
   - The other presets turn ambient occlusion and lit and volumetric fog off.
 - **Default settings are built in**, as a `startup` preset that runs before your saved settings. "Reset to defaults" returns to it. *(2d2271b)*
   - Everywhere: Vulkan (Metal on Macs), fullscreen, a field of view of 110, Faithful particles, auto-saved settings and fast network rates.
-  - Macs start at the desktop's size, with present skipping and a 0.75 render scale. Linux and Windows start at 1920x1080 with automatic HUD scaling.
+  - Macs start at the desktop's size, with present skipping, a 0.75 render scale, and frame matching at up to 120 fps. Linux and Windows start at 1920x1080 with automatic HUD scaling.
 - **Settings are spelled "color".** The ones that had "colour" in their names, such as `r_sun_colour`, are now `r_sun_color` and so on. The old names still work. *(30a165a, 4eb456d)*
 - **`sv_progs` is blank by default**, so the game picks `progs.dat` or a mod's `qwprogs.dat` itself. The Mac app no longer includes a `qwprogs.dat`. *(f5e0d75)*
 - **Every setting and command now has a description**, shown in the console and by `apropos`. About 540 settings and 376 commands had none. *(1828344 and later)*

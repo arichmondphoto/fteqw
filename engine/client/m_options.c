@@ -1113,7 +1113,9 @@ const char *presetexec[] =
 		"set vid_conautoscale 4\n"					\
 		"set vid_hardwaregamma 1\n"				\
 		"set r_renderscale 0.75\n"					\
-		"set vk_presentskip 1\n"	//gets past the compositor's framerate limit.
+		"set vk_presentskip 1\n"	/*gets past the compositor's framerate limit.*/	\
+		"set vid_vsync 4\n"	/*no tearing, two frames per refresh at 60hz. smooth, and doesn't get as hot as running flat out.*/	\
+		"set cl_maxfps 120\n"
 	#define PLATFORM_QHD							\
 		"seta vid_renderer metal\n"				\
 		"seta vid_desktopsettings 1\n"			\
@@ -1122,7 +1124,9 @@ const char *presetexec[] =
 		"seta vid_conautoscale 4\n"				\
 		"seta vid_hardwaregamma 1\n"				\
 		"seta r_renderscale 0.75\n"				\
-		"seta vk_presentskip 1\n"
+		"seta vk_presentskip 1\n"					\
+		"seta vid_vsync 4\n"						\
+		"seta cl_maxfps 120\n"
 #else
 	#define PLATFORM_RENDERERNAME "Vulkan"
 	#define PLATFORM_STARTUP						\

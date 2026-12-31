@@ -48,7 +48,7 @@ Tearing is when the top and bottom of the screen show two different frames, spli
 | Lax | -1 | Only when the game can't keep up | Limited to your screen's refresh rate |
 | Alternate Frames | 2 | No | Half your screen's refresh rate |
 
-Off is the default, in the QHD preset too.
+On Macs, Fast with Frame Matching is the default, with `cl_maxfps` at 120, in the QHD preset too. On Linux and Windows the default is Off, with no limit.
 
 ### How Fast works
 
@@ -97,6 +97,6 @@ If the console says Fast isn't supported after you change it, type `vid_restart`
 `vk_presentskip` is for Macs. macOS normally makes the game wait for the screen, which limits the frame rate. With present skipping on, the game never waits, and the screen always shows the newest finished frame. That gives higher frame rates and less delay.
 
 - It's on by default on Macs, and off elsewhere. Linux and Windows don't need it: turning VSync off is enough.
-- It needs Vulkan or Metal, with VSync set to Off or Fast. Fast turns it on by itself when it needs it.
+- It needs Vulkan or Metal, with VSync set to Off or either of the Fast choices. Those turn it on by themselves when they need it.
 - To change it, type `vk_presentskip 0` or `1`, then `vid_restart`.
-- It makes the computer work as hard as it can. For a cooler, quieter laptop, use [Fast with Frame Matching](#fast-with-frame-matching) and a `cl_maxfps` limit, or Strict.
+- With VSync off and no `cl_maxfps` limit, it makes the computer work as hard as it can. For a cooler, quieter laptop, use [Fast with Frame Matching](#fast-with-frame-matching) and a `cl_maxfps` limit, or Strict.
