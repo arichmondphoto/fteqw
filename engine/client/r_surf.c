@@ -4115,7 +4115,13 @@ void Surf_DrawWorld (void)
 		else if (!r_refdef.recurse && currentmodel->type == mod_brush)
 		{
 			struct webostate_s *webostate, *best = NULL, *kill, **link;
+			static vec3_t webolastview;	//last frame's
+			static qboolean webteleported;
 			vec_t bestdist = FLT_MAX;
+			VectorSubtract(webolastview, r_refdef.vieworg, webolastview);
+			if (DotProduct(webolastview, webolastview) > 40*40)
+				webteleported = true;
+			VectorCopy(r_refdef.vieworg, webolastview);
 			for (webostate = webostates; webostate; webostate = webostate->next)
 			{
 				if (webostate->wmodel != currentmodel)
@@ -4282,13 +4288,14 @@ void Surf_DrawWorld (void)
 #endif
 
 			//if they teleported, don't show something ugly - like obvious wallhacks.
+			//(but not if they're just running, as the wait's far more obvious than what little might be missing from where they were a moment ago)
 			if (webogenerating && !weborelighting && !r_novis.ival && cl.splitclients<=1 && webostate && (webostate->cluster[0] != r_viewcluster || webostate->cluster[1] != r_viewcluster2))
 			{
 				vec3_t m;
 				float d;
 				VectorSubtract(webostate->lastpos, r_refdef.vieworg, m);
 				d = sqrt(DotProduct(m,m));
-				if (d > 40 && memcmp(webostate->pvs.buffer, webogenerating->wmodel->funcs.ClusterPVS(webogenerating->wmodel, webogenerating->cluster[0], NULL, PVM_FAST), webostate->pvs.buffersize))
+				if (d > (webteleported?40:256) && memcmp(webostate->pvs.buffer, webogenerating->wmodel->funcs.ClusterPVS(webogenerating->wmodel, webogenerating->cluster[0], NULL, PVM_FAST), webostate->pvs.buffersize))
 				{
 					Con_DLPrintf(2, "Blocking for scenecache generation (distance = %g)\n", d);
 					webostate = webogenerating;
@@ -4314,7 +4321,10 @@ void Surf_DrawWorld (void)
 				webostate->lastvalid = cls.framecount;
 
 				if (webostate->cluster[0] == r_viewcluster && webostate->cluster[1] == r_viewcluster2)
+				{
 					VectorCopy(r_refdef.vieworg, webostate->lastpos);
+					webteleported = false;
+				}
 
 				r_dlightlightmaps = false;	//don't waste time on dlighting bmodels.
 
