@@ -5514,6 +5514,9 @@ SV_Frame
 
 ==================
 */
+#ifdef HAVE_CLIENT
+extern double host_matchedclock;
+#endif
 float SV_Frame (void)
 {
 	extern cvar_t pr_imitatemvdsv;
@@ -5597,7 +5600,12 @@ float SV_Frame (void)
 // decide the simulation time
 	{
 		oldtime = sv.time;
+#ifdef HAVE_CLIENT
+		//with frame matching, use the time that the client's frame is being drawn for. we'll have got here a little later than that, by a different amount each time, and anything that we move would shake.
+		sv.time = ((host_matchedclock?host_matchedclock:Sys_DoubleTime()) - sv.starttime)*sv.gamespeed;
+#else
 		sv.time = (Sys_DoubleTime() - sv.starttime)*sv.gamespeed;
+#endif
 		timedelta = sv.time - oldtime;
 		if (sv.time < oldtime)
 		{

@@ -335,6 +335,7 @@ static struct
 qboolean	nomaster;
 
 double		oldrealtime;			// last frame run
+double		host_matchedclock;		// the same, but only during a frame that's being drawn for an exact time (vid_vsync 4)
 double		host_frameclock;		// the same, but on Sys_DoubleTime's clock
 int			host_framecount;
 
@@ -7103,6 +7104,7 @@ double Host_Frame (double time)
 	int			pass0, pass1, pass2, pass3, i;
 //	float fps;
 	double newrealtime, spare, hostnow;
+	static double matchedlate;	//how far back we moved realtime, for frame matching.
 	float maxfps;
 #ifdef VKQUAKE
 	double slot = 0;
@@ -7120,6 +7122,9 @@ double Host_Frame (double time)
 		return 0;			// something bad happened, or the server disconnected
 	}
 
+	realtime += matchedlate;	//(see below)
+	matchedlate = 0;
+	host_matchedclock = 0;
 	vrflags = vid.vr?vid.vr->SyncFrame(&time):0;				//fiddle with frame timings
 	newrealtime = Media_TweekCaptureFrameTime(realtime, time);	//fiddle with time some more
 
@@ -7292,6 +7297,14 @@ double Host_Frame (double time)
 	host_frametime = (realtime-spare - oldrealtime)*cl.gamespeed;
 	oldrealtime = realtime-spare;
 	host_frameclock = hostnow-spare;
+#ifdef VKQUAKE
+	if (slot)
+	{	//everything in this frame needs to happen at the time it's being drawn for, not whenever we managed to wake up. otherwise anything that the server's moving (like the view, in cutscenes) shakes.
+		realtime -= spare;
+		matchedlate = spare;
+		host_matchedclock = host_frameclock;
+	}
+#endif
 
 #if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
 	{	//dev builds only: the localhost developer console (tools/fte-mcp). once per real frame.
