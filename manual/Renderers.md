@@ -43,6 +43,7 @@ Tearing is when the top and bottom of the screen show two different frames, spli
 |---|---|---|---|
 | Off | 0 | Yes | Unlimited |
 | Fast | 3 | No | Unlimited |
+| Fast with Frame Matching | 4 | No | A whole number of frames for each refresh, up to `cl_maxfps` |
 | Strict | 1 | No | Limited to your screen's refresh rate |
 | Lax | -1 | Only when the game can't keep up | Limited to your screen's refresh rate |
 | Alternate Frames | 2 | No | Half your screen's refresh rate |
@@ -65,11 +66,29 @@ You still see 60 pictures a second on a 60 Hz screen, but each one is more recen
 
 **Probably not, if:**
 - **You don't notice tearing.** Off has the least delay, which matters most in competitive play.
-- **Your frame rate is only two or three times your screen's refresh rate, or you've set a limit with `cl_maxfps`.** There are too few frames to choose from, so movement can look uneven. Strict is smoother.
+- **Your frame rate is only two or three times your screen's refresh rate, or you've set a low limit with `cl_maxfps`.** There are too few frames to choose from, so movement can look uneven. Use Fast with Frame Matching.
 - **Your frame rate is close to your screen's refresh rate, or below it.** Some refreshes then have no new frame to show. Try Lax, or Off.
-- **You want a cool, quiet laptop or longer battery life.** The computer works as hard as it does with Off. Use Strict.
+- **You want a cool, quiet laptop or longer battery life.** The computer works as hard as it does with Off. Use Fast with Frame Matching and a limit, or Strict.
 - **Your screen has a variable refresh rate** (FreeSync or G-Sync) and it's working. That already prevents tearing below the screen's top rate, so a `cl_maxfps` limit just under that rate is usually smoother.
 - **You use OpenGL.** Fast needs Vulkan or Metal. In OpenGL it's the same as Strict.
+
+### Fast with Frame Matching
+
+This is Fast, but the game draws the same number of frames for every screen refresh, timed by the screen instead of its own clock. Movement stays even at much lower frame rates, so the computer can run cooler. It shows most on screens with little blur, such as OLED TVs.
+
+Set `cl_maxfps` to the most frames you want. On a 60 Hz screen:
+
+| `cl_maxfps` | You get |
+|---|---|
+| 60 | 60 fps |
+| 120 | 120 fps |
+| 180 | 180 fps |
+| 0 | The most your computer can keep even. If it can manage five frames per refresh or more, it runs without a limit. |
+
+- A limit in between is rounded down. For example, 144 gives 120 on a 60 Hz screen.
+- If a map is too heavy for that rate, it drops to the next even one, and tries again later.
+- It keeps a finished frame in hand, so your controls feel slightly less direct than with Fast (about a hundredth of a second at 120 fps).
+- It needs Vulkan or Metal, and a graphics driver that can do it. The console says so if yours can't.
 
 If the console says Fast isn't supported after you change it, type `vid_restart`.
 
@@ -80,4 +99,4 @@ If the console says Fast isn't supported after you change it, type `vid_restart`
 - It's on by default on Macs, and off elsewhere. Linux and Windows don't need it: turning VSync off is enough.
 - It needs Vulkan or Metal, with VSync set to Off or Fast. Fast turns it on by itself when it needs it.
 - To change it, type `vk_presentskip 0` or `1`, then `vid_restart`.
-- It makes the computer work as hard as it can. For a cooler, quieter laptop, use Strict VSync instead.
+- It makes the computer work as hard as it can. For a cooler, quieter laptop, use [Fast with Frame Matching](#fast-with-frame-matching) and a `cl_maxfps` limit, or Strict.

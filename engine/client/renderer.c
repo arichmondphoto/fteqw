@@ -89,14 +89,14 @@ static void QDECL R_ClearColour_Changed(struct cvar_s *var, char *oldvalue)
 
 #ifdef FTE_TARGET_WEB	//webgl sucks too much to get a stable framerate without vsync.
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "1",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n4: fast with frame matching. As 3, but draws the same number of frames for every refresh, up to cl_maxfps, so movement stays even at lower framerates too.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #else
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "0",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n4: fast with frame matching. As 3, but draws the same number of frames for every refresh, up to cl_maxfps, so movement stays even at lower framerates too.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #endif
 int VID_SwapInterval(void)
 {
-	return (vid_vsync.ival == VSYNC_FAST)?1:vid_vsync.ival;
+	return VSYNC_ISFAST(vid_vsync.ival)?1:vid_vsync.ival;
 }
 
 cvar_t in_windowed_mouse						= CVARFD ("in_windowed_mouse","1",

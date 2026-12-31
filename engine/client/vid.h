@@ -127,7 +127,9 @@ typedef struct
 
 extern	viddef_t	vid;				// global video state
 
-#define VSYNC_FAST 3		//vid_vsync: always show the newest frame, without tearing and without slowing down the game.
+#define VSYNC_FAST 3		//vid_vsync: always show one of the newest frames, without tearing and without slowing down the game.
+#define VSYNC_MATCHED 4		//vid_vsync: the same, but draws a whole number of frames for each refresh, so that movement's even.
+#define VSYNC_ISFAST(v) ((v) == VSYNC_FAST || (v) == VSYNC_MATCHED)
 int VID_SwapInterval(void);	//what the vid_vsync cvar means to things that only support ordinary vsync.
 
 extern unsigned int	d_8to24rgbtable[256];

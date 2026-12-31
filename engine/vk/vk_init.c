@@ -32,6 +32,56 @@ static void VK_Skip_FrameSubmitted(int image, uint64_t seq);
 #endif
 #ifdef VK_KHR_present_wait
 static PFN_vkWaitForPresentKHR qvkWaitForPresentKHR;
+//newer than the headers that we build with.
+typedef struct
+{
+	VkStructureType sType;
+	void *pNext;
+	VkBool32 supported;
+} vkpresent2_bool_t;	//VkSurfaceCapabilitiesPresentId2KHR, VkSurfaceCapabilitiesPresentWait2KHR, VkPhysicalDevicePresentId2FeaturesKHR, VkPhysicalDevicePresentWait2FeaturesKHR
+typedef struct
+{
+	VkStructureType sType;
+	const void *pNext;
+	uint64_t presentId;
+	uint64_t timeout;
+} vkpresent2_waitinfo_t;	//VkPresentWait2InfoKHR
+#define VKPRESENT2_CAPS_ID			((VkStructureType)1000479000)
+#define VKPRESENT2_PRESENT_ID		((VkStructureType)1000479001)	//(VkPresentId2KHR is the same as VkPresentIdKHR)
+#define VKPRESENT2_FEATURES_ID		((VkStructureType)1000479002)
+#define VKPRESENT2_CAPS_WAIT		((VkStructureType)1000480000)
+#define VKPRESENT2_FEATURES_WAIT	((VkStructureType)1000480001)
+#define VKPRESENT2_WAIT_INFO		((VkStructureType)1000480002)
+#define VKPRESENT2_SWAPCHAIN_FLAGS	(0x40|0x80)
+typedef VkResult (VKAPI_PTR *vkpresent2_wait_t)(VkDevice device, VkSwapchainKHR swapchain, const vkpresent2_waitinfo_t *info);
+static vkpresent2_wait_t qvkWaitForPresent2KHR;
+static qboolean vk_surfacecaps2;	//instance has VK_KHR_get_surface_capabilities2
+
+//whether vkWaitForPresent2KHR works with our window.
+static qboolean VK_HasPresentWait2(void)
+{
+	PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR func;
+	vkpresent2_bool_t id = {VKPRESENT2_CAPS_ID};
+	vkpresent2_bool_t wait = {VKPRESENT2_CAPS_WAIT, &id};
+	VkPhysicalDeviceSurfaceInfo2KHR info = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR};
+	VkSurfaceCapabilities2KHR caps = {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, &wait};
+	if (!vk.khr_present_wait2 || !vk.surface)
+		return false;
+	func = (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)vkGetInstanceProcAddr(vk.instance, "vkGetPhysicalDeviceSurfaceCapabilities2KHR");
+	info.surface = vk.surface;
+	return func && func(vk.gpu, &info, &caps) == VK_SUCCESS && id.supported && wait.supported;
+}
+static VkResult VK_WaitForPresent(uint64_t id, uint64_t timeoutns)
+{
+	if (vk.khr_present_wait2)
+	{
+		vkpresent2_waitinfo_t info = {VKPRESENT2_WAIT_INFO};
+		info.presentId = id;
+		info.timeout = timeoutns;
+		return qvkWaitForPresent2KHR(vk.device, vk.swapchain, &info);
+	}
+	return qvkWaitForPresentKHR(vk.device, vk.swapchain, id, timeoutns);
+}
 #endif
 static cvar_t vk_amd_rasterization_order		= CVARFD("vk_amd_rasterization_order",	"",	CVAR_VIDEOLATCH, "Enables the use of relaxed rasterization ordering, for a small speedup at the minor risk of a little zfighting.");
 #ifdef VK_KHR_fragment_shading_rate
@@ -603,6 +653,9 @@ static qboolean VK_CreateSwapChain(void)
 	VkSurfaceCapabilitiesKHR surfcaps;
 	VkSwapchainCreateInfoKHR swapinfo = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
 	uint32_t i, curpri, preaquirecount;
+#ifdef VK_PRESENTER
+	qboolean havepresenter = false;
+#endif
 	VkSwapchainKHR newvkswapchain;
 	VkImage *images;
 	VkDeviceMemory *memories;
@@ -765,20 +818,31 @@ static qboolean VK_CreateSwapChain(void)
 		//use the presenter thread with an ordinary vsynced swapchain, so we can choose the frame that keeps movement even.
 		//its queue must be kept short, or it'd be showing old frames. if we can't, mailbox always has the newest frame (which isn't as even).
 		vk.skip.paced = false;
+		vk.skip.matched = false;
 		vk.skip.presentwait = false;
-		if (vk.vsync == VSYNC_FAST)
+		if (VSYNC_ISFAST(vk.vsync))
 		{
 #if defined(VK_PRESENTER) && defined(VK_KHR_present_wait)
-			vk.skip.presentwait = vk.khr_present_wait && vk.skip.queuenum != ~0u && qvkWaitSemaphores;
+			vk.skip.presentwait = (vk.khr_present_wait || VK_HasPresentWait2()) && vk.skip.queuenum != ~0u && qvkWaitSemaphores;
+			if (vk.skip.presentwait && vk.khr_present_wait2)
+				swapinfo.flags |= VKPRESENT2_SWAPCHAIN_FLAGS;
 #endif
-			if (!vk.skip.presentwait && VK_HasPresentMode(VK_PRESENT_MODE_MAILBOX_KHR))
+#ifdef VK_PRESENTER
+			//without a queue of its own, the presenter must never block with the game's.
+			havepresenter = vk.skip.queuenum != ~0u && qvkWaitSemaphores && (!vk.skip.shared || vk.skip.presentwait);
+			//(matching can't work with mailbox, so it's worth a longer queue)
+			vk.skip.matched = vk.vsync == VSYNC_MATCHED && havepresenter;
+#endif
+			if (vk.vsync == VSYNC_MATCHED && !vk.skip.matched)
+				Con_Printf(CON_WARNING"vid_vsync %i: frame matching isn't supported here, using %i\n", vk.vsync, VSYNC_FAST);
+			if (!vk.skip.presentwait && !vk.skip.matched && VK_HasPresentMode(VK_PRESENT_MODE_MAILBOX_KHR))
 			{	//needs one on screen, one waiting, and one to draw to.
 				swapinfo.minImageCount = max(swapinfo.minImageCount, max(3, surfcaps.minImageCount+1));
 				if (surfcaps.maxImageCount && swapinfo.minImageCount > surfcaps.maxImageCount)
 					swapinfo.minImageCount = surfcaps.maxImageCount;
 			}
 #ifdef VK_PRESENTER
-			else if (vk.skip.queuenum != ~0u && qvkWaitSemaphores)
+			else if (havepresenter)
 			{
 				vk.skip.paced = true;
 				swapinfo.minImageCount = max(surfcaps.minImageCount, vk.skip.presentwait?3:vk_pacedimages);
@@ -787,7 +851,7 @@ static qboolean VK_CreateSwapChain(void)
 			}
 #endif
 			else
-				Con_Printf(CON_WARNING"vid_vsync %i: not supported here, using normal vsync\n", VSYNC_FAST);
+				Con_Printf(CON_WARNING"vid_vsync %i: not supported here, using normal vsync\n", vk.vsync);
 		}
 
 		vk.scaledextent = false;
@@ -846,7 +910,7 @@ static qboolean VK_CreateSwapChain(void)
 		for (i = 0, curpri = 0; i < presentmodes; i++)
 		{
 			uint32_t priority = 0;
-			if (vk.vsync == VSYNC_FAST)
+			if (VSYNC_ISFAST(vk.vsync))
 				priority = (presentmode[i] == VK_PRESENT_MODE_MAILBOX_KHR && !vk.skip.paced)?2:((presentmode[i] == VK_PRESENT_MODE_FIFO_KHR)?1:0);
 			else switch(presentmode[i])
 			{
@@ -1048,7 +1112,7 @@ static qboolean VK_CreateSwapChain(void)
 		//vk_presentskip: the presenter thread does all acquiring+presenting, the game only renders offscreen.
 		vk.skip.count = 0;
 #ifdef VK_PRESENTER
-		if (vk.skip.paced || (vk_presentskip.ival && !vk.vsync && vk.skip.queuenum != ~0u && qvkWaitSemaphores))
+		if (vk.skip.paced || (vk_presentskip.ival && !vk.vsync && vk.skip.queuenum != ~0u && !vk.skip.shared && qvkWaitSemaphores))
 			vk.skip.count = vk.skip.paced?VK_SKIPIMAGES:3;
 #endif
 
@@ -4271,7 +4335,7 @@ static void VK_Prof_Collect(struct vkframe *f)
 //MoltenVK, CAMetalLayer nextDrawable, which only frees images at the compositor's pace) is the presenter, never the
 //game loop, the submission thread or the render queue.
 unsigned int vk_scaledwidth, vk_scaledheight;	//MoltenVK: fullscreen at this resolution instead of the window's real size, stretched by the Metal layer. 0 = native. (set by the windowing code)
-extern double oldrealtime;
+extern double host_frameclock;
 float vk_displayhz;	//display refresh rate, if the windowing code knows it (0 = unknown). (informational)
 #ifdef VK_PRESENTER
 #define VK_SKIPINFLIGHT 2	//frames the game may queue ahead of the gpu. keeps latency down (and memory bounded).
@@ -4371,6 +4435,202 @@ static int VK_Pace_Pick(vkpace_t *p, const double *times, int count)
 	p->lastframe = times[best];
 	return best;
 }
+//VSYNC_MATCHED: as VSYNC_FAST, but also makes the game draw a whole number of frames for each refresh, in step with the screen.
+//otherwise some refreshes get more frames than others, which makes movement uneven unless there are lots of them.
+#define PACE_FREERUN 5	//frames per refresh. if there's no limit and it manages this many then it doesn't matter, so let it.
+typedef struct
+{
+	int lock;			//frames per refresh. 0 = let it run free.
+	int refreshes;		//since we last decided anything
+	int recent;			//how many of the last few were bad (fades)
+	unsigned int frames;	//the game's frame count at the start of that.
+	double idle, starttime;	//and how long it'd spent waiting for its next frame.
+	qboolean probing;	//trying one more than we know to be okay
+	double nextprobe, probegap;
+	double offset;		//how far behind the refresh the frames are that we show
+	double nextcloser, closergap;	//when to try showing newer ones again
+	double wentcloser;
+	int early;			//how many times in a row the frame we wanted was already gone
+} vkmatch_t;
+static void VK_Match_Restart(vkmatch_t *m)
+{
+	m->refreshes = 0;
+	m->recent = 0;
+}
+//once per refresh. frames and idle are the game's running totals, limit is the most frames per refresh that we're allowed (0 for no limit).
+static void VK_Match_Refresh(vkmatch_t *m, double now, unsigned int frames, double idle, qboolean bad, int limit)
+{
+	double rate, spare;
+	if (limit < 0)
+	{	//less than one per refresh. just go by the clock.
+		m->lock = 0;
+		VK_Match_Restart(m);
+		return;
+	}
+	if (limit && m->lock > limit)
+	{
+		m->lock = limit;
+		m->probing = false;
+		VK_Match_Restart(m);
+	}
+	if (++m->refreshes <= 12)
+	{	//let things settle first
+		m->frames = frames;
+		m->idle = idle;
+		m->starttime = now;
+		m->recent = 0;
+		return;
+	}
+	if (bad)
+		m->recent += 3;
+	else if (m->recent)
+		m->recent--;
+	rate = (frames - m->frames) / (double)(m->refreshes-12);
+
+	if (!m->lock)
+	{	//see how fast it is.
+		if (m->refreshes < 12+30)
+			return;
+		if (limit || rate < PACE_FREERUN)
+		{
+			m->lock = rate*0.95;
+			if (limit && (m->lock >= limit || rate > limit*0.85))
+				m->lock = limit;	//our limit's timer tends to run a little slow.
+			m->probing = false;
+			m->probegap = 4;
+			m->nextprobe = now + m->probegap;
+			m->closergap = 0;	//work out the offset again.
+		}
+		VK_Match_Restart(m);
+	}
+	else if (m->recent >= 12 || (m->refreshes >= 12+60 && rate < m->lock*0.95))
+	{	//can't keep up.
+		m->lock--;	//(0 will measure it again)
+		if (m->probing)
+			m->probegap = min(m->probegap*2, 256);
+		m->probing = false;
+		m->nextprobe = now + m->probegap;
+		VK_Match_Restart(m);
+	}
+	else if (m->refreshes >= 12+60)
+	{
+		if (m->probing)
+		{	//that worked
+			m->probing = false;
+			m->probegap = 4;
+		}
+		spare = (idle - m->idle) / (now - m->starttime);
+		if (now > m->nextprobe && (!limit || m->lock < limit) && spare > 1.2/(m->lock+1))
+		{	//seems to have the time for another.
+			if (!limit && m->lock+1 >= PACE_FREERUN)
+				m->lock = 0;
+			else
+			{
+				m->lock++;
+				m->probing = true;
+			}
+		}
+		VK_Match_Restart(m);
+	}
+}
+//the game's about to draw another frame. returns the time it should be for.
+static double VK_Match_Slot(double clock, double gap, double last, double now)
+{
+	double slot = clock + ceil((last + gap*0.5 - clock)/gap)*gap;
+	if (now > slot + gap*2)
+		slot += floor((now - slot)/gap)*gap;	//too slow, so skip some. (otherwise it can catch up)
+	return slot;
+}
+//as VK_Pace_Pick, but the frames are evenly spaced already. keeps one in hand if they're sometimes late.
+static int VK_Match_Pick(vkmatch_t *m, vkpace_t *p, const double *times, int count, qboolean *bad)
+{
+	double gap = p->period/m->lock, err, want, newest = times[0];
+	int i, best = 0;
+	for (i = 1; i < count; i++)
+		newest = max(newest, times[i]);
+	if (!p->started || !m->closergap)
+	{
+		p->started = true;
+		m->offset = floor((p->clock - newest)/gap + 0.5)*gap;
+		m->offset = bound(0, m->offset, 0.05);
+		m->closergap = 20;
+		m->nextcloser = p->clock + m->closergap;
+	}
+	m->offset = floor(m->offset/gap + 0.5)*gap;
+	want = p->clock - m->offset;
+	for (i = 1; i < count; i++)
+		if (fabs(times[i] - want) < fabs(times[best] - want) - gap*((times[i] < times[best])?0.1:-0.1))	//(prefer the newer one if it's halfway)
+			best = i;
+	err = want - times[best];
+	*bad = fabs(err) > gap*0.6;
+	m->early = (err < -gap*0.6)?m->early+1:0;
+	if (m->early >= 2)
+	{	//we've already shown newer ones, so that's how far behind we really are.
+		m->offset = max(0, m->offset - floor(-err/gap + 0.5)*gap);
+		m->early = 0;
+	}
+	else if (want - newest > gap*0.6)
+	{	//wasn't ready in time. stay this far behind from now on, so that the next one is.
+		if (m->offset + gap < gap*(VK_SKIPIMAGES-1.5))	//(any older and it'll have been drawn over)
+			m->offset += gap;
+		if (p->clock < m->wentcloser + 5)	//that was soon
+			m->closergap = min(m->closergap*2, 600);
+		m->nextcloser = p->clock + m->closergap;
+	}
+	else if (p->clock > m->nextcloser)
+	{
+		if (m->offset >= gap)
+		{
+			m->offset -= gap;
+			m->wentcloser = p->clock;
+		}
+		m->nextcloser = p->clock + m->closergap;
+	}
+	p->offset = m->offset;
+	p->lastframe = times[best];
+	return best;
+}
+static struct
+{	//shared between the game and the presenter thread, protected by vk.skip.cond
+	double clock, period;	//when the screen last refreshed (0 if we don't know), and how often it does.
+	int lock;				//frames per refresh, 0 for however many it likes.
+	int limit;				//the most it's allowed. 0 for no limit, -1 when that's less than one.
+	double idle;			//how long the game's spent waiting, in total.
+	double waitstart;
+} vk_matching;
+//VSYNC_MATCHED: returns when the game's next frame should be drawn (and what time it should be drawn for), or 0 to use the normal limits.
+//last is what its previous frame was for.
+double VK_Match_NextFrame(double now, double last, float maxfps)
+{
+	double slot = 0;
+	if (!vk.skip.matched || !vk.skip.thread)
+		return 0;
+	Sys_LockConditional(vk.skip.cond);
+	if (vk_matching.period)
+	{
+		vk_matching.limit = (maxfps > 0)?maxfps*1.02*vk_matching.period:0;
+		if (maxfps > 0 && !vk_matching.limit)
+			vk_matching.limit = -1;
+	}
+	if (vk_matching.lock && vk_matching.clock && now - vk_matching.clock < 0.25)
+	{
+		slot = VK_Match_Slot(vk_matching.clock, vk_matching.period/vk_matching.lock, min(last, now), now);
+		if (slot > now + 0.0001)
+		{
+			if (!vk_matching.waitstart)
+				vk_matching.waitstart = now;
+		}
+		else if (vk_matching.waitstart)
+		{
+			vk_matching.idle += now - vk_matching.waitstart;
+			vk_matching.waitstart = 0;
+		}
+	}
+	else
+		vk_matching.waitstart = 0;
+	Sys_UnlockConditional(vk.skip.cond);
+	return slot;
+}
 static struct
 {	//for r_profile_report
 	unsigned int shown, missed, uneven;
@@ -4378,9 +4638,18 @@ static struct
 } vk_pacestats;
 void VK_Pace_Report(void)
 {
-	if (!vk.skip.paced || !vk_pacestats.shown)
+	if (!vk.skip.paced)
+	{
+		if (VSYNC_ISFAST(vk.vsync))
+			Con_Printf("fast vsync: the driver's choosing the frames\n");
+		return;
+	}
+	Con_Printf("fast vsync: timed by %s, %s queue\n", !vk.skip.presentwait?"free images":vk.khr_present_wait2?"present_wait2":"present_wait", vk.skip.shared?"shared":"own");
+	if (!vk_pacestats.shown)
 		return;
 	Con_Printf("fast vsync: %u refreshes, %u missed, %u uneven (more than 4 ms off), worst %.1f ms\n", vk_pacestats.shown, vk_pacestats.missed, vk_pacestats.uneven, vk_pacestats.worst*1000);
+	if (vk.skip.matched)
+		Con_Printf(vk_matching.lock?"frame matching: %i frames per refresh, %.2f hz\n":"frame matching: not needed or not possible right now (%i), %.2f hz\n", vk_matching.lock, vk_matching.period?1/vk_matching.period:0);
 	memset(&vk_pacestats, 0, sizeof(vk_pacestats));
 }
 static VkResult VK_Skip_WaitTimeline(uint64_t value, uint64_t timeoutns)
@@ -4405,7 +4674,9 @@ static int VK_Presenter_Thread(void *arg)
 	qboolean waitworks = false;
 #endif
 	vkpace_t pace;
+	vkmatch_t match;
 	memset(&pace, 0, sizeof(pace));
+	memset(&match, 0, sizeof(match));
 	while (!vk.skip.quit)
 	{
 		int img;
@@ -4433,13 +4704,13 @@ static int VK_Presenter_Thread(void *arg)
 				qboolean timedout = false;
 				if (waitid)
 				{
-					err = qvkWaitForPresentKHR(vk.device, vk.swapchain, waitid, (waittimeouts?20:100)*1000*1000);
+					err = VK_WaitForPresent(waitid, (waittimeouts?20:100)*1000*1000);
 					timedout = (err == VK_TIMEOUT);
 					if (!timedout)
 						waitworks = true, waittimeouts = 0;
 					else if (++waittimeouts >= 20 && !waitworks)
 					{	//it's never worked, so do without it.
-						vk.khr_present_wait = false;
+						vk.khr_present_wait = vk.khr_present_wait2 = false;
 						vk.neednewswapchain = true;
 					}
 				}
@@ -4484,7 +4755,7 @@ static int VK_Presenter_Thread(void *arg)
 			unsigned int n, count = 0;
 			double times[VK_SKIPIMAGES], last = pace.lastframe, step;
 			int imgs[VK_SKIPIMAGES];
-			qboolean started = pace.started;
+			qboolean started = pace.started, bad = false;
 			for (n = 0; n < vk.skip.count; n++)
 				if (vk.skip.ready[n] > shownseq && VK_Skip_WaitTimeline(vk.skip.ready[n], 0) == VK_SUCCESS)
 				{
@@ -4493,7 +4764,10 @@ static int VK_Presenter_Thread(void *arg)
 				}
 			if (count)
 			{
-				n = VK_Pace_Pick(&pace, times, count);
+				if (match.lock)
+					n = VK_Match_Pick(&match, &pace, times, count, &bad);
+				else
+					n = VK_Pace_Pick(&pace, times, count);
 				img = vk.skip.held = imgs[n];
 				seq = vk.skip.ready[img];
 				if (started && pace.started)
@@ -4506,7 +4780,15 @@ static int VK_Presenter_Thread(void *arg)
 				}
 			}
 			else
-				pace.started = false;	//too slow to be even. we'll just show whatever's next.
+				pace.started = false, bad = true;	//too slow to be even. we'll just show whatever's next.
+			if (vk.skip.matched)
+			{
+				if (pace.clock)
+					VK_Match_Refresh(&match, pace.clock, vk.skip.seq, vk_matching.idle, bad, vk_matching.limit);
+				vk_matching.lock = match.lock;
+				vk_matching.clock = pace.clock;
+				vk_matching.period = pace.period;
+			}
 		}
 		Sys_UnlockConditional(vk.skip.cond);
 
@@ -4592,7 +4874,9 @@ static int VK_Presenter_Thread(void *arg)
 #ifdef VK_KHR_present_wait
 			if (vk.skip.presentwait)
 			{
-				waitid = ++presentid;
+				waitid = ++presentid;	//(per-swapchain, but it's fine if they skip some)
+				if (vk.khr_present_wait2)
+					pid.sType = VKPRESENT2_PRESENT_ID;
 				pid.swapchainCount = 1;
 				pid.pPresentIds = &waitid;
 				pi.pNext = &pid;
@@ -4677,6 +4961,7 @@ static qboolean VK_Presenter_Start(void)
 	vk.skip.presented = vk.skip.statspresented = 0;
 	vk.skip.statsseq = 0;
 	vk.skip.statstime = Sys_DoubleTime();
+	memset(&vk_matching, 0, sizeof(vk_matching));
 	if (!vk.skip.cond)
 		vk.skip.cond = Sys_CreateConditional();
 	if (!vk.skip.qlock)
@@ -4701,7 +4986,13 @@ static void VK_Presenter_Stop(void)
 		vk.skip.thread = NULL;
 	}
 	if (vk.skip.queue && vk.skip.pool)
+	{
+		if (vk.skip.qlock)
+			Sys_LockMutex(vk.skip.qlock);
 		vkQueueWaitIdle(vk.skip.queue);
+		if (vk.skip.qlock)
+			Sys_UnlockMutex(vk.skip.qlock);
+	}
 }
 
 //frees the presenter's objects. only once the gpu is idle (frames still signal the timeline).
@@ -4771,7 +5062,7 @@ static int VK_Skip_BeginFrame(uint64_t *outseq)
 		best = 0;	//can't happen with 3 images.
 	vk.skip.lastwriter[best] = seq;
 	vk.skip.ready[best] = 0;
-	vk.skip.frametime[best] = oldrealtime;	//what it's being drawn for
+	vk.skip.frametime[best] = host_frameclock;	//what it's being drawn for
 	Sys_UnlockConditional(vk.skip.cond);
 
 	now = Sys_DoubleTime();
@@ -5775,7 +6066,16 @@ static void VK_Submit_DoWork(void)
 	if (subcount || waitfence)
 	{
 		RSpeedMark();
-		err = vkQueueSubmit(subqueue, subcount, subinfo, waitfence);
+#ifdef VK_PRESENTER
+		if (vk.skip.shared && vk.skip.qlock)
+		{
+			Sys_LockMutex(vk.skip.qlock);
+			err = vkQueueSubmit(subqueue, subcount, subinfo, waitfence);
+			Sys_UnlockMutex(vk.skip.qlock);
+		}
+		else
+#endif
+			err = vkQueueSubmit(subqueue, subcount, subinfo, waitfence);
 		if (err)
 		{
 			if (!vk.devicelost)
@@ -6203,7 +6503,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	VkInstanceCreateInfo inst_info;
 	qboolean portabilityenum = false;
 	int gpuidx = 0;
-	const char *extensions[8];
+	const char *extensions[12];
 	uint32_t extensions_count = 0;
 
 	qboolean	ignorequeuebugs = false;
@@ -6230,6 +6530,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		{&vk.khr_push_descriptor,			VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,			&vk_khr_push_descriptor,		true, NULL, NULL},
 		{&vk.khr_present_id,				"VK_KHR_present_id",							NULL,							true, NULL, NULL},	//for vk_presentskip (filtered below)
 		{&vk.khr_present_wait,				"VK_KHR_present_wait",							NULL,							true, NULL, NULL},
+		{&vk.khr_present_id2,				"VK_KHR_present_id2",							NULL,							true, NULL, NULL},
+		{&vk.khr_present_wait2,				"VK_KHR_present_wait2",							NULL,							true, NULL, NULL},
 		{&vk.amd_rasterization_order,		VK_AMD_RASTERIZATION_ORDER_EXTENSION_NAME,		&vk_amd_rasterization_order,	false, NULL, NULL},
 #ifdef VK_KHR_fragment_shading_rate
 		{&vk.khr_fragment_shading_rate,		VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME,	&vK_khr_fragment_shading_rate,	true, NULL, NULL},
@@ -6298,6 +6600,13 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 #endif
 			if (!strcmp(ext[i].extensionName, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME))
 				extensions[extensions_count++] = VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
+#ifdef VK_KHR_present_wait
+			else if (sysextnames && !strcmp(ext[i].extensionName, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME))
+			{
+				extensions[extensions_count++] = VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
+				vk_surfacecaps2 = true;
+			}
+#endif
 			else if (!strcmp(ext[i].extensionName, "VK_KHR_portability_enumeration"))
 			{	//newer vulkan loaders hide 'portability' drivers (MoltenVK on macOS) unless we ask for them.
 				extensions[extensions_count++] = "VK_KHR_portability_enumeration";
@@ -6792,6 +7101,20 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	else
 #endif
 		vk.khr_present_id = vk.khr_present_wait = false;
+#ifdef VK_KHR_present_wait
+	if (vk.khr_present_id2 && vk.khr_present_wait2 && !vk.khr_present_wait && vk_surfacecaps2 && vk.apiversion >= VK_API_VERSION_1_2 && !vk.khr_portability_subset)
+	{
+		PFN_vkGetPhysicalDeviceFeatures2 func = (PFN_vkGetPhysicalDeviceFeatures2)vkGetInstanceProcAddr(vk.instance, "vkGetPhysicalDeviceFeatures2");
+		vkpresent2_bool_t hasid = {VKPRESENT2_FEATURES_ID};
+		vkpresent2_bool_t haswait = {VKPRESENT2_FEATURES_WAIT, &hasid};
+		VkPhysicalDeviceFeatures2 has = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &haswait};
+		if (func)
+			func(vk.gpu, &has);
+		vk.khr_present_id2 = vk.khr_present_wait2 = hasid.supported && haswait.supported;
+	}
+	else
+#endif
+		vk.khr_present_id2 = vk.khr_present_wait2 = false;
 
 	{
 		const char *devextensions[1+countof(knowndevexts)];
@@ -6805,6 +7128,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 #ifdef VK_KHR_present_wait
 		VkPhysicalDevicePresentIdFeaturesKHR presentidfeat = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
 		VkPhysicalDevicePresentWaitFeaturesKHR presentwaitfeat = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+		vkpresent2_bool_t presentid2feat = {VKPRESENT2_FEATURES_ID, NULL, VK_TRUE};
+		vkpresent2_bool_t presentwait2feat = {VKPRESENT2_FEATURES_WAIT, NULL, VK_TRUE};
 #endif
 #ifdef VK_KHR_fragment_shading_rate
 		VkPhysicalDeviceFragmentShadingRateFeaturesKHR shadingrate = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
@@ -6892,6 +7217,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		//never holds up the queue the game renders with. either a spare queue in the game's family, or (MoltenVK only
 		//ever has one queue per family, but up to four families) the first queue of another family.
 		vk.skip.queuefam = vk.skip.queuenum = ~0u;
+		vk.skip.shared = false;
 		//(always ask, so that vid_vsync 3 works without needing a vid_restart. an unused queue costs nothing.)
 		if (vk.khr_swapchain && vk.apiversion >= VK_API_VERSION_1_2)
 		{
@@ -6920,6 +7246,13 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 				queueinf[devinf.queueCreateInfoCount].pQueuePriorities = &queue_priorities[2];
 				devinf.queueCreateInfoCount++;
 				break;
+			}
+
+			if (vk.skip.queuenum == ~0u && (vk.khr_present_wait || vk.khr_present_wait2) && vk.queuefam[0] == vk.queuefam[1])
+			{	//no spare, but we can share the game's as we'll never have to wait with it.
+				vk.skip.queuefam = vk.queuefam[0];
+				vk.skip.queuenum = vk.queuenum[0];
+				vk.skip.shared = true;
 			}
 
 			if (vk.skip.queuenum != ~0u)
@@ -6981,6 +7314,13 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		}
 #endif
 #ifdef VK_KHR_present_wait
+		if (vk.khr_present_id2 && vk.khr_present_wait2)
+		{
+			presentid2feat.pNext = next;
+			next = &presentid2feat;
+			presentwait2feat.pNext = next;
+			next = &presentwait2feat;
+		}
 		if (vk.khr_present_id && vk.khr_present_wait)
 		{
 			presentidfeat.pNext = next;
@@ -7071,6 +7411,9 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	qvkWaitForPresentKHR = vk.khr_present_wait?(PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(vk.device, "vkWaitForPresentKHR"):NULL;
 	if (!qvkWaitForPresentKHR)
 		vk.khr_present_id = vk.khr_present_wait = false;
+	qvkWaitForPresent2KHR = vk.khr_present_wait2?(vkpresent2_wait_t)vkGetDeviceProcAddr(vk.device, "vkWaitForPresent2KHR"):NULL;
+	if (!qvkWaitForPresent2KHR)
+		vk.khr_present_id2 = vk.khr_present_wait2 = false;
 #endif
 
 	vkGetDeviceQueue(vk.device, vk.queuefam[0], vk.queuenum[0], &vk.queue_render);

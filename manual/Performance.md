@@ -32,7 +32,7 @@ Not every integrated GPU needs this: the full preset runs OK on an M5 MacBook Ai
 ## Other tips
 
 - For no frame limit, turn VSync off and leave `cl_maxfps` at 0. If the picture tears, set VSync to [Fast](Renderers#tearing-and-vsync) instead. On a Mac, also keep [present skipping](Renderers#present-skipping) on.
-- A laptop slows down as it heats up. Strict VSync keeps it cooler, and movement stays even. A `cl_maxfps` limit isn't in step with the screen, so it can look uneven.
+- A laptop slows down as it heats up. A `cl_maxfps` limit such as 120 keeps it cooler. Set VSync to [Fast with Frame Matching](Renderers#fast-with-frame-matching) as well, so that movement stays even.
 - The **fast** preset turns most of the extras off at once.
 
 ## Smoother edges

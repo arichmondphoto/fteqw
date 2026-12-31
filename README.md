@@ -42,7 +42,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 **Performance**
 - FSR 1 upscaling, for running at a lower resolution while staying sharp
 - Faster OpenGL drawing
-- [Fast VSync](https://github.com/arichmondphoto/fteqw/wiki/Renderers#tearing-and-vsync): no tearing, without limiting the frame rate (Vulkan and Metal)
+- [Fast VSync](https://github.com/arichmondphoto/fteqw/wiki/Renderers#tearing-and-vsync): no tearing, without limiting the frame rate, and an option to keep movement even at lower ones (Vulkan and Metal)
 - A built-in profiler that shows where each frame's time goes
 
 **Platforms**

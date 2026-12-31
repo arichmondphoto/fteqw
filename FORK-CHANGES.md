@@ -52,7 +52,7 @@ The short version; each item is described in its section below.
 23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
 24. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
 25. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit. **Fast vsync** (`vid_vsync 3`) stops tearing without limiting the frame rate.
+26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit. **Fast vsync** (`vid_vsync 3`) stops tearing without limiting the frame rate, and **frame matching** (`vid_vsync 4`) keeps it smooth at lower ones.
 
 **OpenGL rendering**
 
@@ -200,7 +200,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Requirements:** Vulkan 1.2 and a spare GPU queue. It can use a queue from another family, which is what MoltenVK provides. Without one it turns itself off and prints a warning.
 - **Checking it:** the console says which queue it's presenting from. With `developer 1` it prints frames rendered and presented each second.
 - **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
-- **On Linux** it isn't needed, since vsync off already runs uncapped. AMD's Linux driver usually has no spare queue, so it switches itself off there.
+- **On Linux** it isn't needed, since vsync off already runs uncapped. It switches itself off if the driver has no spare queue.
 
 ### Preparing shaders while loading (`r_precompile`)
 
@@ -212,8 +212,9 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 - **How it works:** the present skipping thread waits for the screen to refresh, then picks from the finished frames. It goes by the time each frame was drawn for, and picks the one that keeps movement even, instead of whichever is newest.
 - **Metal and MoltenVK:** always works this way.
-- **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` and a spare queue. Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
-- **`r_profile_report`** has a "fast vsync" line: refreshes, how many were missed, and how many were more than 4 ms from even. It isn't there with mailbox.
+- **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` or `VK_KHR_present_wait2`. It uses a spare queue if there is one, or else shares the game's. Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
+- **`r_profile_report`** has a "fast vsync" line: refreshes, how many were missed, and how many were more than 4 ms from even. With mailbox it says that the driver's choosing the frames.
+- **Fast with Frame Matching (`vid_vsync 4`):** the game also draws a whole number of frames for each refresh, up to `cl_maxfps`, and each frame is drawn for an exact fraction of a refresh. It drops to a lower number if the computer can't keep up, and tries again later. It keeps a frame in hand if they're sometimes late. With no limit and five frames per refresh or more, it's the same as Fast. The server's own frame rate limits still apply.
 - Screenshots no longer read the picture in the wrong layout while the thread is in use.
 
 ## Rendering: OpenGL

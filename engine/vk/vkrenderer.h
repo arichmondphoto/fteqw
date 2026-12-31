@@ -454,6 +454,8 @@ extern struct vulkaninfo_s
 		//a separate presenter thread, with its own queue, copies the newest finished frame to the screen whenever the
 		//presentation engine hands it an image. only the presenter ever blocks on that (CAMetalLayer nextDrawable on MoltenVK).
 		unsigned int count;			//number of offscreen images. 0 = present skipping is off.
+		qboolean shared;			//no spare queue, so the presenter uses the game's. everything that uses it needs to lock qlock.
+		qboolean matched;			//VSYNC_MATCHED: paced, and the game draws a whole number of frames for each refresh.
 		qboolean presentwait;		//paced, using vkWaitForPresentKHR to keep in step with the screen instead of waiting for a free swapchain image.
 		qboolean paced;				//VSYNC_FAST: the swapchain waits for the screen, so choose frames that make movement even.
 		struct vk_rendertarg *img;	//= &vk.backbufs[vk.backbuf_count]
@@ -485,6 +487,8 @@ extern struct vulkaninfo_s
 	} skip;
 	qboolean khr_present_id;
 	qboolean khr_present_wait;
+	qboolean khr_present_id2;	//the same again, but they also say which windows they work for. mesa only has these by default.
+	qboolean khr_present_wait2;
 	struct vk_frameend *frameendjobs;
 	uint32_t backbuf_count;
 

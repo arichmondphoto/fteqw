@@ -335,6 +335,7 @@ static struct
 qboolean	nomaster;
 
 double		oldrealtime;			// last frame run
+double		host_frameclock;		// the same, but on Sys_DoubleTime's clock
 int			host_framecount;
 
 qbyte		*host_basepal;
@@ -7085,6 +7086,10 @@ Runs all active servers
 ==================
 */
 extern cvar_t cl_netfps;
+#ifdef VKQUAKE
+extern cvar_t vid_vsync;
+double VK_Match_NextFrame(double now, double last, float maxfps);
+#endif
 
 void CL_StartCinematicOrMenu(void);
 int		nopacketcount;
@@ -7097,8 +7102,11 @@ double Host_Frame (double time)
 	static double		time3 = 0;
 	int			pass0, pass1, pass2, pass3, i;
 //	float fps;
-	double newrealtime, spare;
+	double newrealtime, spare, hostnow;
 	float maxfps;
+#ifdef VKQUAKE
+	double slot = 0;
+#endif
 	qboolean maxfpsignoreserver;
 	qboolean idle;
 	static qboolean hadwork;
@@ -7117,6 +7125,7 @@ double Host_Frame (double time)
 
 	time = newrealtime - realtime;
 	realtime = newrealtime;
+	hostnow = Sys_DoubleTime();
 
 	if (oldrealtime > realtime)
 		oldrealtime = realtime;
@@ -7228,6 +7237,35 @@ double Host_Frame (double time)
 	if (vid.isminimized && (maxfps <= 0 || maxfps > 10))
 		maxfps = 10;
 
+#ifdef VKQUAKE
+	if (vid_vsync.ival == VSYNC_MATCHED && !cls.timedemo && !vid.isminimized && !(vrflags&VRF_OVERRIDEFRAMETIME)
+#ifdef HAVE_MEDIA_ENCODER
+		&& !Media_Capturing()
+#endif
+		)
+	{	//in step with the screen, instead of by our own clock.
+		float cap = maxfps;
+		if (!maxfpsignoreserver && cls.state >= ca_onserver && cls.maxfps)
+			cap = min(cap, max(30.0, cls.maxfps));	//as CL_FilterTime
+		slot = VK_Match_NextFrame(hostnow, oldrealtime - (realtime - hostnow), cap);
+	}
+	if (slot)
+	{
+		if (slot > hostnow + 0.0001)
+		{
+			while(COM_DoWork(0, false))
+				;
+			if (!cl_yieldcpu.ival)
+				return 0;
+			spare = slot - Sys_DoubleTime();
+			if (spare > 0.0015)
+				spare -= 0.001;	//sleeping tends to take too long, so sleep twice.
+			return max(spare, 0);
+		}
+		spare = max(0, hostnow - slot);	//draw it for the time that it should have been.
+	}
+	else
+#endif
 	if (maxfps > 0
 #ifdef HAVE_MEDIA_ENCODER
 		&& Media_Capturing() != 2
@@ -7253,6 +7291,7 @@ double Host_Frame (double time)
 		spare = 0;
 	host_frametime = (realtime-spare - oldrealtime)*cl.gamespeed;
 	oldrealtime = realtime-spare;
+	host_frameclock = hostnow-spare;
 
 #if defined(FTE_DEVCONSOLE) && !defined(_WIN32)
 	{	//dev builds only: the localhost developer console (tools/fte-mcp). once per real frame.
