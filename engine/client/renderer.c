@@ -534,6 +534,8 @@ cvar_t r_fog_cullentities					= CVARD ("r_fog_cullentities", "1", "0: Never cull
 
 //r_profile: where the frame's time goes, per section, on the CPU and the GPU.
 cvar_t r_profile = CVARD("r_profile", "0", "Times each part of the frame on the CPU and GPU.\n0: off.\n1: on, shown on screen.\n2: on, but not shown (use r_profile_report).\nCosts a little time itself while it's on.");
+cvar_t r_precompile = CVARFD("r_precompile", "1", CVAR_ARCHIVE, "Vulkan and Metal only. Prepare shaders while a map loads, instead of when something first needs them. Stops the short hitches that can cause, but the first load after an update takes a little longer.\n0: off.\n1: on.");
+unsigned int r_prof_shadersbuilt;
 #define RPROF_MAX 48
 #define RPROF_DEPTH 16
 static struct rprof_s
@@ -708,6 +710,9 @@ static void R_Prof_Report_f(void)
 		p->cpu_n = p->gpu_n = 0;
 	}
 	Con_Printf("(milliseconds per frame, over the frames each ran in. cpu times include the sections inside them, gpu times don't.)\n");
+	if (qrenderer == QR_VULKAN)
+		Con_Printf("shaders prepared while playing, since the last report: %u\n", r_prof_shadersbuilt);
+	r_prof_shadersbuilt = 0;
 	if (rprof_numslow)
 	{
 		unsigned int n, j;
@@ -1029,6 +1034,7 @@ void Renderer_Init(void)
 	Cmd_AddCommandD("r_dumpshaders", Shader_WriteOutGenerics_f, "Save the built-in shaders as files you can edit.");
 	Cmd_AddCommandD("r_profile_report", R_Prof_Report_f, "Prints the average and worst CPU and GPU time of each part of the frame since the last report (needs r_profile 1).");
 	Cvar_Register(&r_profile, "Developer");
+	Cvar_Register(&r_precompile, GRAPHICALNICETIES);
 	Cmd_AddCommandD("r_remapshader", Shader_RemapShader_f, "Draw one material as another: r_remapshader <from> <to> [time offset]. Needs cheats.");
 	Cmd_AddCommandD("r_showshader", Shader_ShowShader_f, "Show how a texture or material is drawn: r_showshader <name>.");
 	Cmd_AddCommandD("r_shaderlist", Shader_ShaderList_f, "Prints out a list of the currently-loaded shaders.");

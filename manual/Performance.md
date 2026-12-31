@@ -49,4 +49,6 @@ SMAA also gives FSR 1 a cleaner picture to scale up.
 
 ## Measuring
 
+**Short hitches the first time you see something:** make sure **Precompile Shaders** (`r_precompile 1`) is on in the Video menu. It's on by default, and needs Vulkan or Metal. The first map you load after an update takes a little longer.
+
 **To measure it:** `timedemo demo1` plays a demo as fast as it can and prints the average. To see where the graphics time goes, set `r_profile 1`.

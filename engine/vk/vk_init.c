@@ -6973,6 +6973,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 
 
 	sh_config.pDeleteProg = NULL;
+	sh_config.pPrecompile = NULL;
 	sh_config.pLoadBlob = NULL;
 	sh_config.pCreateProgram = NULL;
 	sh_config.pValidateProgram = NULL;
@@ -7052,6 +7053,7 @@ void VK_Shutdown(void)
 		vkDestroyCommandPool(vk.device, vk.cmdpool, vkallocationcb);
 	VK_DestroyRenderPasses();
 
+	VKBE_Precompile_Save();
 	if (vk.pipelinecache)
 	{
 		size_t size;

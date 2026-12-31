@@ -821,7 +821,8 @@ extern void (_stdcall *qglFinish) (void);
 
 //r_profile: per-section CPU and GPU timings. a section can run several times a frame, its times are added up.
 //CPU times include any sections inside. GPU times don't: gpu work belongs to the innermost section it was recorded in.
-extern cvar_t r_profile;
+extern cvar_t r_profile, r_precompile;
+extern unsigned int r_prof_shadersbuilt;	//while playing, instead of while loading
 int R_Prof_Index(const char *name);			//name must be a literal
 void R_Prof_Begin(int idx);
 void R_Prof_End(int idx);

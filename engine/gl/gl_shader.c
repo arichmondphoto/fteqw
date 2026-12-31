@@ -2337,6 +2337,15 @@ program_t *Shader_FindGeneric(char *name, int qrtype)
 	g->prog.refs++;
 	return &g->prog;
 }
+//true if Shader_FindGeneric can find it by name.
+qboolean Shader_IsGeneric(const program_t *prog)
+{
+	sgeneric_t *g;
+	for (g = sgenerics; g; g = g->next)
+		if (&g->prog == prog)
+			return true;
+	return false;
+}
 static void Shader_ReloadGenerics(void)
 {
 	sgeneric_t *g;
@@ -8546,6 +8555,13 @@ void Shader_TouchTextures(void)
 	}
 }
 
+//r_precompile. reloading throws away everything that was built, so if that's still waiting to happen (it doesn't while connecting) then this waits for it too.
+void Shader_Precompile(void)
+{
+	if (cl.worldmodel && sh_config.pPrecompile && !shader_reload_needed && !shader_rescan_needed)
+		sh_config.pPrecompile();
+}
+
 void Shader_DoReload(void)
 {
 	shader_t *s;
@@ -8634,6 +8650,8 @@ void Shader_DoReload(void)
 	{
 		Mod_ResortShaders();
 	}
+
+	Shader_Precompile();
 }
 
 void Shader_NeedReload(qboolean rescanfs)

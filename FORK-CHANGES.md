@@ -202,6 +202,10 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
 - **On Linux** it isn't needed, since vsync off already runs uncapped. AMD's Linux driver usually has no spare queue, so it switches itself off there.
 
+### Preparing shaders while loading (`r_precompile`)
+
+"Precompile Shaders" in the Video menu, on by default. Vulkan and Metal only. Each shader has to be built for the graphics chip before it's first used, which could cause a short hitch the first time something came into view. Now that happens while a map loads. The game comes with a list of the ones it's known to use, and saves any others that turn up in `shaders.lst` beside the game's data, for next time. `r_profile_report` counts any that still got built while playing.
+
 ### Fast vsync (`vid_vsync 3`)
 
 "Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.

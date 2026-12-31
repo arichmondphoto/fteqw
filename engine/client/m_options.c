@@ -3743,6 +3743,7 @@ void M_Menu_Video_f (void)
 			MB_SPACING(4),
 			MB_SLIDER("View Size", scr_viewsize, 30, 120, 10, NULL),
 			MB_COMBOCVAR("VSync", vid_vsync, vsyncopts, vsyncvalues, "Stops the picture from tearing. Fast doesn't limit the framerate, but needs Vulkan or Metal."),
+			MB_CHECKBOXCVARTIP("Precompile Shaders", r_precompile, 1, "Prepare shaders while a map loads, instead of while you're playing. Needs Vulkan or Metal."),
 //			MB_EDITCVARSLIM("Framerate Limiter", cl_maxfps.name, "Limits the maximum framerate. Set to 0 for none."),
 //			MB_CHECKBOXCVARTIP("Yield CPU", cl_yieldcpu, 1, "Reduce CPU usage between frames.\nShould probably be off when using vsync."),
 

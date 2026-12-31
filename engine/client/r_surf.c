@@ -5257,6 +5257,8 @@ TRACE(("dbg: Surf_NewMap: tp\n"));
 #ifdef RTLIGHTS
 	Sh_PreGenerateLights();
 #endif
+
+	Shader_Precompile();
 }
 
 void Surf_PreNewMap(void)

@@ -1000,6 +1000,8 @@ static id<MTLFunction> MTL_ShaderFunction(const VkPipelineShaderStageCreateInfo 
 		Con_Printf(CON_ERROR"Metal: no metal version of this shader (tools/metal-shaders needs to be run again, or it's from a mod)\n");
 		return nil;
 	}
+	@synchronized(s)	//(r_precompile uses several threads)
+	{
 	if (!s->lib)
 	{
 		MTLCompileOptions *o = [MTLCompileOptions new];
@@ -1012,6 +1014,7 @@ static id<MTLFunction> MTL_ShaderFunction(const VkPipelineShaderStageCreateInfo 
 			Con_Printf(CON_ERROR"Metal: compiling %s: %s\n", s->src->name, err.localizedDescription.UTF8String);
 			return nil;
 		}
+	}
 	}
 	fn = [s->lib newFunctionWithName:@"fte_main"];
 	consts = fn.functionConstantsDictionary;

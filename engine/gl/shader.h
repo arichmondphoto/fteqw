@@ -774,6 +774,8 @@ void Shader_DefaultWaterShader	(struct shaderparsestate_s *ps, const char *short
 qboolean Shader_IsReflectiveWater	(shader_t *shader);
 qboolean Shader_HasWaterVariants	(shader_t *shader);
 shader_t *Shader_WaterVariant(qboolean reflect, qboolean screen, qboolean trace);
+void Shader_Precompile(void);
+qboolean Shader_IsGeneric(const program_t *prog);
 qboolean Shader_HasSlimeVariant		(shader_t *shader);
 shader_t *Shader_SlimeVariant(void);
 
@@ -924,6 +926,7 @@ typedef struct
 	unsigned int stencilbits;
 
 	void	 (*pDeleteProg)		(program_t *prog);
+	void	 (*pPrecompile)		(void);	//builds what we'll probably need ahead of time, while a map's loading
 	qboolean (*pLoadBlob)		(program_t *prog, unsigned int permu, vfsfile_t *blobfile);
 	qboolean (*pCreateProgram)	(program_t *prog, struct programpermu_s *permu, int ver, const char **precompilerconstants, const char *vert, const char *tcs, const char *tes, const char *geom, const char *frag, qboolean noerrors, vfsfile_t *blobfile);
 	qboolean (*pValidateProgram)(program_t *prog, struct programpermu_s *permu, qboolean noerrors, vfsfile_t *blobfile);

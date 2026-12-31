@@ -803,12 +803,14 @@ static const char LIGHTPASS_SHADER_RQ[] = "\
 	}\n\
 }";
 
+static void VKBE_Precompile(void);
 void VKBE_Init(void)
 {
 	int i;
 	char *c;
 
 	sh_config.pDeleteProg = VKBE_DeleteProg;
+	sh_config.pPrecompile = VKBE_Precompile;
 
 	be_maxpasses = 1;
 	memset(&shaderstate, 0, sizeof(shaderstate));
@@ -2735,9 +2737,44 @@ static void deformgen(const deformv_t *deformv, int cnt, vecV_t *src, vecV_t *ds
 	}
 }
 
-static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned int blendflags, unsigned int permu)
+static struct pipeline_s *BE_AddPipeline(program_t *p, unsigned int shaderflags, unsigned int blendflags, unsigned int permu)
 {
-	struct pipeline_s *pipe;
+	struct pipeline_s *pipe = Z_Malloc(sizeof(*pipe));
+	if (!p->pipelines)
+		p->pipelines = pipe;
+	else
+	{	//insert at end. if it took us a while to realise that we needed it, chances are its not that common.
+		//so don't cause the other pipelines to waste cycles for it.
+		struct pipeline_s *prev;
+		for (prev = p->pipelines; ; prev = prev->next)
+			if (!prev->next)
+				break;
+		prev->next = pipe;
+	}
+
+	pipe->flags = shaderflags;
+	pipe->blendbits = blendflags;
+	pipe->permu = permu;
+	return pipe;
+}
+//the render pass has to be compatible with the ones that it'll be used with.
+static VkRenderPass BE_PipelineRenderPass(unsigned int permu)
+{
+	int i = (permu&PERMUTATION_BEM_DEPTHONLY)?RP_DEPTHONLY:RP_FULLCLEAR;
+	if (permu&PERMUTATION_BEM_MULTISAMPLE)
+		i |= RP_MULTISAMPLE;
+	if (permu&PERMUTATION_BEM_FP16)
+		i |= RP_FP16;
+	if (permu&PERMUTATION_BEM_VR)
+		i |= RP_VR;
+	if (!(permu&(PERMUTATION_BEM_DEPTHONLY|PERMUTATION_BEM_MULTISAMPLE)))
+		i |= ((permu&PERMUTATION_BEM_MRT_MASK)>>PERMUTATION_BEM_MRT_SHIFT)<<RP_MRT_SHIFT;
+	return VK_GetRenderPass(i);
+}
+//r_precompile calls this from its own threads, so it mustn't change anything but the pipe.
+static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRenderPass renderpass)
+{
+	unsigned int shaderflags = pipe->flags, blendflags = pipe->blendbits, permu = pipe->permu;
 	VkDynamicState dynamicStateEnables[2]={0};
 	VkPipelineDynamicStateCreateInfo dyn = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
 	VkVertexInputBindingDescription vbinds[VK_BUFF_MAX] = {{0}};
@@ -2772,27 +2809,6 @@ static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned i
 	VkResult err;
 	uint32_t i, s;
 	unsigned char *cvardata;
-
-	if (!p->vert || !p->frag)
-		Sys_Error("program missing required shader\n");	//PANIC
-
-
-	pipe = Z_Malloc(sizeof(*pipe));
-	if (!p->pipelines)
-		p->pipelines = pipe;
-	else
-	{	//insert at end. if it took us a while to realise that we needed it, chances are its not that common.
-		//so don't cause the other pipelines to waste cycles for it.
-		struct pipeline_s *prev;
-		for (prev = p->pipelines; ; prev = prev->next)
-			if (!prev->next)
-				break;
-		prev->next = pipe;
-	}
-
-	pipe->flags = shaderflags;
-	pipe->blendbits = blendflags;
-	pipe->permu = permu;
 
 	if (permu&PERMUTATION_BEM_WIREFRAME)
 	{
@@ -2949,7 +2965,7 @@ static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned i
 		case SBITS_SRCBLEND_DST_ALPHA:				att_state[0].srcColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;			att_state[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;			break;
 		case SBITS_SRCBLEND_ONE_MINUS_DST_ALPHA:	att_state[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;	att_state[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;	break;
 		case SBITS_SRCBLEND_ALPHA_SATURATE:			att_state[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;	att_state[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;	break;
-		default:	Sys_Error("Bad shader blend src\n"); return;
+		default:	Sys_Error("Bad shader blend src\n"); return VK_ERROR_INITIALIZATION_FAILED;
 		}
 		switch(blendflags & SBITS_DSTBLEND_BITS)
 		{
@@ -2961,7 +2977,7 @@ static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned i
 		case SBITS_DSTBLEND_ONE_MINUS_DST_ALPHA:	att_state[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;	att_state[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;	break;
 		case SBITS_DSTBLEND_SRC_COLOR:				att_state[0].dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;			att_state[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;			break;
 		case SBITS_DSTBLEND_ONE_MINUS_SRC_COLOR:	att_state[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;	att_state[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;	break;
-		default:	Sys_Error("Bad shader blend dst\n"); return;
+		default:	Sys_Error("Bad shader blend dst\n"); return VK_ERROR_INITIALIZATION_FAILED;
 		}
 		att_state[0].colorBlendOp = VK_BLEND_OP_ADD;
 		att_state[0].alphaBlendOp = VK_BLEND_OP_ADD;
@@ -3111,16 +3127,7 @@ static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned i
 	pipeCreateInfo.pColorBlendState		= &cb;
 	pipeCreateInfo.pDynamicState		= &dyn;
 	pipeCreateInfo.layout				= p->layout;
-	i = (permu&PERMUTATION_BEM_DEPTHONLY)?RP_DEPTHONLY:RP_FULLCLEAR;
-	if (permu&PERMUTATION_BEM_MULTISAMPLE)
-		i |= RP_MULTISAMPLE;
-	if (permu&PERMUTATION_BEM_FP16)
-		i |= RP_FP16;
-	if (permu&PERMUTATION_BEM_VR)
-		i |= RP_VR;
-	if (!(permu&(PERMUTATION_BEM_DEPTHONLY|PERMUTATION_BEM_MULTISAMPLE)))
-		i |= nummrt<<RP_MRT_SHIFT;
-	pipeCreateInfo.renderPass			= VK_GetRenderPass(i);
+	pipeCreateInfo.renderPass			= renderpass;
 	pipeCreateInfo.subpass				= 0;
 	pipeCreateInfo.basePipelineHandle	= VK_NULL_HANDLE;
 	pipeCreateInfo.basePipelineIndex	= -1;	//used to create derivatives for pipelines created in the same call.
@@ -3150,7 +3157,235 @@ static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned i
 #endif
 
 	err = vkCreateGraphicsPipelines(vk.device, vk.pipelinecache, 1, &pipeCreateInfo, vkallocationcb, &pipe->pipeline);
-	DebugSetName(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipe->pipeline, p->name);
+	if (err)
+		pipe->pipeline = VK_NULL_HANDLE;
+	else
+		DebugSetName(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipe->pipeline, p->name);
+	return err;
+}
+
+//r_precompile: building a pipeline can take long enough to be felt, so build the ones we expect to need while the map's loading.
+//that's a built-in list, plus whatever else turned out to be needed last time (saved in shaders.lst).
+#define PRECOMPILE_VERSION 1	//change it whenever the meaning of any of the numbers does.
+#define PRECOMPILE_MAX 1024
+#define PRECOMPILE_THREADS 7
+static const struct
+{
+	const char *name;
+	unsigned int flags, blendbits, permu;
+} precompile_builtin[] =
+{
+#include "vk_precompile.h"
+	{NULL}
+};
+static struct
+{
+	struct
+	{
+		char *name;
+		unsigned int flags, blendbits, permu;
+	} known[PRECOMPILE_MAX];	//the built-in ones aren't in here
+	size_t numknown;
+	qboolean loaded;
+	qboolean changed;
+} precompile;
+static qboolean VK_Precompile_IsKnown(const char *name, unsigned int flags, unsigned int blendbits, unsigned int permu)
+{
+	size_t i;
+	for (i = 0; precompile_builtin[i].name; i++)
+		if (precompile_builtin[i].permu == permu && precompile_builtin[i].blendbits == blendbits && precompile_builtin[i].flags == flags && !strcmp(precompile_builtin[i].name, name))
+			return true;
+	for (i = 0; i < precompile.numknown; i++)
+		if (precompile.known[i].permu == permu && precompile.known[i].blendbits == blendbits && precompile.known[i].flags == flags && !strcmp(precompile.known[i].name, name))
+			return true;
+	return false;
+}
+static void VK_Precompile_Add(const char *name, unsigned int flags, unsigned int blendbits, unsigned int permu)
+{
+	if (precompile.numknown == PRECOMPILE_MAX || VK_Precompile_IsKnown(name, flags, blendbits, permu))
+		return;
+	precompile.known[precompile.numknown].name = Z_StrDup(name);
+	precompile.known[precompile.numknown].flags = flags;
+	precompile.known[precompile.numknown].blendbits = blendbits;
+	precompile.known[precompile.numknown].permu = permu;
+	precompile.numknown++;
+	precompile.changed = true;
+}
+static void VK_Precompile_Load(void)
+{
+	char *file, *s, name[1024];
+	unsigned int v[3], i;
+	if (precompile.loaded)
+		return;
+	precompile.loaded = true;
+	file = FS_MallocFile("shaders.lst", FS_ROOT, NULL);
+	if (!file)
+		return;
+	s = COM_Parse(file);
+	if (!strcmp(com_token, "shaders"))
+	{
+		s = COM_Parse(s);
+		if (atoi(com_token) == PRECOMPILE_VERSION)
+		{
+			while ((s = COM_ParseOut(s, name, sizeof(name))))
+			{
+				for (i = 0; i < countof(v) && s; i++)
+				{
+					s = COM_Parse(s);
+					v[i] = strtoul(com_token, NULL, 16);
+				}
+				if (!s || !*name)
+					break;
+				VK_Precompile_Add(name, v[0], v[1], v[2]);
+			}
+		}
+	}
+	FS_FreeFile(file);
+	precompile.changed = false;
+}
+void VKBE_Precompile_Save(void)
+{
+	char *out, *o;
+	size_t size = 64, i;
+	if (!precompile.changed)
+		return;
+	precompile.changed = false;
+	for (i = 0; i < precompile.numknown; i++)
+		size += strlen(precompile.known[i].name) + 40;
+	o = out = BZ_Malloc(size);
+	Q_snprintfz(o, size, "shaders %i\n", PRECOMPILE_VERSION);
+	o += strlen(o);
+	for (i = 0; i < precompile.numknown; i++)
+	{
+		Q_snprintfz(o, size-(o-out), "\"%s\" %x %x %x\n", precompile.known[i].name, precompile.known[i].flags, precompile.known[i].blendbits, precompile.known[i].permu);
+		o += strlen(o);
+	}
+	FS_WriteFile("shaders.lst", out, o-out, FS_ROOT);
+	BZ_Free(out);
+}
+
+struct precompilejobs_s
+{
+	struct precompilejob_s
+	{
+		program_t *prog;
+		struct pipeline_s *pipe;
+		VkRenderPass renderpass;
+	} *job;
+	size_t numjobs, maxjobs, next;
+	void *mutex;
+};
+static int VK_Precompile_Thread(void *ctx)
+{
+	struct precompilejobs_s *jobs = ctx;
+	size_t i;
+	for (;;)
+	{
+		Sys_LockMutex(jobs->mutex);
+		i = jobs->next++;
+		Sys_UnlockMutex(jobs->mutex);
+		if (i >= jobs->numjobs)
+			return 0;
+		BE_BuildPipeline(jobs->job[i].prog, jobs->job[i].pipe, jobs->job[i].renderpass);
+	}
+}
+static void VK_Precompile_Queue(struct precompilejobs_s *jobs, const char *name, unsigned int flags, unsigned int blendbits, unsigned int permu)
+{
+	program_t *p;
+	struct pipeline_s *pipe;
+	char progname[1024];
+	if (permu & PERMUTATION_BEM_VR)
+		return;
+	if ((permu & PERMUTATION_BEM_MULTISAMPLE) && vk.multisamplebits == VK_SAMPLE_COUNT_1_BIT)
+		return;
+	if (!(vid.flags & VID_SRGBAWARE) && strstr(name, "#LINEAR=1"))
+		return;
+	Q_strncpyz(progname, name, sizeof(progname));
+	p = Shader_FindGeneric(progname, qrenderer);
+	if (!p)
+		return;	//from some other mod, probably.
+	p->refs--;	//(they're kept until the renderer restarts anyway)
+	if (!p->vert || !p->frag)
+		return;
+	for (pipe = p->pipelines; pipe; pipe = pipe->next)
+		if (pipe->flags == flags && pipe->blendbits == blendbits && pipe->permu == permu)
+			return;	//already have it.
+	if (jobs->numjobs == jobs->maxjobs)
+		return;
+	jobs->job[jobs->numjobs].prog = p;
+	jobs->job[jobs->numjobs].pipe = BE_AddPipeline(p, flags, blendbits, permu);
+	jobs->job[jobs->numjobs].renderpass = BE_PipelineRenderPass(permu);
+	jobs->numjobs++;
+}
+//called when a map's loading.
+static void VKBE_Precompile(void)
+{
+	struct precompilejobs_s jobs = {NULL};
+	void *threads[PRECOMPILE_THREADS];
+	double start = Sys_DoubleTime();
+	size_t i;
+	if (!r_precompile.ival)
+		return;
+	VK_Precompile_Load();
+	VKBE_Precompile_Save();
+
+	jobs.maxjobs = countof(precompile_builtin) + precompile.numknown;
+	jobs.job = BZ_Malloc(sizeof(*jobs.job) * jobs.maxjobs);
+	for (i = 0; precompile_builtin[i].name; i++)
+		VK_Precompile_Queue(&jobs, precompile_builtin[i].name, precompile_builtin[i].flags, precompile_builtin[i].blendbits, precompile_builtin[i].permu);
+	for (i = 0; i < precompile.numknown; i++)
+		VK_Precompile_Queue(&jobs, precompile.known[i].name, precompile.known[i].flags, precompile.known[i].blendbits, precompile.known[i].permu);
+
+	if (jobs.numjobs)
+	{	//drivers' compilers can need a lot of stack, so these don't use the loader's threads.
+		jobs.mutex = Sys_CreateMutex();
+		for (i = 0; i < countof(threads); i++)
+			threads[i] = (jobs.mutex && i+1 < jobs.numjobs)?Sys_CreateThread("precompile", VK_Precompile_Thread, &jobs, 0, 8*1024*1024):NULL;
+		VK_Precompile_Thread(&jobs);
+		for (i = 0; i < countof(threads); i++)
+			if (threads[i])
+				Sys_WaitOnThread(threads[i]);
+		Sys_DestroyMutex(jobs.mutex);
+
+		for (i = 0; i < jobs.numjobs; i++)
+		{	//if any failed then forget about them. it'll get reported if it's actually needed.
+			struct pipeline_s **link, *pipe = jobs.job[i].pipe;
+			if (pipe->pipeline)
+				continue;
+			for (link = &jobs.job[i].prog->pipelines; *link; link = &(*link)->next)
+				if (*link == pipe)
+				{
+					*link = pipe->next;
+					Z_Free(pipe);
+					break;
+				}
+		}
+		Con_Printf("Prepared %u shaders in %.1f seconds\n", (unsigned int)jobs.numjobs, Sys_DoubleTime()-start);
+	}
+	BZ_Free(jobs.job);
+}
+
+static void BE_CreatePipeline(program_t *p, unsigned int shaderflags, unsigned int blendflags, unsigned int permu)
+{
+	struct pipeline_s *pipe;
+	VkResult err;
+
+	if (!p->vert || !p->frag)
+		Sys_Error("program missing required shader\n");	//PANIC
+
+	pipe = BE_AddPipeline(p, shaderflags, blendflags, permu);
+	{
+		R_PROF_BEGIN(prof_shaders, "preparing shaders");
+		err = BE_BuildPipeline(p, pipe, BE_PipelineRenderPass(permu));
+		R_PROF_END(prof_shaders);
+	}
+	if (cls.state == ca_active)
+		r_prof_shadersbuilt++;
+	if (r_precompile.ival && !err && p->name && Shader_IsGeneric(p))
+	{	//so that it's ready next time.
+		VK_Precompile_Load();
+		VK_Precompile_Add(p->name, shaderflags, blendflags, permu);
+	}
 
 	if (err)
 	{	//valid err values are VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_INVALID_SHADER_NV

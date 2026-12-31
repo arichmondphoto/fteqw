@@ -563,6 +563,7 @@ struct pipeline_s
 	VkPipeline pipeline;
 };
 
+void VKBE_Precompile_Save(void);
 uint32_t vk_find_memory_try(uint32_t typeBits, VkFlags requirements_mask);
 uint32_t vk_find_memory_require(uint32_t typeBits, VkFlags requirements_mask);
 
