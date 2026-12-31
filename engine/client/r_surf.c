@@ -1673,6 +1673,7 @@ static void Surf_BuildLightMap (model_t *model, msurface_t *surf, int map, int s
 
 #if defined(THREADEDWORLD) && (defined(Q1BSPS)||defined(Q2BSPS))
 static qboolean weborelighting;	//webogenerating is still usable, it's just having its lightmaps updated.
+static volatile qboolean weborelightcancel;	//tells the worker to give up on that, as we want it for something else.
 //the direction only changes when there's more than one lightstyle, or it was or will be entirely unlit.
 static qboolean Surf_SameDeluxe(model_t *wmodel, msurface_t *surf, int *d_lightstylevalue)
 {
@@ -3071,15 +3072,23 @@ static void R_RelitWorldEBO(void *ctx, void *data, size_t a, size_t b)
 	webogenerating = NULL;
 	webogeneratingstate = 0;
 	weborelighting = false;
-	webo_blocklightmapupdates = 1;
+	if (a)
+	{	//gave up part way. it needs doing again if we come back to it. don't upload anything until something's finished.
+		struct webostate_s *es = ctx;
+		int i;
+		for (i = 1; i < cl_max_lightstyles; i++)
+			es->lightstylevalues[i] = -1;
+	}
+	else
+		webo_blocklightmapupdates = 1;
 }
 static void R_RelightWorldEBO(void *ctx, void *data, size_t a, size_t b)
 {
 	struct webostate_s *es = ctx;
 	int i;
-	for (i = 0; i < es->numlitsurfs; i++)
+	for (i = 0; i < es->numlitsurfs && !weborelightcancel; i++)
 		Surf_RenderDynamicLightmaps_Worker (es->wmodel, es->litsurfs[i], es->lightstylevalues);
-	COM_AddWork(WG_MAIN, R_RelitWorldEBO, es, NULL, 0, 0);
+	COM_AddWork(WG_MAIN, R_RelitWorldEBO, es, NULL, i < es->numlitsurfs, 0);
 }
 cvar_t r_temporalscenecache					= CVARAFD ("r_temporalscenecache", "", "r_scenecache", CVAR_ARCHIVE, "Controls whether to generate+reuse a scene cache over multiple frames. This is generated on a separate thread to avoid any associated costs. This can significantly boost framerates on complex maps, but can also stress the gpu more (performance tradeoff that varies per map). An outdated cache may be used if the cache takes too long to build (eg: lightmap animations), which could cause the odd glitch when moving fast (but retain more consistent framerates - another tradeoff).\n0: Tranditional quake rendering.\n1: Generate+Use the scene cache.");
 #else
@@ -4155,7 +4164,7 @@ void Surf_DrawWorld (void)
 			else if (currentmodel->fromgame == fg_quake || currentmodel->fromgame == fg_halflife || currentmodel->fromgame == fg_quake3)
 			{
 				if (webogenerating && weborelighting && (webostate != webogenerating || webostate->cluster[0] != r_viewcluster || webostate->cluster[1] != r_viewcluster2))
-					COM_WorkerPartialSync(webogenerating, &webogeneratingstate, true);	//we've moved, so want a new one as soon as possible. relighting doesn't take long.
+					weborelightcancel = true;	//we've moved, so want a new one as soon as possible. that'll relight everything too. (don't wait for it: relighting can take 20ms on big maps)
 
 				if (!webogenerating)
 				{
@@ -4264,6 +4273,7 @@ void Surf_DrawWorld (void)
 						webogenerating = webostate;
 						webogeneratingstate = true;
 						weborelighting = true;
+						weborelightcancel = false;
 						webo_blocklightmapupdates |= 2;	//don't upload anything half-done
 						COM_AddWork(WG_LOADER, R_RelightWorldEBO, webogenerating, NULL, 0, 0);
 					}
