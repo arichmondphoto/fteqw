@@ -4258,7 +4258,7 @@ void Surf_DrawWorld (void)
 						Q_strncpyz(webogenerating->dbgid, "webostate", sizeof(webogenerating->dbgid));
 						COM_AddWork(WG_LOADER, R_GenWorldEBO, webogenerating, NULL, 0, 0);
 					}
-					else if (relight)
+					else if (relight && webo_blocklightmapupdates != 1)	//(1 means that the last one hasn't been uploaded yet. if we started again now then it might never be.)
 					{
 						memcpy(webostate->lightstylevalues, d_lightstylevalue, sizeof(webostate->lightstylevalues[0])*cl_max_lightstyles);
 						webogenerating = webostate;

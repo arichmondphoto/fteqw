@@ -4427,19 +4427,34 @@ void VK_UploadLightmap(lightmapinfo_t *lm)
 	lm->rectchange.b = 0;
 	lm->modified = false;
 }
-//per-frame dynamic lightmap updates (r_dynamic, lightstyles). only the changed rectangle is copied, via this frame's
+//per-frame dynamic lightmap updates (r_dynamic, lightstyles). only the changed parts are copied, via this frame's
 //staging memory and one small command buffer that's submitted ahead of the frame's own (copies aren't allowed inside
-//the render pass we're in when this gets called). the old fallback re-uploaded each modified lightmap in full through
-//VK_LoadTextureMips, with a fresh staging allocation and submit for every one, every frame.
-static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
+//the render pass we're in when this gets called). a flickering light can change hundreds of lightmaps at once, and the gpu
+//has to finish whatever it's doing at each barrier, so they all share the same two.
+static struct
+{
+	struct
+	{
+		VkImage image;
+		VkBuffer buf;
+		unsigned int first, count;	//regions
+	} *maps;
+	size_t nummaps, maxmaps;
+	VkBufferImageCopy *regions;
+	size_t numregions, maxregions;
+	VkImageMemoryBarrier *barriers;
+	size_t maxbarriers;
+} lmstream;
+static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 {
 	vk_image_t *img;
-	VkBufferImageCopy bic[256];
-	unsigned int regions = 0, r, n;
+	VkBufferImageCopy *bic;
+	unsigned int regions = 0, r, n, prev;
+	const unsigned int maxregions = 1024;
 	VkBuffer buf;
 	VkDeviceSize offset;
 	qbyte *data;
-	size_t x, y, w, h, i, pb, rowbytes, datasize = 0;
+	size_t x, y, w, h, i, pb, rowbytes, datasize = 0, cols, rows;
 	struct dynbuffer *db;
 
 	if (!vk.frame || lm->external || !TEXVALID(lm->lightmap_texture))
@@ -4457,16 +4472,28 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 			return false;
 	}
 
-	//find which parts of it need to be sent. flickering lights tend to change little bits all over the place.
-	memset(bic, 0, sizeof(bic));
-	for (y = 0; y < countof(lm->dirtyblocks) && regions <= countof(bic); y++)
+	if (lmstream.numregions + maxregions > lmstream.maxregions)
 	{
-		unsigned int prev = regions;
-		for (x = 0; x < countof(lm->dirtyblocks); x++)
+		lmstream.maxregions = lmstream.maxregions*2 + maxregions;
+		lmstream.regions = BZ_Realloc(lmstream.regions, sizeof(*lmstream.regions)*lmstream.maxregions);
+	}
+	bic = lmstream.regions + lmstream.numregions;
+
+	//find which parts of it need to be sent. flickering lights tend to change little bits all over the place.
+	cols = min(countof(lm->dirtyblocks), (lm->width+LMDIRTY_SIZE-1)/LMDIRTY_SIZE);
+	rows = min(countof(lm->dirtyblocks), (lm->height+LMDIRTY_SIZE-1)/LMDIRTY_SIZE);
+	for (y = lm->rectchange.t/LMDIRTY_SIZE; y < rows && regions <= maxregions; y++)
+	{
+		prev = regions;
+		for (x = 0; x < cols; x++)
 		{
 			if (!(lm->dirtyblocks[y][x>>5] & (1u<<(x&31))))
+			{
+				if (!lm->dirtyblocks[y][x>>5])
+					x |= 31;
 				continue;
-			for (w = x+1; w < countof(lm->dirtyblocks) && (lm->dirtyblocks[y][w>>5] & (1u<<(w&31))); w++)
+			}
+			for (w = x+1; w < cols && (lm->dirtyblocks[y][w>>5] & (1u<<(w&31))); w++)
 				;
 			//extend one from the row above, if there's a match
 			for (n = 0; n < prev; n++)
@@ -4474,7 +4501,7 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 					break;
 			if (n < prev)
 				bic[n].imageExtent.height += LMDIRTY_SIZE;
-			else if (regions == countof(bic))
+			else if (regions == maxregions)
 			{	//too many, just send the lot.
 				regions++;
 				break;
@@ -4490,7 +4517,7 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 			x = w;
 		}
 	}
-	if (!regions || regions > countof(bic))
+	if (!regions || regions > maxregions)
 	{
 		bic[0].imageOffset.x = lm->rectchange.l;
 		bic[0].imageOffset.y = lm->rectchange.t;
@@ -4503,7 +4530,10 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 		bic[r].imageExtent.width = min(bic[r].imageExtent.width, lm->width - bic[r].imageOffset.x);
 		bic[r].imageExtent.height = min(bic[r].imageExtent.height, lm->height - bic[r].imageOffset.y);
 		bic[r].imageExtent.depth = 1;
+		bic[r].imageOffset.z = 0;
 		bic[r].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bic[r].imageSubresource.mipLevel = 0;
+		bic[r].imageSubresource.baseArrayLayer = 0;
 		bic[r].imageSubresource.layerCount = 1;
 		bic[r].bufferOffset = datasize;
 		bic[r].bufferRowLength = bic[r].imageExtent.width;
@@ -4532,16 +4562,17 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 		vkFlushMappedMemoryRanges(vk.device, 1, &range);
 	}
 
-	if (!*fw)
-		*fw = VK_FencedBegin(NULL, 0);
-
-	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
-			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT);
-	vkCmdCopyBufferToImage((*fw)->cbuf, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions, bic);
-	set_image_layout((*fw)->cbuf, img->image, VK_IMAGE_ASPECT_COLOR_BIT,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,		VK_ACCESS_TRANSFER_WRITE_BIT,	VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,	VK_ACCESS_SHADER_READ_BIT,		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+	if (lmstream.nummaps == lmstream.maxmaps)
+	{
+		lmstream.maxmaps = lmstream.maxmaps*2 + 64;
+		lmstream.maps = BZ_Realloc(lmstream.maps, sizeof(*lmstream.maps)*lmstream.maxmaps);
+	}
+	lmstream.maps[lmstream.nummaps].image = img->image;
+	lmstream.maps[lmstream.nummaps].buf = buf;
+	lmstream.maps[lmstream.nummaps].first = lmstream.numregions;
+	lmstream.maps[lmstream.nummaps].count = regions;
+	lmstream.nummaps++;
+	lmstream.numregions += regions;
 
 	lm->rectchange.l = lm->width;
 	lm->rectchange.t = lm->height;
@@ -4551,12 +4582,56 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm, struct vk_fencework **fw)
 	lm->modified = false;
 	return true;
 }
+//sends everything that VK_StreamLightmap found.
+static void VK_StreamLightmapsDone(void)
+{
+	struct vk_fencework *fw;
+	size_t i;
+	VkImageMemoryBarrier *b;
+	if (!lmstream.nummaps)
+		return;
+	if (lmstream.maxbarriers < lmstream.nummaps)
+	{
+		lmstream.maxbarriers = lmstream.maxmaps;
+		lmstream.barriers = BZ_Realloc(lmstream.barriers, sizeof(*lmstream.barriers)*lmstream.maxbarriers);
+	}
+	b = lmstream.barriers;
+	memset(b, 0, sizeof(*b)*lmstream.nummaps);
+	for (i = 0; i < lmstream.nummaps; i++)
+	{
+		b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		b[i].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		b[i].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		b[i].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		b[i].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		b[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		b[i].image = lmstream.maps[i].image;
+		b[i].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		b[i].subresourceRange.levelCount = 1;
+		b[i].subresourceRange.layerCount = 1;
+	}
+
+	fw = VK_FencedBegin(NULL, 0);
+	vkCmdPipelineBarrier(fw->cbuf, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, lmstream.nummaps, b);
+	for (i = 0; i < lmstream.nummaps; i++)
+		vkCmdCopyBufferToImage(fw->cbuf, lmstream.maps[i].buf, lmstream.maps[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, lmstream.maps[i].count, lmstream.regions + lmstream.maps[i].first);
+	for (i = 0; i < lmstream.nummaps; i++)
+	{
+		b[i].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		b[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		b[i].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		b[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	}
+	vkCmdPipelineBarrier(fw->cbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, lmstream.nummaps, b);
+	VK_FencedSubmit(fw);
+	lmstream.nummaps = lmstream.numregions = 0;
+}
 
 /*upload all lightmaps at the start to reduce lags*/
 static void BE_UploadLightmaps(qboolean force)
 {
 	int i;
-	struct vk_fencework *fw = NULL;
 #ifdef MULTITHREAD
 	extern int webo_blocklightmapupdates;
 	if (!force)
@@ -4583,12 +4658,11 @@ static void BE_UploadLightmaps(qboolean force)
 
 		if (lightmap[i]->modified)
 		{
-			if (force || !VK_StreamLightmap(lightmap[i], &fw))
+			if (force || !VK_StreamLightmap(lightmap[i]))
 				VK_UploadLightmap(lightmap[i]);
 		}
 	}
-	if (fw)
-		VK_FencedSubmit(fw);
+	VK_StreamLightmapsDone();
 }
 
 void VKBE_UploadAllLightmaps(void)
