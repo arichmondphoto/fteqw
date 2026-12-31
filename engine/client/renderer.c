@@ -89,10 +89,10 @@ static void QDECL R_ClearColour_Changed(struct cvar_s *var, char *oldvalue)
 
 #ifdef FTE_TARGET_WEB	//webgl sucks too much to get a stable framerate without vsync.
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "1",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows the newest frame. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #else
 cvar_t vid_vsync							= CVARAFD  ("vid_vsync", "0",
-													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows the newest frame. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
+													   "vid_wait", CVAR_ARCHIVE, "Wait for the screen before showing each frame.\n0: don't wait. Can tear.\n1: wait. Stops tearing, but limits the framerate to the screen's refresh rate and adds a little lag.\n3: fast. Stops tearing without limiting the framerate: whenever the screen refreshes, it shows one of the newest frames. Smoothest with cl_maxfps 0 and a framerate several times the screen's. With OpenGL this is the same as 1.\n-1: as 1, but tears instead of stuttering when the game can't keep up.\n2: wait for every second refresh.");
 #endif
 int VID_SwapInterval(void)
 {
@@ -711,7 +711,13 @@ static void R_Prof_Report_f(void)
 	}
 	Con_Printf("(milliseconds per frame, over the frames each ran in. cpu times include the sections inside them, gpu times don't.)\n");
 	if (qrenderer == QR_VULKAN)
+	{
+#if defined(VKQUAKE) && defined(MULTITHREAD)
+		void VK_Pace_Report(void);
+		VK_Pace_Report();
+#endif
 		Con_Printf("shaders prepared while playing, since the last report: %u\n", r_prof_shadersbuilt);
+	}
 	r_prof_shadersbuilt = 0;
 	if (rprof_numslow)
 	{

@@ -448,23 +448,26 @@ extern struct vulkaninfo_s
 		unsigned int numprof;
 		struct {VkCommandBuffer cbuf; int section;} prof[VK_PROFMAX];
 	} *frame, *unusedframes;
-#define VK_SKIPIMAGES 4		//one being drawn, the newest one, the one the presenter is copying, and (only when paced) an older finished one in case the newest isn't.
+#define VK_SKIPIMAGES 5		//one being drawn, the newest one, the one the presenter is copying, and (only when paced) some older finished ones to choose from.
 	struct
 	{	//vk_presentskip: the game renders every frame offscreen and never waits on the swapchain.
 		//a separate presenter thread, with its own queue, copies the newest finished frame to the screen whenever the
 		//presentation engine hands it an image. only the presenter ever blocks on that (CAMetalLayer nextDrawable on MoltenVK).
 		unsigned int count;			//number of offscreen images. 0 = present skipping is off.
-		qboolean paced;				//VSYNC_FAST: the swapchain waits for the screen, so show frames just before each refresh.
+		qboolean presentwait;		//paced, using vkWaitForPresentKHR to keep in step with the screen instead of waiting for a free swapchain image.
+		qboolean paced;				//VSYNC_FAST: the swapchain waits for the screen, so choose frames that make movement even.
 		struct vk_rendertarg *img;	//= &vk.backbufs[vk.backbuf_count]
 		VkImageLayout srclayout;	//the layout frames leave the offscreen images in.
+		qboolean copied[VK_SKIPIMAGES];	//the presenter's used it since, which leaves it in TRANSFER_SRC_OPTIMAL.
 		VkSemaphore timeline;		//signalled with each frame's skipseq once the gpu has finished it.
 		uint64_t seq;				//last skipseq handed out (main thread).
 		uint64_t lastwriter[VK_SKIPIMAGES];	//skipseq of the newest frame drawn into each image.
 		uint64_t ready[VK_SKIPIMAGES];	//the same, but 0 until it's been submitted.
+		double frametime[VK_SKIPIMAGES];	//when it's showing (game time, not when it was finished)
 		int latest;					//image holding the newest submitted frame, -1 for none.
 		uint64_t latestseq;
 		int held;					//image the presenter is currently copying from, -1 for none.
-		void *cond;					//protects lastwriter/ready/latest/held, wakes the presenter.
+		void *cond;					//protects lastwriter/ready/frametime/latest/held, wakes the presenter.
 		void *thread;
 		volatile qboolean quit;
 		void *qlock;				//serialises the presenter's queue against vkDeviceWaitIdle.
@@ -564,6 +567,7 @@ struct pipeline_s
 };
 
 void VKBE_Precompile_Save(void);
+void VK_Pace_Report(void);
 uint32_t vk_find_memory_try(uint32_t typeBits, VkFlags requirements_mask);
 uint32_t vk_find_memory_require(uint32_t typeBits, VkFlags requirements_mask);
 

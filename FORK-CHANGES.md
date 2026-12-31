@@ -210,8 +210,11 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 "Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.
 
-- **Linux and Windows:** uses the driver's own mode for this (mailbox) where there is one.
-- **Metal, and drivers without that mode:** uses the present skipping thread with a synced screen. It waits for the screen first, then picks the newest finished frame, as late in the refresh as is safe.
+- **How it works:** the present skipping thread waits for the screen to refresh, then picks from the finished frames. It goes by the time each frame was drawn for, and picks the one that keeps movement even, instead of whichever is newest.
+- **Metal and MoltenVK:** always works this way.
+- **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` and a spare queue. Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
+- **`r_profile_report`** has a "fast vsync" line: refreshes, how many were missed, and how many were more than 4 ms from even. It isn't there with mailbox.
+- Screenshots no longer read the picture in the wrong layout while the thread is in use.
 
 ## Rendering: OpenGL
 
