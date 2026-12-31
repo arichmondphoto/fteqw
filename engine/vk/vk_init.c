@@ -631,6 +631,7 @@ static void VK_DestroySwapChain(void)
 }
 
 static unsigned int vk_pacedimages = 2;	//VSYNC_FAST: swapchain images with the presenter thread. more adds lag, but some systems can't manage every refresh with just two.
+static unsigned int vk_pacedqueue = 1;	//VSYNC_FAST with vkWaitForPresentKHR: how many frames may be waiting for the screen. more adds lag, but with just one a busy gpu can miss every other refresh.
 extern float vk_displayhz;
 static qboolean VK_HasPresentMode(VkPresentModeKHR mode)
 {
@@ -832,6 +833,8 @@ static qboolean VK_CreateSwapChain(void)
 			havepresenter = vk.skip.queuenum != ~0u && qvkWaitSemaphores && (!vk.skip.shared || vk.skip.presentwait);
 			//(matching can't work with mailbox, so it's worth a longer queue)
 			vk.skip.matched = vk.vsync == VSYNC_MATCHED && havepresenter;
+			if (vk.skip.shared)
+				vk_pacedqueue = max(vk_pacedqueue, 2);	//our copies have to wait for the game's own rendering.
 #endif
 			if (vk.vsync == VSYNC_MATCHED && !vk.skip.matched)
 				Con_Printf(CON_WARNING"vid_vsync %i: frame matching isn't supported here, using %i\n", vk.vsync, VSYNC_FAST);
@@ -845,7 +848,7 @@ static qboolean VK_CreateSwapChain(void)
 			else if (havepresenter)
 			{
 				vk.skip.paced = true;
-				swapinfo.minImageCount = max(surfcaps.minImageCount, vk.skip.presentwait?3:vk_pacedimages);
+				swapinfo.minImageCount = max(surfcaps.minImageCount, vk.skip.presentwait?vk_pacedqueue+2:vk_pacedimages);
 				if (surfcaps.maxImageCount && swapinfo.minImageCount > surfcaps.maxImageCount)
 					swapinfo.minImageCount = surfcaps.maxImageCount;
 			}
@@ -4644,7 +4647,8 @@ void VK_Pace_Report(void)
 			Con_Printf("fast vsync: the driver's choosing the frames\n");
 		return;
 	}
-	Con_Printf("fast vsync: timed by %s, %s queue\n", !vk.skip.presentwait?"free images":vk.khr_present_wait2?"present_wait2":"present_wait", vk.skip.shared?"shared":"own");
+	Con_Printf("fast vsync: timed by %s, %s queue, %u waiting. the system says the screen's %s\n", !vk.skip.presentwait?"free images":vk.khr_present_wait2?"present_wait2":"present_wait", vk.skip.shared?"shared":"own",
+		vk.skip.presentwait?vk_pacedqueue:vk_pacedimages-1, vk_displayhz?va("%.2f hz", vk_displayhz):"unknown");
 	if (!vk_pacestats.shown)
 		return;
 	Con_Printf("fast vsync: %u refreshes, %u missed, %u uneven (more than 4 ms off), worst %.1f ms\n", vk_pacestats.shown, vk_pacestats.missed, vk_pacestats.uneven, vk_pacestats.worst*1000);
@@ -4666,10 +4670,12 @@ static int VK_Presenter_Thread(void *arg)
 	uint64_t shownseq = 0;
 	VkResult err = VK_SUCCESS;
 	double framewait = 0;
-	unsigned int checks = 0, misses = 0;
+	unsigned int checks = 0, misses = 0, badchecks = 0;
+	float hz;
 #ifdef VK_KHR_present_wait
 	static uint64_t presentid;	//must always go up.
-	uint64_t waitid = 0;		//what we last gave to the screen
+	uint64_t firstid = presentid+1;	//swapchains don't know about each other's.
+	uint64_t waitid;
 	unsigned int waittimeouts = 0;
 	qboolean waitworks = false;
 #endif
@@ -4694,6 +4700,10 @@ static int VK_Presenter_Thread(void *arg)
 			Sys_UnlockConditional(vk.skip.cond);
 			break;
 		}
+		//missing every other refresh looks the same as a screen that's half as fast. so if we've not been told, assume that it's us until we've run out of things to try.
+		hz = vk_displayhz;
+		if (hz < 20 && (vk.skip.presentwait?vk_pacedqueue:vk_pacedimages) < 3)
+			hz = 60;
 		if (vk.skip.paced)
 		{	//wait for the screen first, so that what we show is as new as it can be.
 			Sys_UnlockConditional(vk.skip.cond);
@@ -4702,8 +4712,9 @@ static int VK_Presenter_Thread(void *arg)
 			if (vk.skip.presentwait)
 			{	//the last one reaching the screen tells us when it refreshed, and that there's nothing else queued.
 				qboolean timedout = false;
-				if (waitid)
-				{
+				if (presentid >= firstid + vk_pacedqueue-1)
+				{	//leaves the others queued, if there's meant to be more than one
+					waitid = presentid - (vk_pacedqueue-1);
 					err = VK_WaitForPresent(waitid, (waittimeouts?20:100)*1000*1000);
 					timedout = (err == VK_TIMEOUT);
 					if (!timedout)
@@ -4718,9 +4729,23 @@ static int VK_Presenter_Thread(void *arg)
 					pace.clock = 0, err = VK_SUCCESS;	//probably hidden.
 				else if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
 				{
-					int missed = VK_Pace_Refresh(&pace, Sys_DoubleTime(), vk_displayhz);
+					int missed = VK_Pace_Refresh(&pace, Sys_DoubleTime(), hz);
 					if (framewait < pace.period*0.5)
+					{
 						vk_pacestats.missed += missed;
+						misses += !!missed;
+					}
+					if (++checks >= 120)
+					{	//each one's a visible hitch, so it's worth the extra lag. but ignore it if it was just the once.
+						badchecks = (misses > 6)?badchecks+1:0;
+						if ((misses > 40 || badchecks >= 2) && vk_pacedqueue < 3)
+						{
+							vk_pacedqueue++;
+							vk.neednewswapchain = true;
+							badchecks = 0;
+						}
+						checks = misses = 0;
+					}
 				}
 				if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR)
 					err = vkAcquireNextImageKHR(vk.device, vk.swapchain, 100*1000*1000, vk.skip.acquiresem, VK_NULL_HANDLE, &idx);
@@ -4730,7 +4755,7 @@ static int VK_Presenter_Thread(void *arg)
 				err = vkAcquireNextImageKHR(vk.device, vk.swapchain, 100*1000*1000, vk.skip.acquiresem, VK_NULL_HANDLE, &idx);
 			if (!vk.skip.presentwait && (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR))
 			{
-				int missed = VK_Pace_Refresh(&pace, Sys_DoubleTime(), vk_displayhz);
+				int missed = VK_Pace_Refresh(&pace, Sys_DoubleTime(), hz);
 				if (framewait < pace.period*0.5)
 				{	//otherwise it's just that the game was slow
 					vk_pacestats.missed += missed;
@@ -4874,11 +4899,11 @@ static int VK_Presenter_Thread(void *arg)
 #ifdef VK_KHR_present_wait
 			if (vk.skip.presentwait)
 			{
-				waitid = ++presentid;	//(per-swapchain, but it's fine if they skip some)
+				presentid++;	//(per-swapchain, but it's fine if they skip some)
 				if (vk.khr_present_wait2)
 					pid.sType = VKPRESENT2_PRESENT_ID;
 				pid.swapchainCount = 1;
-				pid.pPresentIds = &waitid;
+				pid.pPresentIds = &presentid;
 				pi.pNext = &pid;
 			}
 #endif

@@ -212,7 +212,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 - **How it works:** the present skipping thread waits for the screen to refresh, then picks from the finished frames. It goes by the time each frame was drawn for, and picks the one that keeps movement even, instead of whichever is newest.
 - **Metal and MoltenVK:** always works this way.
-- **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` or `VK_KHR_present_wait2`. It uses a spare queue if there is one, or else shares the game's. Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
+- **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` or `VK_KHR_present_wait2`. It uses a spare queue if there is one, or else shares the game's. If a busy GPU makes it miss refreshes, it keeps another frame waiting for the screen (up to three). Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
 - **`r_profile_report`** has a "fast vsync" line: refreshes, how many were missed, and how many were more than 4 ms from even. With mailbox it says that the driver's choosing the frames.
 - **Fast with Frame Matching (`vid_vsync 4`):** the game also draws a whole number of frames for each refresh, up to `cl_maxfps`, and each frame is drawn for an exact fraction of a refresh. It drops to a lower number if the computer can't keep up, and tries again later. It keeps a frame in hand if they're sometimes late. With no limit and five frames per refresh or more, it's the same as Fast. The server's own frame rate limits still apply.
 - Screenshots no longer read the picture in the wrong layout while the thread is in use.

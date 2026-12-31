@@ -35,6 +35,7 @@ kwin unstable protocools:
 #endif
 #if defined(VKQUAKE)
 #include "vk/vkrenderer.h"
+extern float vk_displayhz;
 #endif
 
 #if WAYLAND_VERSION_MAJOR < 1
@@ -367,6 +368,13 @@ static struct wdisplay_s
 	qboolean hasssd;	//probably false on gnome.
 	qboolean isfullscreen;	//from the compositor's last xdg_toplevel configure. no csd titlebar while fullscreen.
 	uint32_t compositorversion;
+#ifdef VKQUAKE
+	struct
+	{
+		struct wl_output *output;
+		float hz;
+	} screens[8];
+#endif
 	int outputscale;	//highest wl_output scale we've been told about (eg: 2 for a 200% desktop).
 	int bufferscale;	//what we told the compositor our buffers are scaled by. window sizes from the compositor are logical, so multiply them by this.
 	int reqwidth, reqheight;	//the mode the user asked for (vid_width/vid_height), 0 for the desktop's.
@@ -1651,7 +1659,37 @@ static struct org_kde_kwin_server_decoration_listener myorg_kde_kwin_server_deco
 //hidpi: a 200% desktop reports logical sizes (eg: 1920*1080 for a 4k screen). unless we say our buffers are scaled,
 //the compositor shows each of our pixels as 2*2 screen pixels, so a 4k buffer comes out 4x too big.
 static void WL_output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t subpixel, const char *make, const char *model, int32_t transform) {}
-static void WL_output_mode(void *data, struct wl_output *o, uint32_t flags, int32_t width, int32_t height, int32_t refresh) {}
+static void WL_output_mode(void *data, struct wl_output *o, uint32_t flags, int32_t width, int32_t height, int32_t refresh)
+{
+#ifdef VKQUAKE
+	//vid_vsync 3 and 4 want to know this. we don't track which screen we're on, so if they're different then it'll have to work it out.
+	struct wdisplay_s *d = data;
+	size_t i;
+	float hz = 0;
+	if (!(flags & 1) || refresh <= 0)	//WL_OUTPUT_MODE_CURRENT
+		return;
+	for (i = 0; i < countof(d->screens); i++)
+	{
+		if (!d->screens[i].output)
+			d->screens[i].output = o;
+		if (d->screens[i].output == o)
+		{
+			d->screens[i].hz = refresh/1000.0;
+			break;
+		}
+	}
+	for (i = 0; i < countof(d->screens) && d->screens[i].output; i++)
+	{
+		if (i && fabs(d->screens[i].hz - hz) > 1)
+		{
+			hz = 0;
+			break;
+		}
+		hz = d->screens[i].hz;
+	}
+	vk_displayhz = hz;
+#endif
+}
 static void WL_output_done(void *data, struct wl_output *o) {}
 static void WL_output_scale(void *data, struct wl_output *o, int32_t factor)
 {
