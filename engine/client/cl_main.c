@@ -7367,7 +7367,11 @@ double Host_Frame (double time)
 	{
 		float ohft = host_frametime;
 		RSpeedRemark();
-		SV_Frame();
+		{
+			R_PROF_BEGIN(prof_server, "server");
+			SV_Frame();
+			R_PROF_END(prof_server);
+		}
 		RSpeedEnd(RSPEED_SERVER);
 		host_frametime = ohft;
 //		if (cls.protocol != CP_QUAKE3 && cls.protocol != CP_QUAKE2)
@@ -7453,7 +7457,11 @@ double Host_Frame (double time)
 		S_UpdateListener (i, pv->audio.entnum, pv->audio.origin, pv->audio.forward, pv->audio.right, pv->audio.up, pv->audio.reverbtype, pv->audio.velocity);
 	}
 
-	S_Update ();
+	{
+		R_PROF_BEGIN(prof_sound, "sound");
+		S_Update ();
+		R_PROF_END(prof_sound);
+	}
 
 	CDAudio_Update();
 

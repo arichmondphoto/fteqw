@@ -4445,7 +4445,8 @@ static struct
 	VkImageMemoryBarrier *barriers;
 	size_t maxbarriers;
 } lmstream;
-static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
+//budget is how many bytes it may still send this frame. when that runs out, it stays modified and the rest gets sent next time.
+static qboolean VK_StreamLightmap(lightmapinfo_t *lm, size_t *budget)
 {
 	vk_image_t *img;
 	VkBufferImageCopy *bic;
@@ -4454,7 +4455,8 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 	VkBuffer buf;
 	VkDeviceSize offset;
 	qbyte *data;
-	size_t x, y, w, h, i, pb, rowbytes, datasize = 0, cols, rows;
+	size_t x, y, w, h, i, pb, rowbytes, datasize = 0, cols, rows, texels = 0, rowtexels;
+	qboolean partial = false;
 	struct dynbuffer *db;
 
 	if (!vk.frame || lm->external || !TEXVALID(lm->lightmap_texture))
@@ -4482,8 +4484,23 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 	//find which parts of it need to be sent. flickering lights tend to change little bits all over the place.
 	cols = min(countof(lm->dirtyblocks), (lm->width+LMDIRTY_SIZE-1)/LMDIRTY_SIZE);
 	rows = min(countof(lm->dirtyblocks), (lm->height+LMDIRTY_SIZE-1)/LMDIRTY_SIZE);
-	for (y = lm->rectchange.t/LMDIRTY_SIZE; y < rows && regions <= maxregions; y++)
+	for (y = lm->rectchange.t/LMDIRTY_SIZE; y < rows; y++)
 	{
+		for (x = 0, rowtexels = 0, n = 0; x < cols; x++)
+			if (lm->dirtyblocks[y][x>>5] & (1u<<(x&31)))
+			{
+				if (!x || !(lm->dirtyblocks[y][(x-1)>>5] & (1u<<((x-1)&31))))
+					n++;
+				rowtexels += LMDIRTY_SIZE*LMDIRTY_SIZE;
+			}
+		if (!rowtexels)
+			continue;
+		if (regions && (regions+n > maxregions || (texels+rowtexels)*pb > *budget))
+		{	//enough for now.
+			partial = true;
+			break;
+		}
+		texels += rowtexels;
 		prev = regions;
 		for (x = 0; x < cols; x++)
 		{
@@ -4501,11 +4518,6 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 					break;
 			if (n < prev)
 				bic[n].imageExtent.height += LMDIRTY_SIZE;
-			else if (regions == maxregions)
-			{	//too many, just send the lot.
-				regions++;
-				break;
-			}
 			else
 			{
 				bic[regions].imageOffset.x = x*LMDIRTY_SIZE;
@@ -4517,8 +4529,8 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 			x = w;
 		}
 	}
-	if (!regions || regions > maxregions)
-	{
+	if (!regions)
+	{	//don't know, so send the lot.
 		bic[0].imageOffset.x = lm->rectchange.l;
 		bic[0].imageOffset.y = lm->rectchange.t;
 		bic[0].imageExtent.width = lm->rectchange.r - lm->rectchange.l;
@@ -4539,6 +4551,22 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 		bic[r].bufferRowLength = bic[r].imageExtent.width;
 		bic[r].bufferImageHeight = bic[r].imageExtent.height;
 		datasize += (bic[r].imageExtent.width*pb*bic[r].imageExtent.height + 15) & ~(size_t)15;	//keep later offsets aligned (copies need multiples of 4 and of the texel size)
+	}
+
+	//a worker might be changing more of it, so forget what we knew before copying it. anything that changes after that gets sent next time.
+	if (partial)
+	{	//y is the first row that still needs sending
+		memset(lm->dirtyblocks, 0, sizeof(lm->dirtyblocks[0])*y);
+		lm->rectchange.t = 0;
+	}
+	else
+	{
+		lm->modified = false;
+		lm->rectchange.l = lm->width;
+		lm->rectchange.t = lm->height;
+		lm->rectchange.r = 0;
+		lm->rectchange.b = 0;
+		memset(lm->dirtyblocks, 0, sizeof(lm->dirtyblocks));
 	}
 
 	data = VKBE_AllocateStreamingSpace(DB_STAGING, datasize, &buf, &offset);
@@ -4574,12 +4602,7 @@ static qboolean VK_StreamLightmap(lightmapinfo_t *lm)
 	lmstream.nummaps++;
 	lmstream.numregions += regions;
 
-	lm->rectchange.l = lm->width;
-	lm->rectchange.t = lm->height;
-	lm->rectchange.r = 0;
-	lm->rectchange.b = 0;
-	memset(lm->dirtyblocks, 0, sizeof(lm->dirtyblocks));
-	lm->modified = false;
+	*budget -= min(*budget, datasize);
 	return true;
 }
 //sends everything that VK_StreamLightmap found.
@@ -4628,17 +4651,58 @@ static void VK_StreamLightmapsDone(void)
 	lmstream.nummaps = lmstream.numregions = 0;
 }
 
+//how much lighting to send this frame. big updates (ad_tears has flickering lights that reach most of the map) get spread over about
+//a twentieth of a second, as sending it all at once makes for one slow frame. small ones all go right away.
+static size_t BE_LightmapBudget(void)
+{
+	static size_t budget;	//0 when the last update was all sent.
+	static int budgetframe;
+	size_t total = 0;
+	int i, x, y;
+	if (budget && budgetframe == cls.framecount)
+		return 0;	//reflections get here too. once per frame is enough.
+	if (budget && budgetframe == cls.framecount-1)
+	{	//still sending. don't slow down as it runs out.
+		budgetframe = cls.framecount;
+		for (i = 0; i < numlightmaps; i++)
+			if (lightmap[i] && lightmap[i]->modified)
+				return budget;
+		budget = 0;
+		return ~(size_t)0;
+	}
+	for (i = 0; i < numlightmaps; i++)
+	{
+		lightmapinfo_t *lm = lightmap[i];
+		if (!lm || !lm->modified)
+			continue;
+		for (y = lm->rectchange.t/LMDIRTY_SIZE; y < countof(lm->dirtyblocks) && y*LMDIRTY_SIZE < lm->rectchange.b; y++)
+			for (x = 0; x < countof(lm->dirtyblocks[y]); x++)
+			{
+				unsigned int b = lm->dirtyblocks[y][x];
+				for (; b; b &= b-1)
+					total += LMDIRTY_SIZE*LMDIRTY_SIZE*lm->pixbytes;
+			}
+	}
+	budget = total * bound(0.1, host_frametime/0.05, 1);
+	budget = max(budget, 1024*1024);
+	budgetframe = cls.framecount;
+	return budget;
+}
+
 /*upload all lightmaps at the start to reduce lags*/
 static void BE_UploadLightmaps(qboolean force)
 {
 	int i;
+	size_t budget = ~(size_t)0;
+	qboolean unfinished = false;
 #ifdef MULTITHREAD
 	extern int webo_blocklightmapupdates;
 	if (!force)
 	{
 		if (webo_blocklightmapupdates == 3)
 			return;	//a worker might still be changing them. see GLBE_UpdateLightmaps
-		webo_blocklightmapupdates |= 2;
+		if (webo_blocklightmapupdates & 1)	//(otherwise they're only relit as they get drawn)
+			budget = BE_LightmapBudget();
 	}
 #endif
 
@@ -4658,10 +4722,21 @@ static void BE_UploadLightmaps(qboolean force)
 
 		if (lightmap[i]->modified)
 		{
-			if (force || !VK_StreamLightmap(lightmap[i]))
+			if (!budget)
+				unfinished = true;
+			else if (force || !VK_StreamLightmap(lightmap[i], &budget))
 				VK_UploadLightmap(lightmap[i]);
+			else if (lightmap[i]->modified)
+			{	//only sent some of it
+				unfinished = true;
+				budget = 0;
+			}
 		}
 	}
+#ifdef MULTITHREAD
+	if (!force && !unfinished)
+		webo_blocklightmapupdates |= 2;	//(until then, no new relighting can start)
+#endif
 	VK_StreamLightmapsDone();
 }
 

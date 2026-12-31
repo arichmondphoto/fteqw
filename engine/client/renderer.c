@@ -551,6 +551,14 @@ static struct rprof_s
 static int rprof_count;
 static int rprof_stack[RPROF_DEPTH], rprof_depth;
 static double rprof_reportstart;
+#define RPROF_SLOW 12
+static struct
+{	//the last few frames that took much longer than the ones around them, and what took the extra time.
+	double when, ms;
+	struct {int idx; double ms;} why[5];
+} rprof_slow[RPROF_SLOW];
+static unsigned int rprof_numslow;
+static double rprof_typical;	//ms per frame
 
 int R_Prof_Index(const char *name)
 {
@@ -633,6 +641,37 @@ void R_Prof_Frame(void)
 		whole = R_Prof_Index("whole frame");
 	if (last)
 		R_Prof_CPUResult(whole, (now - last)*1000);
+	if (last && cls.state == ca_active)
+	{
+		double ms = (now - last)*1000;
+		if (!rprof_typical || ms > 250)
+			;	//loading, probably.
+		else if (ms > rprof_typical + max(2, rprof_typical*0.3))
+		{
+			int slot = rprof_numslow++ % RPROF_SLOW, j;
+			memset(&rprof_slow[slot], 0, sizeof(rprof_slow[slot]));
+			rprof_slow[slot].when = realtime;
+			rprof_slow[slot].ms = ms;
+			for (i = 0; i < rprof_count; i++)
+			{
+				double extra = rprof[i].cpu_ran?rprof[i].cpu_cur - rprof[i].cpu_avg:0;
+				if (i == whole || extra < 0.3)
+					continue;
+				for (j = countof(rprof_slow[slot].why); j > 0 && rprof_slow[slot].why[j-1].ms < extra; j--)
+					if (j < countof(rprof_slow[slot].why))
+						rprof_slow[slot].why[j] = rprof_slow[slot].why[j-1];
+				if (j < countof(rprof_slow[slot].why))
+				{
+					rprof_slow[slot].why[j].idx = i;
+					rprof_slow[slot].why[j].ms = extra;
+				}
+			}
+		}
+		if (ms < 250)
+			rprof_typical += (ms - rprof_typical) * (rprof_typical?0.02:1);
+	}
+	else
+		rprof_typical = 0;
 	last = now;
 	for (i = 0; i < rprof_count; i++)
 	{
@@ -669,6 +708,19 @@ static void R_Prof_Report_f(void)
 		p->cpu_n = p->gpu_n = 0;
 	}
 	Con_Printf("(milliseconds per frame, over the frames each ran in. cpu times include the sections inside them, gpu times don't.)\n");
+	if (rprof_numslow)
+	{
+		unsigned int n, j;
+		Con_Printf("slow frames: %u, usual frame %.1f ms. the last few, and what took longer than usual in them:\n", rprof_numslow, rprof_typical);
+		for (n = rprof_numslow - min(rprof_numslow, RPROF_SLOW); n < rprof_numslow; n++)
+		{
+			Con_Printf("%8.2f %6.1f ms:", rprof_slow[n%RPROF_SLOW].when, rprof_slow[n%RPROF_SLOW].ms);
+			for (j = 0; j < countof(rprof_slow[0].why) && rprof_slow[n%RPROF_SLOW].why[j].ms; j++)
+				Con_Printf("%s %s +%.1f", j?",":"", rprof[rprof_slow[n%RPROF_SLOW].why[j].idx].name, rprof_slow[n%RPROF_SLOW].why[j].ms);
+			Con_Printf("%s\n", j?"":" nothing that's timed on the cpu");
+		}
+		rprof_numslow = 0;
+	}
 	rprof_reportstart = realtime;
 }
 void R_Prof_Draw(void)
