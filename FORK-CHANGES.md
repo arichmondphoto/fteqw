@@ -23,8 +23,8 @@ The short version; each item is described in its section below.
 
 **Fog**
 
-9. **Lit fog** (`r_fog_lit 1`, Vulkan, off by default): torches, lamps, lava, rockets and explosions light the fog, blocked by walls.
-10. **Volumetric fog** (`r_fog_volumetric 1`, Vulkan, off by default): patchy, drifting fog that lies near the floor.
+9. **Lit fog** (`r_fog_lit 1`, Vulkan and Metal, off by default): torches, lamps, lava, rockets and explosions light the fog, blocked by walls.
+10. **Volumetric fog** (`r_fog_volumetric 1`, Vulkan and Metal, off by default): patchy, drifting fog that lies near the floor.
 11. **Transparent water and teleporters are fogged properly** in both renderers.
 
 **Particles and effects**
@@ -42,17 +42,17 @@ The short version; each item is described in its section below.
 
 **Stability**
 
-19. **Crash fixes**: quitting right after starting, large maps with colored lighting, many lights changing at once, and Vulkan when changing map or restarting video.
+19. **Crash fixes**: quitting right after starting, large maps with colored lighting, many lights changing at once, and changing map, switching mods or restarting video.
 
 **Vulkan rendering**
 
 20. **Lighting and color match OpenGL**: sRGB swapchain, light styles.
 21. **Script render targets**: CSQC/menuQC render-to-texture, multiple color targets and depth.
 22. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
-23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
+23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded, and flickering lights no longer cause hitches on big maps.
 24. **Correctness fixes**: layouts, depth samplers, depth uploads, format cache.
 25. **Crash fixes**: switching from OpenGL to Vulkan, and `$currentrender` on MoltenVK.
-26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit. **Fast vsync** (`vid_vsync 3`) stops tearing without limiting the frame rate, and **frame matching** (`vid_vsync 4`) keeps it smooth at lower ones.
+26. **Present skipping** (`vk_presentskip`): runs uncapped past the Mac compositor's limit. **Fast vsync** (`vid_vsync 3`) stops tearing without limiting the frame rate, and **frame matching** (`vid_vsync 4`) keeps it smooth at lower ones. **Precompiled shaders** (`r_precompile`) avoid hitches the first time something comes into view.
 
 **OpenGL rendering**
 
@@ -109,7 +109,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 | `linux64-znver4` | Ryzen 7000/8000 and newer (Zen 4/Zen 5), e.g. the 7840HS with Radeon 780M | OpenGL and Vulkan in one binary, built with `-march=znver4` and LTO. **Needs AVX-512**: on older Ryzen and most Intel CPUs it crashes with "Illegal instruction", so use `linux64` there. Includes `fteqw64-znver4-debug` (symbols) for crash backtraces. |
 | `macOS-arm64` | Apple Silicon Macs, macOS 12+ | `FTE-Forked.app` with Metal (the default), Vulkan (via a bundled MoltenVK) and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
-**Releases** *(2526668, 219a77a, e386dad)*:
+**Releases** *(2526668, 219a77a, e386dad, a89e6a5)*:
 - `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and saves a draft GitHub Release titled "FTE-Forked MMDDYYYY", which nobody else sees until it's published from the Releases page. The draft's notes list the commits since the previous release, to be replaced with written ones. Running it again for the same version updates the draft's zips and keeps its notes. It stops if that version is already published.
 - Three zips, each with a `README.txt` explaining how to install:
   - **macOS:** `FTE-Forked.app` (Apple Silicon, with Metal, Vulkan through MoltenVK, and OpenGL).
@@ -125,9 +125,9 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 **Mac builds:** GitHub is often short of Macs, so each push builds only the Mac app it needs (the dev app on `experimental`, the normal one on `master`), and both are built on Codemagic as well. Codemagic can also make a release's Mac zip, by starting its "FTE-Forked (macOS)" build by hand with the version.
 
-**Development app:** pushes to `experimental` build `FTE-Forked Dev.app`, on GitHub and on Codemagic. It has its own name, bundle id and icon, so it never mixes with the normal app. It's compiled with `FTE_DEVCONSOLE`, a developer console that only listens on the same computer, and comes with `tools/fte-mcp`, an MCP server for driving the game while testing. Neither is in normal or release builds. *(f9f7067, 2fce509, 3dc9434)*
+**Development app:** pushes to `experimental` build `FTE-Forked Dev.app`, on GitHub and on Codemagic. It has its own name, bundle id and icon, so it never mixes with the normal app. It's compiled with `FTE_DEVCONSOLE`, a developer console that only listens on the same computer, and comes with `tools/fte-mcp`, an MCP server for driving the game while testing. Linux has one too, `linux64-znver4-dev` (Zen 4 only), with a `dev-setup.sh` that links your game files into it. None of this is in normal or release builds. *(f9f7067, 2fce509, 3dc9434, b8ce022)*
 
-**CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the MoltenVK app switches between both renderers. *(ad272b8, 48f265d, b9e103a, 2211f85)*
+**CI fixes:** the macOS job runs on `macos-latest` runners, and the OpenGL-only macOS build is gone, since the one app switches between all three renderers. *(b9e103a, 2211f85)*
 
 **CI clean-up:** CI builds only what this fork uses: `linux64`, `linux64-znver4`, `win64` and the Mac app, plus upstream's CMake Debug build, which treats warnings as errors and so catches sloppy code early. Dropped: `win32` and `web` (not in releases), CMake Release (the same Linux build as `linux64`, by another build system), and both Flatpak jobs, which built upstream's `fte-team/fteqw` rather than this fork. Upstream's Flatpak recipe is still in `dist/linux/`. *(7c1854c)*
 - **Linux builds run on more systems.** They're built on Ubuntu 24.04 (glibc 2.39), so they also run on Debian 13 and newer. The December 19 and 28 releases needed glibc 2.43, because GitHub's `ubuntu-latest` had moved to 26.04. *(d8d6a0f)*
@@ -157,7 +157,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 - **HTTPS works.** A TLS provider built on Apple's Security framework (`AppleTLS`) fixes "no tls provider available". That error broke the updates/packages manager and HTTPS downloads. It checks certificates against the system trust store and requires TLS 1.2 or newer. *(be20d95)*
 - **Typing in menu text boxes works** with SDL builds, for example the player name and the frame limiter fields. *(7df4e22)*
 - **The menu mouse cursor lines up on Retina displays.** SDL reports the mouse position in points, and it's now converted to pixels. *(98f986c)*
-- **Fullscreen at a lower resolution, with Vulkan.** The game always uses ordinary desktop-style fullscreen, never a display mode switch, which was slow and flickered. A lower resolution is rendered at that size and stretched by macOS. "Desktop" means native. MoltenVK reports a smaller swapchain as "suboptimal" on every frame; that's now expected and no longer triggers endless rebuilds. On a 15" MacBook Air, with present skipping and the display on "More Space": native 3420×2146 ran at about 740 fps, and 2880×1800 at about 1,080. For pixel-for-pixel output on the Air, set the display to **Default** and use 2880×1800. OpenGL still uses SDL's mode switching. *(5799c1a, 5e49a82, ba35108, 129e5cf)*
+- **Fullscreen at a lower resolution, with Metal and Vulkan.** The game always uses ordinary desktop-style fullscreen, never a display mode switch, which was slow and flickered. A lower resolution is rendered at that size and stretched by macOS. "Desktop" means native. MoltenVK reports a smaller swapchain as "suboptimal" on every frame; that's now expected and no longer triggers endless rebuilds. On a 15" MacBook Air, with present skipping and the display on "More Space": native 3420×2146 ran at about 740 fps, and 2880×1800 at about 1,080. For pixel-for-pixel output on the Air, set the display to **Default** and use 2880×1800. OpenGL still uses SDL's mode switching. *(5799c1a, 5e49a82, ba35108, 129e5cf)*
 
 ## Linux: Wayland and EGL
 
@@ -176,7 +176,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 ## Rendering: Vulkan
 
-- **Lighting and color match OpenGL.** *(e1c7d88, af2aae9, 3deb038, 38d6b97)*
+- **Lighting and color match OpenGL.** *(e1c7d88, 3deb038, 38d6b97)*
   - The swapchain prefers the sRGB color space. HDR has its own setting now, see [HDR10](#hdr10-vid_hdr).
   - OpenGL on EGL and Vulkan agree on sRGB-aware rendering.
   - Light styles (flickering and switchable lights) are scaled per batch, as on OpenGL. This finishes a long-standing FIXME.
@@ -196,8 +196,8 @@ The GitHub Actions builds (`make-*` jobs) produce:
 
 An optional mode for uncapping the frame rate when the screen is the bottleneck. On macOS, Vulkan otherwise tops out at the compositor's pace, around 147 fps on a 5K display. *(2668a3b, 3fa87cd; supersedes b9fcad1, 9041e50, ae8d4a3, 0d50274)*
 
-- **How it works:** with `vk_presentskip 1` and vsync off, the game renders every frame offscreen and never waits on the screen. A separate presenter thread, on its own GPU queue, copies the newest finished frame to the screen whenever the system will take one. You get an uncapped game loop with full-rate display and no added lag.
-- **Settings:** off by default and saved in your config. Needs `vid_restart` to take effect.
+- **How it works:** with `vk_presentskip 1` and vsync off (or either Fast choice), the game renders every frame offscreen and never waits on the screen. A separate presenter thread, on its own GPU queue, copies the newest finished frame to the screen whenever the system will take one. You get an uncapped game loop with full-rate display and no added lag.
+- **Settings:** on by default on Macs, off elsewhere, and saved in your config. Needs `vid_restart` to take effect. The two Fast vsync choices below turn it on by themselves when they need it.
 - **Requirements:** Vulkan 1.2 and a spare GPU queue. It can use a queue from another family, which is what MoltenVK provides. Without one it turns itself off and prints a warning.
 - **Checking it:** the console says which queue it's presenting from. With `developer 1` it prints frames rendered and presented each second.
 - **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
@@ -205,7 +205,7 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 ### HDR10 (`vid_hdr`)
 
-"HDR" in the Video menu, off by default, in Metal and Vulkan on all three systems. The game draws everything into one linear floating-point picture, then converts it once to HDR10 (10-bit, BT.2020, PQ). With it off, nothing extra is drawn.
+"HDR" in the Video menu, off by default, in Metal and Vulkan on all three systems. The game draws everything into one linear floating-point picture, then converts it once to HDR10 (10-bit, BT.2020, PQ). With it off, nothing extra is drawn. *(0d603a4)*
 
 - **HDR10 (Performance)** (`vid_hdr 1`) draws with 11-bit floats, the same size as an ordinary picture. **HDR10 (Quality)** (`vid_hdr 2`) uses 16-bit floats, which take twice the memory and bandwidth. If the graphics card can't blend 11-bit floats, Performance uses 16-bit.
 - **The menu only offers it where it can work:** the driver and desktop must support HDR10. If they do but HDR is off for that screen, it says so. Moving the window to another screen, or switching HDR on or off in the system settings, is noticed while playing. `vid_hdr_force 1` ignores what the screen says.
@@ -217,17 +217,17 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 
 ### Preparing shaders while loading (`r_precompile`)
 
-"Precompile Shaders" in the Video menu, on by default. Vulkan and Metal only. Each shader has to be built for the graphics chip before it's first used, which could cause a short hitch the first time something came into view. Now that happens while a map loads. The game comes with a list of the ones it's known to use, and saves any others that turn up in `shaders.lst` beside the game's data, for next time. `r_profile_report` counts any that still got built while playing.
+"Precompile Shaders" in the Video menu, on by default. Vulkan and Metal only. Each shader has to be built for the graphics chip before it's first used, which could cause a short hitch the first time something came into view. Now that happens while a map loads. The game comes with a list of the ones it's known to use, and saves any others that turn up in `shaders.lst` beside the game's data, for next time. `r_profile_report` counts any that still got built while playing. *(a97d981, 715af22)*
 
 ### Fast vsync (`vid_vsync 3`)
 
-"Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default on Linux and Windows. Macs default to `vid_vsync 4` with `cl_maxfps 120`. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync.
+"Fast" in the Video menu's VSync choice: no tearing, without limiting the frame rate. The other choices work as before, and Off is still the default on Linux and Windows. Macs default to `vid_vsync 4` with `cl_maxfps 120`. Vulkan and Metal only; OpenGL and Direct3D treat it as normal vsync. *(90293f1, f8071b6, 56c117b, ddd9b8f)*
 
 - **How it works:** the present skipping thread waits for the screen to refresh, then picks from the finished frames. It goes by the time each frame was drawn for, and picks the one that keeps movement even, instead of whichever is newest.
 - **Metal and MoltenVK:** always works this way.
 - **Linux and Windows (Vulkan):** works this way if the driver has `VK_KHR_present_wait` or `VK_KHR_present_wait2`. It uses a spare queue if there is one, or else shares the game's. If a busy GPU makes it miss refreshes, it keeps another frame waiting for the screen (up to three). Otherwise it uses the driver's own mode (mailbox), which always shows the newest frame.
 - **`r_profile_report`** has a "fast vsync" line: refreshes, how many were missed, and how many were more than 4 ms from even. With mailbox it says that the driver's choosing the frames.
-- **Fast with Frame Matching (`vid_vsync 4`):** the game also draws a whole number of frames for each refresh, up to `cl_maxfps`, and each frame is drawn for an exact fraction of a refresh. It drops to a lower number if the computer really can't keep up, but rides out short bursts, and tries again a second later (then less often, if that doesn't work). It keeps a frame in hand if they're sometimes late. With no limit and five frames per refresh or more, it's the same as Fast. The server's own frame rate limits still apply.
+- **Fast with Frame Matching (`vid_vsync 4`):** the game also draws a whole number of frames for each refresh, up to `cl_maxfps`, and each frame is drawn for an exact fraction of a refresh. It drops to a lower number if the computer really can't keep up, but rides out short bursts, and tries again a second later (then less often, if that doesn't work). It keeps a frame in hand if they're sometimes late. With no limit and five frames per refresh or more, it's the same as Fast. The server's own frame rate limits still apply. *(9dc1e9d, 693e1bb, 715af22)*
   Everything in the frame happens at that exact time too, including the built-in server, so cutscene cameras and anything else it moves stay smooth in single player.
 - Screenshots no longer read the picture in the wrong layout while the thread is in use.
 
@@ -268,11 +268,12 @@ The QHD preset uses all of these, and gives teleporters the water's style (`r_te
 - **Reflective water, `r_waterstyle 3`.** You can now see through it, with reflections at low angles. It was a solid mirror in Vulkan. Its reflections work with fog and ambient occlusion, and don't show what's behind walls. Several pools can be in view at once. *(fbb3ee3, 46e54e0, 07f795d, 4ac2b61, 8ef492f)*
   - **Much faster on big maps.** What you see through the water is one copy of the screen instead of another view of the map. Only water in sight gets a reflection: at most three heights at a time, shared by all the pools at that height, and limited to the part of the screen they cover. *(2f78027, 82fb4e5, 929db74)*
   - A waterfall that's level with a pool joins it cleanly. *(30a165a)*
-- **Cheaper reflective water, `r_waterstyle 7`,** in every renderer. It looks much like style 3, but doesn't draw the scene again. It follows each reflection across the screen, and what isn't on the screen comes from pictures of the surroundings, taken once for each area. It crossfades between pictures. Players, monsters, items and doors are drawn separately and mixed in, so they reflect off the screen too, and walls still hide them. Particles only reflect while they're on the screen. The QHD preset uses it for water and teleporters.
+- **Cheaper reflective water, `r_waterstyle 7`,** in every renderer. It looks much like style 3, but doesn't draw the scene again. It follows each reflection across the screen, and what isn't on the screen comes from pictures of the surroundings, taken once for each area. It crossfades between pictures. Players, monsters, items and doors are drawn separately and mixed in, so they reflect off the screen too, and walls still hide them. Particles only reflect while they're on the screen. The QHD preset uses it for water and teleporters. *(54697ab, 17d2cd3, efcb680)*
 - **Reflective water, slime and teleporters no longer turn off a shortcut that big maps rely on** (`r_temporalscenecache`), which sorts the map's visible surfaces in the background. *(fbb9276)*
 - **The sky no longer has holes in Vulkan on big maps with a skybox** when that shortcut is on. *(fbb9276)*
-- **Flickering lights no longer cause hitches on big maps.** With that shortcut on, each flicker (10 times a second on most maps) sorted the whole visible map again, and uploaded one big rectangle of lighting. Now lights that aren't on anything nearby are ignored, only the surfaces that changed are relit, and in Vulkan and Metal only the patches that changed are uploaded. All of a flicker's patches go in one batch, as the GPU has to stop and wait around each one, and ad_tears needed hundreds. A new flicker also waits until the last one's been uploaded, so that updates can't pile up. Big updates are spread over about a twentieth of a second (Vulkan and Metal), instead of making one slow frame. The sorted lists also reach the graphics card without a separate copy, if its memory allows.
-- **Thick slime, `r_slimestyle 6`.** Low, slow swells in the original texture's colors. You can only see a little way into it. Where see-through liquids aren't allowed, it looks the same but solid. What you see through it comes from a copy of the screen, instead of drawing part of the scene again, except with multisampling in Vulkan and Metal, or on maps built for solid slime. *(cb948c0, 203a5d3, 83c4df4)*
+- **Flickering lights no longer cause hitches on big maps.** With that shortcut on, each flicker (10 times a second on most maps) sorted the whole visible map again, and uploaded one big rectangle of lighting. Now lights that aren't on anything nearby are ignored, only the surfaces that changed are relit, and in Vulkan and Metal only the patches that changed are uploaded. All of a flicker's patches go in one batch, as the GPU has to stop and wait around each one, and ad_tears needed hundreds. A new flicker also waits until the last one's been uploaded, so that updates can't pile up. Big updates are spread over about a twentieth of a second (Vulkan and Metal), instead of making one slow frame. The sorted lists also reach the graphics card without a separate copy, if its memory allows. *(21e6b4f, 1dca48f, 73d2a2f)*
+- **Moving around big maps no longer makes the game wait for that sorting.** It used to stop for it after moving 40 units, or while the lights were being updated. Now it only waits after a teleport, or if the sorting has fallen more than 256 units behind. *(4430157, b23dc06)*
+- **Thick slime, `r_slimestyle 6`.** Low, slow swells in the original texture's colors. You can only see a little way into it. Where see-through liquids aren't allowed, it looks the same but solid. What you see through it comes from a copy of the screen, instead of drawing part of the scene again, except with multisampling in Vulkan and Metal, or on maps built for solid slime. *(cb948c0, 203a5d3, 83c4df4, dd72577, 116b50d)*
 - **Flowing lava, `r_lavastyle 6`.** Its crust drifts, while the seams heat up and cool down. *(bbf2403, 8ef492f, 740e135)*
 - **`$refractiondepth` works in shaders.** The engine never drew the depth image that it names. *(cb948c0)*
 
@@ -292,13 +293,13 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
   - A lift that rises out of the fog carries you above it. *(5ddff9d)*
   - There's no fog in water, slime or lava, with lit or volumetric fog on. *(43e9e32)*
 - **Transparent water and teleporters are fogged properly**, in OpenGL and Vulkan. OpenGL faded them out instead, and Vulkan applied their transparency twice. *(faedd65)*
-- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with less scatter (0.5), brighter lava (4) and slime that lights the fog (0.75). *(c4cd92f, c5f0f04, 7d8e50d, 8e17878, 82fb4e5, 30a165a)*
+- **Defaults:** lit strength 2, scatter 0.8 and floor thickness 2. The QHD preset turns both kinds of fog on, with less scatter (0.5), brighter torches (3), plain lights (1) and lava (4), and slime that lights the fog (0.75). *(c4cd92f, c5f0f04, 7d8e50d, 8e17878, 82fb4e5, 30a165a)*
 
 ## Rendering: upscaling and profiling
 
 - **FSR 1 upscaling, `r_upscale 1`** (off by default), in OpenGL and Vulkan. When `r_renderscale` is below 1, the view is scaled up with AMD FSR 1 instead of a plain stretch, and the HUD is still drawn at full resolution. `r_upscale_sharpness` (0-1) sets the sharpening, and 0 skips it. All three are in Rendering Options. *(c0ffc0a)*
 - **Combining post-processing effects in Vulkan** (FXAA with bloom, for example) no longer drops the picture to 320×200 in between. *(c0ffc0a)*
-- **Frame profiler, `r_profile`.** Times each part of the frame on the CPU and GPU in both renderers. `r_profile_report` prints averages and worst cases. *(fc56992)*
+- **Frame profiler, `r_profile`.** Times each part of the frame on the CPU and GPU, in every renderer. `r_profile_report` prints averages and worst cases, lists the last few slow frames, and times the server and sound too. *(fc56992, 73d2a2f)*
 
 ## Particles and effects
 
@@ -337,6 +338,8 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
 - **No crash on large maps with `.lit` files** when light directions are on (`r_deluxemapping`). *Dimension of the Machine* did it every time. Two smaller memory errors are fixed too. *(a33f9e3)*
 - **No crash when a lot of lights change at once** in Vulkan or Metal. *(de5d07d)*
 - **No Vulkan crash when changing map or restarting video.** Textures were freed while the graphics card was still using them. *(c06cb59)*
+- **No crash after restarting video or switching mods.** Small models, such as ammo boxes, could finish loading before their lighting was set up. *(2ec6753)*
+- **Two more memory fixes.** Vulkan could write past the end of a buffer when it drew several meshes at once, and typing `setrenderer` while playing could crash Metal. *(c4686c4, 18ea53c)*
 - **Choosing a mod while playing** no longer says "Unable to connect to internalserver". *(524df87)*
 
 ## Settings, presets and manual
