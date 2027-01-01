@@ -38,7 +38,7 @@ There are QHD packs for three mission packs. Each needs the mission pack's own p
 
 Install the textures, normal maps and model skins above as well, because the mission packs use those too. The first two packs come with their own status bar graphics.
 
-To play one, choose it from **Mods** in the main menu.
+To play one, choose it from **Mods** in the main menu. If it doesn't have the QHD look, choose the **qhd** preset again there, because some [keep their own settings](Config-Files#mods).
 
 If you install these by hand, `qhd_hipnotic_hud.pk3` goes in `hipnotic` and `qhd_rogue_hud.pk3` in `rogue`. Everything else goes in `id1`.
 
@@ -49,6 +49,7 @@ A mod with its own maps shows either all high-definition textures or all of its 
 - The HD status bar stays on, unless the mod has its own.
 - High-resolution files that come with the mod still work.
 - Mods played on Quake's own maps, such as deathmatch mods, keep the QHD textures.
+- Many mods [keep their own settings](Config-Files#mods), so you may need to choose the **qhd** preset and your other settings again in each one.
 
 If you make an HD pack for a mod, end its file name with the mod's folder name, such as `mypack_mymod.pk3`, or put the pictures in the mod's own `textures` folder.
 

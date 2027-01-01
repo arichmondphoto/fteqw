@@ -53,7 +53,15 @@ It runs last, so it beats both your saved settings and any preset, every time yo
 
 ## Mods
 
-A mod's folder can have its own `config.cfg`, `fte.cfg` and `autoexec.cfg`. If it does, those are used instead of the ones in `id1` while you play that mod.
+Most large mods keep their own settings. What you change while playing one is saved in the mod's own `fte.cfg`, separate from Quake's.
+
+- **The first time you play a mod,** it usually starts with a copy of your Quake settings. One that brings its own `default.cfg`, such as *Scourge of Armagon*, starts with the default settings instead.
+- **After that, the two are separate.** If you change something in Quake, such as choosing the **qhd** preset or a new mouse speed, and then switch to *Arcane Dimensions*, you need to change it there too. It's the same the other way round.
+- **Some mods share Quake's settings.** If a mod has no config files of its own, such as *Dimension of the Machine* and *Dimension of the Past*, changes you make in it are saved for Quake as well.
+
+To copy all of your settings and keys to a mod, use `cfg_save mysetup` in Quake, switch to the mod, then use `cfg_load mysetup`.
+
+An `autoexec.cfg` in `id1` also runs in mods, unless the mod has its own. That makes it a good place for settings you want everywhere.
 
 ## Servers
 
