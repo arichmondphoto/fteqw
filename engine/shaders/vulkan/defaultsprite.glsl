@@ -29,5 +29,6 @@ void main ()
 	if (arg_MASK!=0.0 && col.a < float(arg_MASK))
 		discard;
 	gl_FragColor = fog4blend(col * vc * e_colourident);
+	gl_FragColor = vec4(max(gl_FragColor.rgb, 0.0), clamp(gl_FragColor.a, 0.0, 1.0));	//particles can fade to below black. with vid_hdr nothing else stops that from taking light away.
 }
 #endif

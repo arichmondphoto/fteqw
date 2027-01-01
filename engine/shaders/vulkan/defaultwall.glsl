@@ -227,5 +227,8 @@ void main ()
 #ifdef FOG
 	gl_FragColor = fog4(gl_FragColor);
 #endif
+#ifdef LIGHTSTYLED
+	gl_FragColor.rgb = max(gl_FragColor.rgb, 0.0);	//the bumpmapping above can go negative. with vid_hdr it'd then swallow any lights that get added.
+#endif
 }
 #endif

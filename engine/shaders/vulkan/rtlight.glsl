@@ -313,7 +313,7 @@ void main ()
 		/*filter the colour by the spotlight. discard anything behind the light so we don't get a mirror image*/
 		if (vtexprojcoord.w < 0.0) discard;
 		vec2 spot = ((vtexprojcoord.st)/vtexprojcoord.w);
-		colorscale*=1.0-(dot(spot,spot));
+		colorscale*=max(1.0-dot(spot,spot), 0.0);	//(below 0 is outside the cone. that'd take light away with vid_hdr, as there's nothing to clamp it)
 	}
 
 #ifdef RAY_QUERY
