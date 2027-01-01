@@ -2,10 +2,11 @@ name: wiki
 
 # publishes the manual to https://github.com/arichmondphoto/fteqw/wiki
 # the guides come from the manual folder. the settings and commands pages are made from the game's code.
-# only experimental does this, as the manual follows the newest build. edit the guides here, not on the wiki: these replace them.
+# it's always made from master, so that changes which are only on experimental stay out of it until they're pushed there.
+# (pushing to experimental runs this too, but still publishes master's manual.) edit the guides here, not on the wiki: these replace them.
 on:
   push:
-    branches: [ experimental ]
+    branches: [ master, experimental ]
     paths:
       - 'manual/**'
       - 'tools/manual/**'
@@ -28,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: master
 
       - name: Publish the manual
         env:
@@ -35,6 +38,7 @@ jobs:
         run: |
           set -e
           git clone -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.wiki.git" "$RUNNER_TEMP/wiki"
+          SHA="$(git rev-parse --short=7 HEAD)"
           cp manual/*.md "$RUNNER_TEMP/wiki/"
           python3 tools/manual/make_index.py "$RUNNER_TEMP/wiki"
           cd "$RUNNER_TEMP/wiki"
@@ -45,5 +49,5 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "Update from ${GITHUB_SHA::7}"
+          git commit -qm "Update from $SHA"
           git push -q

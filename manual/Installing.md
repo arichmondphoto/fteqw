@@ -45,6 +45,8 @@ On a Mac, both folders are inside the app, in `Contents/Resources`. If the game'
 - **Linux:** `~/.local/share/fte`
 - **Windows:** your Saved Games folder
 
+On a Mac or Linux, if that folder already exists, the game uses it even when its own folder can be written to.
+
 ## Updating the game
 
 - **Linux and Windows:** unzip the new release over the old one.
