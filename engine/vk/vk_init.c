@@ -4440,6 +4440,7 @@ static int VK_Pace_Pick(vkpace_t *p, const double *times, int count)
 }
 //VSYNC_MATCHED: as VSYNC_FAST, but also makes the game draw a whole number of frames for each refresh, in step with the screen.
 //otherwise some refreshes get more frames than others, which makes movement uneven unless there are lots of them.
+#define PACE_TOOBAD 24	//about this many refreshes of trouble (it's 3 for each bad one, less the good ones) is enough to give up on a rate.
 #define PACE_FREERUN 5	//frames per refresh. if there's no limit and it manages this many then it doesn't matter, so let it.
 typedef struct
 {
@@ -4448,8 +4449,8 @@ typedef struct
 	int recent;			//how many of the last few were bad (fades)
 	unsigned int frames;	//the game's frame count at the start of that.
 	double idle, starttime;	//and how long it'd spent waiting for its next frame.
-	qboolean probing;	//trying one more than we know to be okay
-	double nextprobe, probegap;
+	double nextprobe, probegap, raised;
+	int slow;			//how many seconds in a row it's not managed it
 	double offset;		//how far behind the refresh the frames are that we show
 	double nextcloser, closergap;	//when to try showing newer ones again
 	double wentcloser;
@@ -4459,6 +4460,18 @@ static void VK_Match_Restart(vkmatch_t *m)
 {
 	m->refreshes = 0;
 	m->recent = 0;
+}
+//goes down by one. tries again soon, unless we've only just tried.
+static void VK_Match_Lower(vkmatch_t *m, double now)
+{
+	m->lock--;	//(0 will measure it again)
+	if (now - m->raised < 15)
+		m->probegap = min(m->probegap*2, 64);
+	else
+		m->probegap = 1;
+	m->nextprobe = now + m->probegap;
+	m->slow = 0;
+	VK_Match_Restart(m);
 }
 //once per refresh. frames and idle are the game's running totals, limit is the most frames per refresh that we're allowed (0 for no limit).
 static void VK_Match_Refresh(vkmatch_t *m, double now, unsigned int frames, double idle, qboolean bad, int limit)
@@ -4473,7 +4486,6 @@ static void VK_Match_Refresh(vkmatch_t *m, double now, unsigned int frames, doub
 	if (limit && m->lock > limit)
 	{
 		m->lock = limit;
-		m->probing = false;
 		VK_Match_Restart(m);
 	}
 	if (++m->refreshes <= 12)
@@ -4485,7 +4497,7 @@ static void VK_Match_Refresh(vkmatch_t *m, double now, unsigned int frames, doub
 		return;
 	}
 	if (bad)
-		m->recent += 3;
+		m->recent = min(m->recent+3, 60);
 	else if (m->recent)
 		m->recent--;
 	rate = (frames - m->frames) / (double)(m->refreshes-12);
@@ -4499,38 +4511,36 @@ static void VK_Match_Refresh(vkmatch_t *m, double now, unsigned int frames, doub
 			m->lock = rate*0.95;
 			if (limit && (m->lock >= limit || rate > limit*0.85))
 				m->lock = limit;	//our limit's timer tends to run a little slow.
-			m->probing = false;
+			m->raised = now;
 			m->probegap = 4;
 			m->nextprobe = now + m->probegap;
 			m->closergap = 0;	//work out the offset again.
 		}
 		VK_Match_Restart(m);
 	}
-	else if (m->recent >= 12 || (m->refreshes >= 12+60 && rate < m->lock*0.95))
-	{	//can't keep up.
-		m->lock--;	//(0 will measure it again)
-		if (m->probing)
-			m->probegap = min(m->probegap*2, 256);
-		m->probing = false;
-		m->nextprobe = now + m->probegap;
-		VK_Match_Restart(m);
-	}
+	else if (m->recent >= PACE_TOOBAD)
+		VK_Match_Lower(m, now);	//really can't keep up. (but ride out short bursts, as changing is more obvious than those are)
 	else if (m->refreshes >= 12+60)
 	{
-		if (m->probing)
-		{	//that worked
-			m->probing = false;
-			m->probegap = 4;
+		if (rate >= m->lock*0.95)
+			m->slow = 0;
+		else if (++m->slow >= 2 || rate < m->lock*0.75)
+		{
+			VK_Match_Lower(m, now);
+			return;
 		}
 		spare = (idle - m->idle) / (now - m->starttime);
 		if (now > m->nextprobe && (!limit || m->lock < limit) && spare > 1.2/(m->lock+1))
 		{	//seems to have the time for another.
 			if (!limit && m->lock+1 >= PACE_FREERUN)
+			{
 				m->lock = 0;
+				m->raised = now;
+			}
 			else
 			{
 				m->lock++;
-				m->probing = true;
+				m->raised = now;
 			}
 		}
 		VK_Match_Restart(m);

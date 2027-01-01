@@ -97,3 +97,8 @@
 	{"defaultwall", 0x8, 0x410000, 0x2020},
 	{"defaultskin", 0x8, 0x410012, 0x2020},
 	{"altwater#TRACE#SCREEN#FRESNEL_MIN=0.05#FRESNEL_EXP=3.0#FRESNEL_RANGE=0.9#STRENGTH_REFR=0.025#STRENGTH_REFL=0.04#TINT_REFR=0.95,1.0,0.95#TINT_REFL=0.7,0.8,0.7#ALPHA=0.2", 0x8, 0x400065, 0x20},
+	{"defaultsprite", 0x48, 0x4000a1, 0x20},
+	{"defaultsprite", 0x50, 0x4000a1, 0x20},
+	{"altwater_lava#LINEAR=1", 0x10, 0x410000, 0x20},
+	{"rtlight#PCF=1#SPOT=0#CUBE=0", 0x10, 0x400022, 0x21},
+	{"defaultsprite", 0x48, 0x400025, 0x0},
