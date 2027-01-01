@@ -4,14 +4,14 @@
 
 | Preset | What it's for |
 |---|---|
-| **qhd** | The full high-definition look. For use with the [QHD packs](QHD-and-Updates) only. |
+| **QHD (for QHD Packs)** | The full high-definition look. For use with the [QHD packs](QHD-and-Updates) only. |
 | **simple** | No textures. The plainest and fastest. |
 | **fast** | Steady frame rates for deathmatch, without full-screen effects. |
 | **spasm** | Looks like common NetQuake engines. |
 | **vanilla** | Looks like the original 1996 game. |
 | **normal** | A tidied-up but faithful look. |
-| **nice** | Better lighting and effects, still playable. |
-| **realtime** | Everything on. Slow. |
+
+Two older presets, `nice` and `realtime`, aren't in the menu any more, but still work from the console, as in `fps_preset nice`. To choose any preset from the console, use its name. For QHD, that's `fps_preset qhd`.
 
 ## The QHD preset
 

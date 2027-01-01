@@ -63,3 +63,10 @@ To see through water, the original maps need the Vispatches pack.
 ## Brightness
 
 Use **Gamma**, **Contrast** and **Brightness** in **Video Options**. In the console they're `gamma`, `contrast` and `brightness`.
+
+## Auto exposure
+
+`r_hdr_irisadaptation 1` makes the whole picture brighter in dark places and darker in bright ones, like your eyes adjusting. It came with FTEQW, is off by default, and can only be turned on from the console.
+
+- It works on any screen, and isn't the same as [HDR](Renderers#hdr), which lets bright things be brighter than white. Leave it off when you use HDR, as it changes how bright everything is.
+- It goes by the light where you are, not by what you're looking at. Monsters, items and your weapon don't change along with the walls.

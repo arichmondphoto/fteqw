@@ -1648,11 +1648,7 @@ static void M_Menu_Preset_Predraw(emenu_t *menu)
 	qboolean filtering = false;
 	extern cvar_t cfg_save_auto;
 
-#ifdef RTLIGHTS
-	preset = 6-preset;
-#else
-	preset = 5-preset;
-#endif
+	preset = 4-preset;	//counted up from the bottom one (normal). nice and realtime aren't listed, so nothing's highlighted for those.
 
 	for (op = menu->options; op; op = op->common.next)
 	{
@@ -1717,36 +1713,16 @@ void M_Menu_Preset_f (void)
 	extern cvar_t cfg_save_auto;
 	emenu_t *menu;
 	int y;
-	menuoption_t *presetoption[7], *qhdoption = NULL;
-	extern cvar_t r_nolerp, r_loadlits;
+	menuoption_t *presetoption[PRESET_NUM] = {NULL}, *qhdoption = NULL;
+	extern cvar_t r_nolerp;
 #ifdef HAVE_SERVER
 	extern cvar_t sv_nqplayerphysics;
 #endif
-#if defined(RTLIGHTS) && (defined(GLQUAKE) || defined(VKQUAKE))
-	extern cvar_t r_bloom, r_shadow_realtime_world_importlightentitiesfrommap;
-#endif
-
-	static const char *deluxeopts[] = {
-		"Off",
-		"Auto",
-		"Force",
-		NULL
-	};
-	static const char *litopts[] = {
-		"Off",
-		"Auto",
-		NULL
-	};
-	static const char *litvals[] = {
-		"1",
-		"3",
-		NULL
-	};
 	menubulk_t bulk[] =
 	{
 		MB_REDTEXT("Please Choose Preset", true),
 		MB_TEXT("^Ue080^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue081^Ue082", true),
-		MB_CONSOLECMDRETURN("^7qhd (needs QHD packs)",	"fps_preset qhd\n",			"The full QHD look. For use with the QHD packages only: install them from Updates and Packages first. Uses "PLATFORM_RENDERERNAME". Also sets things like mouse speed and sound levels.", qhdoption),
+		MB_CONSOLECMDRETURN("^7QHD (for QHD Packs)",	"fps_preset qhd\n",			"The full QHD look. For use with the QHD packages only: install them from Updates and Packages first. Uses "PLATFORM_RENDERERNAME". Also sets things like mouse speed and sound levels.", qhdoption),
 		MB_CONSOLECMDRETURN("^7simple  (untextured)",	"fps_preset 286\n",			"Lacks textures, particles, pretty much everything.", presetoption[0]),
 			MB_CHECKBOXCVAR("anim snapping", r_nolerp, 0),
 		MB_CONSOLECMDRETURN("^7fast (qw deathmatch)",	"fps_preset fast\n",		"Fullscreen effects off to give consistant framerates", presetoption[1]),
@@ -1760,14 +1736,7 @@ void M_Menu_Preset_f (void)
 			MB_CHECKBOXCVAR("model swimming", gl_affinemodels, 0),
 #endif
 		MB_CONSOLECMDRETURN("^7normal    (faithful)",	"fps_preset normal\n",		"An updated but still faithful appearance, using content replacements where applicable", presetoption[4]),
-		MB_CONSOLECMDRETURN("^7nice       (dynamic)",	"fps_preset nice\n",		"For people who like nice things, but still want to actually play", presetoption[5]),
-			MB_COMBOCVAR("rgb lighting", r_loadlits, litopts, litvals, NULL),
-			MB_COMBOCVAR("deluxemaps", r_deluxemapping_cvar, deluxeopts, NULL, NULL),
-#if defined(RTLIGHTS) && (defined(GLQUAKE) || defined(VKQUAKE))
-		MB_CONSOLECMDRETURN("^7realtime    (all on)",	"fps_preset realtime\n",	"For people who value pretty over fast/smooth. Not viable for deathmatch.", presetoption[6]),
-			MB_CHECKBOXCVAR("bloom", r_bloom, 1),
-			MB_CHECKBOXCVAR("force rtlights", r_shadow_realtime_world_importlightentitiesfrommap, 1),
-#endif
+		//nice and realtime still work from the console (fps_preset), but aren't offered here.
 		MB_SPACING(16),
 		MB_CHECKBOXCVARTIP("Auto-save Settings", cfg_save_auto, 1, "If this is disabled, you will need to explicitly save your settings."),
 #if defined(WEBCLIENT) && defined(PACKAGEMANAGER)
@@ -2060,7 +2029,7 @@ void M_Menu_Render_f (void)
 	static const char *aavalues[] = {"0", "1", "2", NULL};
 	static const char *upscaleopts[] = {"Plain", "FSR 1", NULL};
 	static const char *upscalevalues[] = {"0", "1", NULL};
-	extern cvar_t r_novis, cl_item_bobbing, r_waterwarp, r_nolerp, r_noframegrouplerp, r_fastsky, gl_nocolors, gl_lerpimages, r_wateralpha, r_drawviewmodel, gl_cshiftenabled, r_hdr_irisadaptation, scr_logcenterprint, r_fxaa, r_graphics;
+	extern cvar_t r_novis, cl_item_bobbing, r_waterwarp, r_nolerp, r_noframegrouplerp, r_fastsky, gl_nocolors, gl_lerpimages, r_wateralpha, r_drawviewmodel, gl_cshiftenabled, scr_logcenterprint, r_fxaa, r_graphics;
 #if defined(GLQUAKE) || defined(VKQUAKE)
 	extern cvar_t r_bloom, r_bloom_size;
 #endif
@@ -2095,7 +2064,6 @@ void M_Menu_Render_f (void)
 		MB_SLIDER("Bloom", r_bloom, 0, 2, 0.1, "How strongly bright things like flames, lamps and lava glow. 0 is off."),
 		MB_SLIDER("  Bloom Size", r_bloom_size, 1, 16, 1, "How far the glow spreads."),
 #endif
-		MB_CHECKBOXCVARTIP("Auto Exposure", r_hdr_irisadaptation, 0, "Adjust scene brightness to compensate for lighting levels, like your eyes do. (HDR screens are in Video Options.)"),
 		MB_END()
 	};
 	menu = M_Options_Title(&y, 0);
