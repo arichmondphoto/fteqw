@@ -5255,36 +5255,186 @@ FS_ReloadPackFiles
 Called when the client has downloaded a new pak/pk3 file
 */
 #ifdef HAVE_CLIENT
-static qboolean fs_modoriginals;	//the active mod has its own maps, but no HD pack.
+static qboolean fs_modoriginals;	//the active mod's maps have textures of their own, but there's no HD pack for it.
 static qboolean fs_modhud;		//...and its own status bar pictures.
+//true if this is part of Quake itself, rather than a mod.
+//SPF_BASEPATH can't tell: the mission packs and some mods are also games of their own, and then their folders have it too.
+static qboolean FS_IsQuakesOwnPath(searchpath_t *search)
+{
+	static const char *const own[] = {"id1", "qw", "fte"};
+	size_t i, l = strcspn(search->purepath, "/");
+	if (!search->purepath[l] && !(search->flags & SPF_ISDIR))
+		return true;	//a package that isn't in any game's folder
+	for (i = 0; i < countof(own); i++)
+		if (l == strlen(own[i]) && !Q_strncasecmp(search->purepath, own[i], l))
+			return true;
+	return !l;
+}
+typedef struct
+{
+	char name[16];
+	unsigned int width, height, crc;
+} fs_maptexture_t;
+static fs_maptexture_t *fs_quaketextures;	//every texture in the maps in id1's pak files.
+static size_t fs_numquaketextures, fs_maxquaketextures;
+static unsigned int fs_quaketexturesfrom;	//which pak files they came from.
+
+static fs_maptexture_t *FS_FindQuakeTexture(const fs_maptexture_t *tex)
+{
+	size_t i;
+	for (i = 0; i < fs_numquaketextures; i++)
+	{
+		if (fs_quaketextures[i].crc == tex->crc && fs_quaketextures[i].width == tex->width && fs_quaketextures[i].height == tex->height && !Q_strcasecmp(fs_quaketextures[i].name, tex->name))
+			return &fs_quaketextures[i];
+	}
+	return NULL;
+}
+//Calls func for each texture in a map, until it returns false. Returns false if it did, or if this isn't a Quake map.
+static qboolean FS_ForEachMapTexture(searchpathfuncs_t *spath, const char *fname, qboolean (*func)(const fs_maptexture_t *tex))
+{
+	static const char *const unseen[] = {"clip", "trigger", "skip", "hint", "hintskip", "origin"};
+	flocation_t loc;
+	vfsfile_t *f;
+	int header[1+(LUMP_TEXTURES+1)*2];
+	unsigned int ofs, len, count, i, j, mt, pix;
+	size_t size;
+	qbyte *lump;
+	miptex_t mip;
+	fs_maptexture_t tex;
+	qboolean okay = false;
+
+	memset(&loc, 0, sizeof(loc));
+	if (!spath->FindFile(spath, &loc, fname, NULL))
+		return true;
+	f = spath->OpenVFS(spath, &loc, "rb");
+	if (!f)
+		return true;
+	if (VFS_READ(f, header, sizeof(header)) == sizeof(header) && (!memcmp(header, BSPVERSION) || !memcmp(header, BSPVERSION_LONG1) || !memcmp(header, BSPVERSION_LONG2)))
+	{
+		ofs = LittleLong(header[1+LUMP_TEXTURES*2]);
+		len = LittleLong(header[2+LUMP_TEXTURES*2]);
+		if (len < 4)
+			okay = true;	//no textures at all
+		else if (ofs < VFS_GETLEN(f) && len <= VFS_GETLEN(f)-ofs && (lump = BZF_Malloc(len)))
+		{
+			if (VFS_SEEK(f, ofs) && VFS_READ(f, lump, len) == len)
+			{
+				okay = true;
+				memcpy(&count, lump, 4);
+				count = LittleLong(count);
+				if (count > (len-4)/4)
+					count = (len-4)/4;
+				for (i = 0; i < count && okay; i++)
+				{
+					memcpy(&mt, lump+4+i*4, 4);
+					mt = LittleLong(mt);
+					if (mt > len || len-mt < sizeof(mip))
+						continue;	//missing
+					memcpy(&mip, lump+mt, sizeof(mip));
+					memset(&tex, 0, sizeof(tex));
+					Q_strncpyz(tex.name, mip.name, sizeof(tex.name));
+					for (j = 0; j < countof(unseen); j++)
+						if (!Q_strcasecmp(tex.name, unseen[j]))
+							break;
+					if (!*tex.name || j < countof(unseen))
+						continue;
+					tex.width = LittleLong(mip.width);
+					tex.height = LittleLong(mip.height);
+					pix = LittleLong(mip.offsets[0]);
+					size = (size_t)tex.width*tex.height;
+					if (pix && tex.width <= 65536 && tex.height <= 65536 && pix <= len-mt && size <= len-mt-pix)
+						tex.crc = CalcHashInt(&hash_md4, lump+mt+pix, size);
+					okay = func(&tex);
+				}
+			}
+			BZ_Free(lump);
+		}
+	}
+	VFS_CLOSE(f);
+	return okay;
+}
+static qboolean FS_AddQuakeTexture(const fs_maptexture_t *tex)
+{
+	if (!FS_FindQuakeTexture(tex))
+	{
+		if (fs_numquaketextures == fs_maxquaketextures)
+			Z_ReallocElements((void**)&fs_quaketextures, &fs_maxquaketextures, fs_maxquaketextures+256, sizeof(*fs_quaketextures));
+		fs_quaketextures[fs_numquaketextures++] = *tex;
+	}
+	return true;
+}
+static qboolean FS_IsQuakeTexture(const fs_maptexture_t *tex)
+{
+	return !!FS_FindQuakeTexture(tex);
+}
+static int QDECL FS_FoundQuakeMap(const char *fname, qofs_t fsize, time_t mtime, void *parm, searchpathfuncs_t *spath)
+{
+	FS_ForEachMapTexture(spath, fname, FS_AddQuakeTexture);
+	return true;
+}
 static int QDECL FS_FoundModMap(const char *fname, qofs_t fsize, time_t mtime, void *parm, searchpathfuncs_t *spath)
 {
 	if (!Q_strncasecmp(COM_SkipPath(fname), "b_", 2))
 		return true;	//ammo and health boxes, not a real map.
+	if (FS_ForEachMapTexture(spath, fname, FS_IsQuakeTexture))
+		return true;
 	*(qboolean*)parm = true;
 	return false;	//one is enough
 }
+static void FS_ListQuakeTextures(void)
+{
+	searchpath_t *s;
+	int pass;
+	unsigned int from = 0;
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (s = com_searchpaths; s; s = s->next)
+		{
+			if (!(s->flags & SPF_COPYPROTECTED) || Q_strncasecmp(s->purepath, "id1/", 4))
+				continue;
+			if (pass)
+				s->handle->EnumerateFiles(s->handle, "maps/*.bsp", FS_FoundQuakeMap, NULL);
+			else
+				from = from*31 + CalcHashInt(&hash_md4, s->logicalpath, strlen(s->logicalpath)) + 1;
+		}
+		if (from == fs_quaketexturesfrom)
+			return;	//already know them
+		if (!pass)
+			fs_numquaketextures = 0;
+	}
+	fs_quaketexturesfrom = from;
+}
 //Works out whether the HD textures from id1 fit the active mod.
-//A mod with its own maps uses many textures that only it has, and may reuse Quake's names for other pictures. With only Quake's HD
-//textures it'd show a mix of both kinds (some of them wrong), so it gets the originals for everything until it has an HD pack too.
+//Many mods' maps use textures that only they have, and may reuse Quake's names for other pictures. With only Quake's HD
+//textures they'd show a mix of both kinds (some of them wrong), so those get the originals for everything until there's an HD pack for them too.
 //Only a package named after the mod counts as its HD pack. Plenty of mods come with a few pictures of their own (waterfalls, vines), which
 //are always used, but say nothing about the rest of its textures.
-//Mods without any maps are played on Quake's, so those are left alone.
+//Mods whose maps only use Quake's own textures are fine with Quake's HD ones. So are those without any maps, as they're played on Quake's.
 static void FS_CheckModTextures(void)
 {
 	searchpath_t *search, *p;
 	flocation_t loc;
 	char mod[MAX_QPATH], name[MAX_QPATH];
 	size_t ml, nl;
-	qboolean hasmaps = false, hud = false, was = fs_modoriginals;
+	qboolean owntextures = false, hud = false, was = fs_modoriginals;
 
 	fs_modoriginals = fs_modhud = false;
+	for (p = com_searchpaths; p && Q_strcasecmp(p->purepath, "id1"); p = p->next)
+		;
+	if (!p)
+		return;	//some other game, without any of Quake's files
+	for (p = com_searchpaths; p; p = p->next)
+		if (!(p->flags & (SPF_SERVER|SPF_TEMPORARY|SPF_PRIVATE)) && !FS_IsQuakesOwnPath(p))
+			break;
+	if (!p)
+		return;	//just Quake
+	FS_ListQuakeTextures();
 	for (search = com_searchpaths; search; search = search->next)
 	{
-		if (search->flags & (SPF_BASEPATH|SPF_SERVER|SPF_TEMPORARY|SPF_PRIVATE))
+		if ((search->flags & (SPF_SERVER|SPF_TEMPORARY|SPF_PRIVATE)) || FS_IsQuakesOwnPath(search))
 			continue;
-		search->handle->EnumerateFiles(search->handle, "maps/*.bsp", FS_FoundModMap, &hasmaps);
-		if (hasmaps)
+		search->handle->EnumerateFiles(search->handle, "maps/*.bsp", FS_FoundModMap, &owntextures);
+		if (owntextures)
 			break;
 	}
 	if (!search)
@@ -5301,7 +5451,7 @@ static void FS_CheckModTextures(void)
 		nl = strlen(name);
 		if (!(p->flags & SPF_ISDIR) && nl > ml+1 && name[nl-ml-1] == '_' && !Q_strcasecmp(name+nl-ml, mod))
 			return;
-		if (!(p->flags & SPF_BASEPATH))
+		if (!FS_IsQuakesOwnPath(p))
 			hud |= !!p->handle->FindFile(p->handle, &loc, "gfx.wad", NULL);
 	}
 	fs_modoriginals = true;
@@ -5314,7 +5464,7 @@ qboolean FS_IsUnwantedReplacement(const char *ident, const char *fname, flocatio
 {
 	size_t lumpsize;
 	qbyte lumptype;
-	if (!fs_modoriginals || !loc->search || !(loc->search->flags & SPF_BASEPATH))
+	if (!fs_modoriginals || !loc->search || !FS_IsQuakesOwnPath(loc->search))
 		return false;
 	if (!Q_strncasecmp(fname, "dds/", 4))
 		fname += 4;
