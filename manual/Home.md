@@ -8,7 +8,7 @@ FTE-Forked is a fork of the FTE Quake engine for macOS, Linux and Windows. This 
 - [Graphics presets](Graphics-Presets)
 
 **Graphics**
-- [Renderers and present skipping](Renderers)
+- [Renderers, HDR and VSync](Renderers)
 - [Lighting](Lighting)
 - [Fog](Fog)
 - [Performance](Performance)

@@ -32,6 +32,10 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 - Smoother shading on Quake's original models
 - SMAA anti-aliasing, which smooths edges and keeps textures sharp
 
+**HDR10** (Vulkan and Metal)
+- On an HDR screen, fire, lamps and glows can be brighter than white, with detail that's otherwise lost
+- A faster 11-bit mode and a smoother 16-bit one. It's off until you [turn it on](https://github.com/arichmondphoto/fteqw/wiki/Renderers#hdr).
+
 **Water, slime and lava** (every renderer)
 - Reflective water that you can see through, which no longer draws the whole scene again
 - Thick, slow slime
@@ -67,7 +71,7 @@ You need `pak0.pak` and `pak1.pak` from your own copy of Quake (Steam, GOG or CD
 
 **On a Mac,** allow the app before you add the pak files, or macOS will say it's damaged. The [install guide](https://github.com/arichmondphoto/fteqw/wiki/Installing) has the steps for each system.
 
-For the look in the picture, open **Options > Updates and Packages** and install the QHD packs, then choose **Options > Graphics Presets > qhd**.
+For the look in the picture, open **Options > Updates and Packages** and install the QHD packs, then choose **Options > Graphics Presets > QHD (for QHD Packs)**.
 
 ## Problems and suggestions
 

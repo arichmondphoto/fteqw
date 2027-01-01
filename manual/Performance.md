@@ -10,6 +10,7 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 | Turn off lit fog | `r_fog_lit 0`, or `r_fog_lit_dlights 0` to drop only the moving lights |
 | Turn off ambient occlusion | `r_ssao 0` |
 | Turn off bloom | `r_bloom 0` |
+| Turn off HDR, or use HDR10 (Performance) | **Video Options > HDR**. If you keep it on, [set a frame limit](Renderers#hdr). |
 | Lower anisotropy | **Texture Options > Anisotropy**, such as 4x |
 | Leave **Disable VIS** off | It draws the whole map. Use the Vispatches pack for see-through water instead. |
 

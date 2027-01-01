@@ -47,4 +47,8 @@ Graphics presets
 Options > Graphics Presets has ready-made looks. The QHD preset is for use with the QHD packages only,
 so install those from the Updates menu first.
 
+HDR screens
+-----------
+On a screen with HDR turned on, choose it in Options > Video Options > HDR. It needs Vulkan, and is off until you do.
+
 Source and changes: https://github.com/arichmondphoto/fteqw (see FORK-CHANGES.md)

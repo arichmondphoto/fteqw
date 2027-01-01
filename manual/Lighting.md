@@ -60,6 +60,10 @@ To see through water, the original maps need the Vispatches pack.
 
 `r_shadow_realtime_dlight 1` lights walls properly from rockets and muzzle flashes, and `r_shadow_realtime_dlight_shadows 1` gives those lights shadows.
 
+## Power-up tints
+
+The screen takes on a light tint while you have Quad Damage, the Pentagram, the Biosuit or the Ring of Shadows. Each has its own strength: `v_quadcshift`, `v_pentcshift`, `v_suitcshift` and `v_ringcshift`. They're 0.25 by default. 1 is Quake's original strength, and 0 turns the tint off.
+
 ## Brightness
 
 Use **Gamma**, **Contrast** and **Brightness** in **Video Options**. In the console they're `gamma`, `contrast` and `brightness`.

@@ -20,4 +20,6 @@ folders out of the old one. Do steps 1 and 2 with the new app, then copy their c
 Options > Graphics Presets has ready-made looks. The QHD preset is for use with the QHD packages only,
 so install those from the Updates menu first.
 
+On a screen with HDR turned on, choose it in Options > Video Options > HDR. It needs Metal or Vulkan, and is off until you do.
+
 The Updates menu offers the QHD high-definition packs: https://github.com/arichmondphoto/qhd/releases
