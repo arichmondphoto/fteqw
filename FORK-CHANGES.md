@@ -76,7 +76,7 @@ The short version; each item is described in its section below.
 **macOS**
 
 37. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
-38. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and publishes them as "FTE-Forked MMDDYYYY".
+38. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and saves them as a draft release, "FTE-Forked MMDDYYYY", to publish by hand.
 39. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
 40. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
 41. **HTTPS works** through Apple's TLS.
@@ -109,7 +109,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 | `macOS-arm64` | Apple Silicon Macs, macOS 12+ | `FTE-Forked.app` with Metal (the default), Vulkan (via a bundled MoltenVK) and OpenGL, switchable in game. This is the only macOS build; the OpenGL-only one was dropped. |
 
 **Releases** *(2526668, 219a77a, e386dad)*:
-- `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and publishes a GitHub Release titled "FTE-Forked MMDDYYYY". A second release on the same day replaces the first. The notes list the commits since the previous release.
+- `.github/workflows/release.yml` runs only when started by hand (Actions > release > Run workflow). It takes a version, `MMDDYYYY`, defaulting to today in US Central time, and saves a draft GitHub Release titled "FTE-Forked MMDDYYYY", which nobody else sees until it's published from the Releases page. The draft's notes list the commits since the previous release, to be replaced with written ones. Running it again for the same version updates the draft's zips and keeps its notes. It stops if that version is already published.
 - Three zips, each with a `README.txt` explaining how to install:
   - **macOS:** `FTE-Forked.app` (Apple Silicon, with Metal, Vulkan through MoltenVK, and OpenGL).
   - **Linux 64:** `fte-forked64` (OpenGL and Vulkan), an `id1` folder for the pak files, and `install-shortcut.sh`, which adds an FTE-Forked entry and icon to the desktop's application menu for wherever the folder was unzipped.

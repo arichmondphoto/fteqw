@@ -1,6 +1,7 @@
 name: release
 
-# Builds a release of the fork: macOS, Linux 64 and Windows 64, published as a GitHub Release.
+# Builds a release of the fork: macOS, Linux 64 and Windows 64, saved as a draft GitHub Release.
+# Nobody else sees it until it's published by hand, from the Releases page, once its notes are written.
 # Only runs when started by hand (Actions > release > Run workflow, or the API). Never on push.
 on:
   workflow_dispatch:
@@ -22,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - id: v
         run: |
@@ -32,6 +35,12 @@ jobs:
             *) echo "version must be MMDDYYYY (8 digits), got '$V'"; exit 1 ;;
           esac
           echo "Release version: $V"
+          # never touch a release that's already out. (drafts say true here.)
+          DRAFT="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$V\") | .draft")"
+          if grep -qx false <<< "$DRAFT"; then
+            echo "::error::$V is already published. Use another version, or delete that release first."
+            exit 1
+          fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
   build:
@@ -163,7 +172,7 @@ jobs:
           path: out/*.zip
           if-no-files-found: error
 
-  publish:
+  draft:
     needs: [version, build]
     runs-on: ubuntu-latest
     env:
@@ -182,8 +191,8 @@ jobs:
 
       - name: Release notes
         run: |
-          # changes since the previous release (other than one being replaced), or the last 30 commits for the first one.
-          PREV="$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -vx "$VERSION" | head -n1 || true)"
+          # changes since the previous release (other than this one), or the last 30 commits for the first one.
+          PREV="$(gh release list --exclude-drafts --limit 50 --json tagName --jq '.[].tagName' | grep -vx "$VERSION" | head -n1 || true)"
           {
             echo "FTE-Forked $VERSION: macOS (Apple Silicon), Linux 64-bit and Windows 64-bit."
             echo
@@ -202,13 +211,22 @@ jobs:
           } > notes.md
           cat notes.md
 
-      - name: Publish
+      - name: Save the draft
         run: |
-          # a second release on the same day replaces the first.
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "Replacing the existing $VERSION release"
-            gh release delete "$VERSION" --yes --cleanup-tag
+          DRAFT="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$VERSION\") | .draft")"
+          if grep -qx false <<< "$DRAFT"; then
+            echo "::error::$VERSION was published while this was building, so it's been left alone."
+            exit 1
           fi
-          git push -q origin ":refs/tags/$VERSION" 2>/dev/null || true
           ls -l assets
-          gh release create "$VERSION" assets/*.zip --title "FTE-Forked $VERSION" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          # a tag left behind by a deleted release would be used as it is, instead of this commit.
+          git push -q origin ":refs/tags/$VERSION" 2>/dev/null || true
+          if [ -n "$DRAFT" ]; then
+            # its notes may have been written already, so only the zips and the commit change.
+            echo "Updating the existing $VERSION draft, and keeping its notes"
+            gh release edit "$VERSION" --target "$GITHUB_SHA"
+            gh release upload "$VERSION" assets/*.zip --clobber
+          else
+            gh release create "$VERSION" assets/*.zip --draft --title "FTE-Forked $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
+          echo "FTE-Forked $VERSION is saved as a draft. Edit its notes and publish it from https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
