@@ -142,10 +142,10 @@ static cvar_t	v_bonusflash			= CVARD("v_bonusflash", "1", "Controls the strength
 
 cvar_t  v_contentblend			= CVARFD("v_contentblend", "1", CVAR_ARCHIVE, "Controls the strength of underwater color tints (gl_polyblend must be enabled).");
 static cvar_t	v_damagecshift			= CVARD("v_damagecshift", "1", "Controls the strength of damage-taken color tints (gl_polyblend must be enabled).");
-static cvar_t	v_quadcshift			= CVARD("v_quadcshift", "1", "Controls the strength of quad-damage color tints (gl_polyblend must be enabled).");
-static cvar_t	v_suitcshift			= CVARD("v_suitcshift", "1", "Controls the strength of envirosuit color tints (gl_polyblend must be enabled).");
-static cvar_t	v_ringcshift			= CVARD("v_ringcshift", "1", "Controls the strength of ring-of-invisibility color tints (gl_polyblend must be enabled).");
-static cvar_t	v_pentcshift			= CVARD("v_pentcshift", "1", "Controls the strength of pentagram-of-protection color tints (gl_polyblend must be enabled).");
+static cvar_t	v_quadcshift			= CVARFD("v_quadcshift", "0.25", CVAR_ARCHIVE, "Controls the strength of quad-damage color tints. 1 is Quake's original strength (gl_polyblend must be enabled).");
+static cvar_t	v_suitcshift			= CVARFD("v_suitcshift", "0.25", CVAR_ARCHIVE, "Controls the strength of envirosuit color tints. 1 is Quake's original strength (gl_polyblend must be enabled).");
+static cvar_t	v_ringcshift			= CVARFD("v_ringcshift", "0.25", CVAR_ARCHIVE, "Controls the strength of ring-of-invisibility color tints. 1 is Quake's original strength (gl_polyblend must be enabled).");
+static cvar_t	v_pentcshift			= CVARFD("v_pentcshift", "0.25", CVAR_ARCHIVE, "Controls the strength of pentagram-of-protection color tints. 1 is Quake's original strength (gl_polyblend must be enabled).");
 static cvar_t	v_gunkick				= CVARD("v_gunkick", "0", "Controls the strength of view angle changes when firing weapons.");
 cvar_t	v_gunkick_q2			= CVARD("v_gunkick_q2", "1", "Controls the strength of view angle changes when firing weapons (in Quake2).");
 static cvar_t	v_viewmodel_quake		= CVARD("r_viewmodel_quake", "0", "Controls whether to use weird viewmodel movements from vanilla quake.");	//name comes from MarkV.
