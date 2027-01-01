@@ -65,6 +65,20 @@ On a screen that can show HDR, lights, fire and glows can be brighter than ordin
 
 Screenshots and videos recorded by the game are in normal color, so they look right everywhere.
 
+### HDR Color
+
+Makes ordinary textures use more of what an HDR screen can show. It works with the original textures, the QHD packs and mods, and is off until you turn it on. Find it under **Options > Video Options > HDR**, once HDR is on.
+
+| Setting | Menu name | What it does | Default |
+|---|---|---|---|
+| `vid_hdr_color` | HDR Color | 0 is off, 1 is only on maps with HD textures, 2 is all textures | 0 |
+| `vid_hdr_color_strength` | HDR Color Strength | Deepens strong colors, such as lava, blood and gold | 1 |
+| `vid_hdr_color_glow` | HDR Glow Strength | Makes lava, flames and lamps brighter, with a halo | 0.75 |
+
+Both strengths go from 0 to 2. HDR Glow and [Bloom](Lighting#bloom) are separate, so you can use either one alone. With both on, their halos add up.
+
+Glow uses some graphics time, and makes HDR10 (Performance) draw with 16-bit color. If the game is slow, set HDR Glow Strength to 0.
+
 ## Tearing and VSync
 
 Tearing is when the top and bottom of the screen show two different frames, split by a visible line. The **VSync** choice in the Video menu (`vid_vsync`) controls it:

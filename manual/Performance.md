@@ -11,6 +11,7 @@ Turn on **Video Options > FPS Options > Show FPS**, then try these. The biggest 
 | Turn off ambient occlusion | `r_ssao 0` |
 | Turn off bloom | `r_bloom 0` |
 | Turn off HDR, or use HDR10 (Performance) | **Video Options > HDR**. If you keep it on, [set a frame limit](Renderers#hdr). |
+| Turn off HDR Glow | `vid_hdr_color_glow 0` |
 | Lower anisotropy | **Texture Options > Anisotropy**, such as 4x |
 | Leave **Disable VIS** off | It draws the whole map. Use the Vispatches pack for see-through water instead. |
 

@@ -44,11 +44,11 @@ If you install these by hand, `qhd_hipnotic_hud.pk3` goes in `hipnotic` and `qhd
 
 ## Other mods
 
-A mod with its own maps shows either all high-definition textures or all of its originals, never a mix. Until there's an HD pack for it, it uses the originals. *Dimension of the Machine* is one of these.
+A mod with textures of its own shows either all high-definition textures or all of its originals, never a mix. Until there's an HD pack for it, it uses the originals. *Dimension of the Machine* is one of these.
 
 - The HD status bar stays on, unless the mod has its own.
 - High-resolution files that come with the mod still work.
-- Mods played on Quake's own maps, such as deathmatch mods, keep the QHD textures.
+- Mods played on Quake's own maps, such as deathmatch mods, and mods whose maps only use Quake's textures, get the QHD textures.
 - Many mods [keep their own settings](Config-Files#mods), so you may need to choose the **QHD** preset and your other settings again in each one.
 
 If you make an HD pack for a mod, end its file name with the mod's folder name, such as `mypack_mymod.pk3`.

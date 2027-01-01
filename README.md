@@ -35,6 +35,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 **HDR10** (Vulkan and Metal)
 - On an HDR screen, fire, lamps and glows can be brighter than white, with detail that's otherwise lost
 - A faster 11-bit mode and a smoother 16-bit one. It's off until you [turn it on](https://github.com/arichmondphoto/fteqw/wiki/Renderers#hdr).
+- [HDR Color](https://github.com/arichmondphoto/fteqw/wiki/Renderers#hdr-color): deeper colors and brighter lava, flames and lamps from any textures, original or QHD
 
 **Water, slime and lava** (every renderer)
 - Reflective water that you can see through, which no longer draws the whole scene again
@@ -55,7 +56,7 @@ A modern way to play the original Quake on macOS, Linux and Windows. FTE-Forked 
 
 **Easier to set up**
 - QHD high-definition packs for Quake and three of its mission packs, installed from the game's own Updates menu
-- Mods without an HD pack keep all of their original textures, instead of a mix
+- Mods with textures of their own keep all of their originals until they have an HD pack, instead of showing a mix
 - A QHD graphics preset that sets everything up in one step
 - A [manual](https://github.com/arichmondphoto/fteqw/wiki), with every setting and command explained
 

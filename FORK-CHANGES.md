@@ -66,7 +66,7 @@ The short version; each item is described in its section below.
 31. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
 32. **The console reports the real rendering size.**
 33. **FSR 1 upscaling** (`r_upscale 1`, off by default) for render scales below 1.
-34. **HDR10** (**Options > Video Options > HDR**, off by default) in Metal and Vulkan, drawn with 11-bit (Performance) or 16-bit (Quality) color.
+34. **HDR10** (**Options > Video Options > HDR**, off by default) in Metal and Vulkan, drawn with 11-bit (Performance) or 16-bit (Quality) color. **HDR Color** (off by default) deepens strong colors and makes glowing things brighter, with any textures.
 
 **Linux (Wayland and EGL)**
 
@@ -232,6 +232,17 @@ Uncaps the frame rate when the screen is the bottleneck. It's on by default on M
 - **`vid_srgb 2` was the old way to ask for HDR.** In Metal and Vulkan it now switches once to HDR10 (Quality) if the screen can show it, and otherwise acts like `vid_srgb 1`. OpenGL and Direct3D are unchanged and don't have HDR10. The console's old `hdr` preset (`fps_preset hdr`) now turns on HDR10 (Quality) and nothing else. *(1c9e88d)*
 - **Fixed along the way:** Windows never offered HDR in Vulkan, because the extension for it wasn't enabled. On Wayland desktops without HDR, `vid_srgb 2` lost the linear light blending. Video recording (`capture`) did nothing in Vulkan and Metal outside Windows. Recordings and screenshots are ordinary SDR.
 
+### HDR Color (`vid_hdr_color`)
+
+"HDR Color" in the Video menu, under HDR, off by default. It gives ordinary textures the deeper colors and brighter lights of an HDR screen, so no new texture packs are needed. It works with Quake's original textures, the QHD packs and mods, and changes as you move the sliders. *(5bd3961, b2ab2c5)*
+
+- **HD Textures** (`vid_hdr_color 1`) uses it only on maps that are showing HD textures, so maps with their original ones look as they always have. **All Textures** (`vid_hdr_color 2`) uses it everywhere.
+- **HDR Color Strength** (`vid_hdr_color_strength`, 0 to 2, normally 1) deepens strong colors, such as lava, blood and gold, beyond what ordinary textures can hold. At 1, the strongest reach the edge of what most HDR screens can show (P3). Browns, grays and skin don't change, and neither does how bright anything is. The curve was fitted to the textures of Quake and Arcane Dimensions, and checked on those of the mission packs, Dimension of the Machine and Dimension of the Past. It works on the finished picture, so colored light and fog deepen too.
+- **HDR Glow Strength** (`vid_hdr_color_glow`, 0 to 2, normally 0.75) makes lava, flames and lamps brighter, and gives them a halo.
+- **Glow and Bloom are separate.** Each has its own slider, neither changes the other, and either can be off. With both on, their halos add up. *(6e6b287, 1f11f9b, 2e17da3, 208e6af)*
+- **Cost:** with glow above 0, its halo takes about as much work as bloom does, even with bloom off. With both on they share that work. It also needs 16-bit color, so HDR10 (Performance) draws the 3D view that way while glow is on. This is from how it's built: the cost hasn't been measured.
+- **Tested** on a MacBook Air M5 (Metal) and on an HDR TV from a Radeon 780M (Vulkan). On Windows it only builds so far.
+
 ### Preparing shaders while loading (`r_precompile`)
 
 "Precompile Shaders" in the Video menu, on by default. Vulkan and Metal only. Each shader has to be built for the graphics chip before it's first used, which could cause a short hitch the first time something came into view. Now that happens while a map loads. The game comes with a list of the ones it's known to use, and saves any others that turn up in `shaders.lst` beside the game's data, for next time. `r_profile_report` counts any that still got built while playing. *(a97d981, 715af22)*
@@ -300,6 +311,7 @@ The QHD preset uses all of these, and gives teleporters the water's style (`r_te
   - A waterfall that's level with a pool joins it cleanly. *(30a165a)*
 - **Cheaper reflective water, `r_waterstyle 7`,** in OpenGL, Vulkan and Metal. It looks much like style 3, but doesn't draw the whole scene again for each reflection. It follows each reflection across the screen, and what isn't on the screen comes from pictures of the surroundings, each made of six small views. It keeps up to 12 and crossfades between them. On bigger maps new pictures replace the oldest, so an area can be taken again when you come back to it. Players, monsters, items and doors are drawn separately and mixed in, so they reflect off the screen too, and walls still hide them. Particles only reflect while they're on the screen. With multisampling in Vulkan and Metal, it uses only the pictures. The QHD preset uses it for water and teleporters. *(54697ab, 17d2cd3, efcb680)*
 - **Where see-through liquids aren't allowed,** such as on some servers, styles 3 and 7 become plain water.
+- **Maps that set their own water transparency keep your water style.** Every Scourge of Armagon and Dimension of the Past map does that, and most of Dimension of the Machine's, and it used to switch them to plain water, without reflections. The same goes for slime, lava and teleporters. Where a map asks for a fully solid liquid, it's still drawn the plain way, so that you can't see what's hidden behind it. *(af40579)*
 - **Reflective water, slime and teleporters no longer turn off a shortcut that big maps rely on** (`r_temporalscenecache`), which sorts the map's visible surfaces in the background. *(fbb9276)*
 - **The sky no longer has holes in Vulkan on big maps with a skybox** when that shortcut is on. *(fbb9276)*
 - **Flickering lights no longer cause hitches on big maps.** With that shortcut on, each flicker (10 times a second on most maps) sorted the whole visible map again, and uploaded one big rectangle of lighting. Now lights that aren't on anything nearby are ignored, only the surfaces that changed are relit, and in Vulkan and Metal only the patches that changed are uploaded. All of a flicker's patches go in one batch, as the GPU has to stop and wait around each one, and ad_tears needed hundreds. A new flicker also waits until the last one's been uploaded, so that updates can't pile up. Big updates are spread over about a twentieth of a second (Vulkan and Metal), instead of making one slow frame. The sorted lists also reach the graphics card without a separate copy, if its memory allows. *(21e6b4f, 1dca48f, 73d2a2f)*
@@ -352,10 +364,10 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
   - **Auto Update is off by default**, so the game doesn't check for new packs at startup unless you turn it on in the menu. Opening the menu loads the list, after asking the first time. *(9918403)*
   - The console no longer prints a line for every web redirect, which filled it with long GitHub download addresses at startup. They're shown with `developer 1`; failed downloads still report their errors. *(c291c08)*
   - A package that's only part of another isn't listed by itself. A mission pack's status bar graphics are downloaded and removed along with its textures, though they go in a different folder. *(dce00c3)*
-- **A mod shows either all HD textures or all of its originals, not a mix.** A mod with any maps of its own uses only original wall, water and sky textures and model skins until an HD pack for it is installed, because Quake's HD textures would cover just some of its maps, sometimes with the wrong picture.
+- **A mod shows either all HD textures or all of its originals, not a mix.** A mod whose maps have any textures of their own uses only original wall, water and sky textures and model skins until an HD pack for it is installed, because Quake's HD textures would cover just some of its maps, sometimes with the wrong picture. This includes the mission packs and other add-ons that the game can start by themselves. *(6b5a964, 36f2424)*
   - An HD pack for a mod is a package whose file name ends in the mod's folder name, such as `qhd_rogue.pk3` for `rogue`. Pictures in the mod's own `textures` folder are always used, but don't turn Quake's HD textures on. *(60e20b4)*
   - The HD status bar stays, unless the mod has its own status bar pictures (its own `gfx.wad`). HD menus, particles, sounds and fog aren't affected, and neither are the high-resolution files that the mod itself comes with.
-  - Mods without any maps, such as many deathmatch mods, are played on Quake's maps and keep the HD textures.
+  - Mods whose maps only use Quake's own textures get Quake's HD ones, and so do mods without any maps, such as many deathmatch mods. Textures are compared by their picture, not just their name. *(36f2424)*
   - Switching between Quake and such a mod reloads the video, as the loaded textures are the wrong kind. The console says when a mod uses its originals. *(6b5a964)*
 
 ## Gameplay compatibility

@@ -11,6 +11,8 @@ Makes bright things such as flames, lamps and lava glow. **Video Options > Rende
 | `r_bloom` | How strong the glow is. 0 is off. | 1 |
 | `r_bloom_size` | How far it spreads. | 15 |
 
+On an HDR screen, [HDR Glow](Renderers#hdr-color) is a separate control. Turning bloom off leaves it on.
+
 ## Ambient occlusion
 
 Darkens corners, creases and the ground around objects. **Video Options > Lighting Options > Ambient Occlusion.**
@@ -54,7 +56,7 @@ Other liquids have their own settings, `r_slimestyle`, `r_lavastyle` and `r_tele
 
 `r_lavastyle 6` makes lava's crust drift slowly, while its glowing seams heat up and cool down.
 
-To see through water, the original maps need the Vispatches pack.
+To see through water, the original maps need the Vispatches pack. Some mods' maps choose how see-through their liquids are, and keep the style you picked. Where a map wants a liquid fully solid, it's drawn the plain way.
 
 ## Flashes and moving lights
 
