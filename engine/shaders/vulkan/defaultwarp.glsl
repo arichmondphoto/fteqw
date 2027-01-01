@@ -39,7 +39,7 @@ void main ()
 	if (arg_glow)
 	{
 		float hot = max(ts.r, max(ts.g, ts.b));
-		ts *= 1.0 + e_hdrglow*sqrt(hot);
+		ts *= 1.0 + e_hdrglow*hot;
 	}
 
 	//(fog tints the surface but leaves its transparency alone: whatever's behind it has its own fog.)

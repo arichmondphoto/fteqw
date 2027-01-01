@@ -78,7 +78,7 @@ void main (void)
 
 	col = fromsrgb(col);
 	float hot = max(col.r, max(col.g, col.b));
-	col *= 1.0 + e_hdrglow*sqrt(hot);	//there can be a whole lake of it, so this favours the seams more than other glowing things do.
+	col *= 1.0 + e_hdrglow*hot;	//there can be a whole lake of it, so this favours the seams more than other glowing things do.
 
 	gl_FragColor = vec4(fog3(col), 1.0);
 }
