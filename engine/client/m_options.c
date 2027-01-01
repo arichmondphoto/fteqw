@@ -1441,11 +1441,11 @@ struct
 		"seta r_upscale_sharpness 0.8\n"
 		PLATFORM_QHD
 	},
-	{	"hdr", true,
-		"Don't let color depth stop you!",
+	{	"hdr", false,
+		"Turns on HDR10 (Quality), for screens that can show HDR. Needs Vulkan or Metal.",
 
-		"set vid_srgb 2\n"
-		"set r_hdr_irisadaptation 1\n"
+		"seta vid_hdr 2\n"
+		"vid_restart\n"
 	},
 	{	"shib", true,
 		"Performance optimisations for large/detailed maps.",
