@@ -3724,7 +3724,7 @@ void	VK_R_RenderView				(void)
 		if (r_fxaa.ival) //overlays will have problems.
 			r_refdef.flags |= RDF_ANTIALIAS;
 
-		if (R_CanBloom())
+		if (R_CanBloom() || vk.hdr.glow > 0)	//(vid_hdr_color_glow's halo is made along with bloom's)
 			r_refdef.flags |= RDF_BLOOM;
 
 		if (vid_hardwaregamma.ival == 4 && (v_gamma.value!=1||v_contrast.value!=1||v_contrastboost.value!=1||v_brightness.value!=0))
@@ -3958,7 +3958,7 @@ void	VK_R_RenderView				(void)
 				VK_R_BloomMake(&src->q_colour, glowmask);
 				r_refdef.flags &= ~RDF_BLOOM;
 				rt = VK_PostProc_Begin(rtscreen, upscale, src->width, src->height, &rect);
-				VK_R_BloomCombine(&src->q_colour, rect.x, rect.y, rect.width, rect.height);
+				VK_R_BloomCombine(&src->q_colour, glowmask, rect.x, rect.y, rect.width, rect.height);
 				VK_PostProc_End(rt, rtscreen);
 			}
 			R_PROF_END(prof_bloom);

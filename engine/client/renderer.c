@@ -343,7 +343,7 @@ cvar_t vid_hdr_color						= CVARFD ("vid_hdr_color", "0",
 cvar_t vid_hdr_color_strength				= CVARFD ("vid_hdr_color_strength", "1",
 													  CVAR_ARCHIVE, "With vid_hdr_color: how much to deepen strong colors, from 0 to 2. At 1, the strongest reach the edge of what most HDR screens can show (P3).");
 cvar_t vid_hdr_color_glow					= CVARFD ("vid_hdr_color_glow", "0.75",
-													  CVAR_ARCHIVE, "With vid_hdr_color: how much brighter to make the glowing parts of textures, such as lava, lights and windows, from 0 to 2.");
+													  CVAR_ARCHIVE, "With vid_hdr_color: how much brighter to make the glowing parts of textures, such as lava, flames and lamps, and how strong a halo they get for it, from 0 to 2. Separate from r_bloom: neither changes the other, and either can be off.");
 cvar_t vid_hdr_force						= CVARFD ("vid_hdr_force", "0",
 													  CVAR_ARCHIVE, "Lets vid_hdr turn on even if the system says that this screen isn't showing HDR.");
 cvar_t vid_wndalpha							= CVARD ("vid_wndalpha", "1", "When running windowed, specifies the window's transparency level.");

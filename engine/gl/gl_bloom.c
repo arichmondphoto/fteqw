@@ -202,14 +202,18 @@ void VK_R_BloomMake (texid_t source, qboolean glowmask)
 	}
 	VectorCopy(oldglowmod, r_worldentity.glowmod);
 }
-void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h)
+void VK_R_BloomCombine (texid_t source, qboolean glowmask, int x, int y, int w, int h)
 {
+	vec3_t oldglowmod;
+	VectorCopy(r_worldentity.glowmod, oldglowmod);
 	/*combine them onto the screen*/
 	bloomfinal->defaulttextures->base = vk_bloomtex;
 	vk.sourcecolour = source;
+	R_BloomSource(source, glowmask?1:0);
 	R2D_ScalePic(x, y, w, h, bloomfinal);
 	if (R2D_Flush)
 		R2D_Flush();
+	VectorCopy(oldglowmod, r_worldentity.glowmod);
 }
 void VK_R_BloomShutdown(void)
 {

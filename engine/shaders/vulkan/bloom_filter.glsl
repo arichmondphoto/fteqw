@@ -1,5 +1,6 @@
 !!samps 1
 !!cvar3f r_bloom_filter=.7,.7,.7
+!!cvarf r_bloom=1
 #include "sys/defs.h"
 //the start of the bloom: picks out what's bright enough to glow, and quarters the size (these reads cover 6*6 pixels, so nothing's missed).
 //(e_glowmod.st is the size of one of the source's pixels. if e_glowmod.b is set, the source's alpha says how much vid_hdr_color_glow added: see sys/glow.h)
@@ -14,11 +15,8 @@ void main ()
 }
 #endif
 #ifdef FRAGMENT_SHADER
-vec3 bright(vec4 source)
+vec3 bright(vec3 c)
 {
-	vec3 c = source.rgb;
-	if (e_glowmod.b > 0.0)	//bloom has its own strength, so that one mustn't change it.
-		c *= 1.0 - clamp((source.a - 1.0) / max(max(c.r, max(c.g, c.b)), 0.001), 0.0, 1.0);
 	c = min(c, 1.0);	//some modes keep brightness above white and some don't. this way the glow's the same size in all of them.
 	//how far the brightest channel is over the limit decides how much of the whole colour glows, so the glow is the same colour as whatever's glowing.
 	//(taking the limit off each channel instead turned orange flames' glows yellow-green.) it eases in around the limit, so things don't pop as they get brighter.
@@ -29,6 +27,18 @@ vec3 bright(vec4 source)
 	float knee = 0.5 * room;
 	float s = clamp(o + knee, 0.0, 2.0*knee);
 	return c * (max(o, s*s / (4.0*knee)) / (room * max(most, 0.001)));
+}
+vec3 bright(vec4 source)
+{
+	if (e_glowmod.b > 0.0)
+	{	//vid_hdr_color_glow has a halo of its own, and bloom has to look the same with or without it. so split them up again.
+		vec3 added = source.rgb * clamp((source.a - 1.0) / max(max(source.r, max(source.g, source.b)), 0.001), 0.0, 1.0);
+		vec3 c = source.rgb - added;
+		//at the same strength, white things' halos are a bit stronger than bloom's. less for darker ones, or a lake of lava would fog up the whole room.
+		added *= 0.75 * min(max(c.r, max(c.g, c.b)), 1.0);
+		return bright(c) * cvar_r_bloom + added;
+	}
+	return bright(source.rgb);
 }
 void main ()
 {

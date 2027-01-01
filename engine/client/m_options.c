@@ -3725,7 +3725,7 @@ void M_Menu_Video_f (void)
 			MB_SLIDER("  HDR Brightness", vid_hdr_brightness, 0.5, 2, 0.05, "How bright the picture is in HDR. At 1, white is as bright as it is in other programs."),
 			MB_COMBOCVAR("  HDR Color", vid_hdr_color, hdrcoloropts, hdrcolorvalues, "Deepens strong colors, such as lava, blood and gold, and brightens the glowing parts of textures. HD Textures leaves maps with their original textures alone."),
 			MB_SLIDER("  HDR Color Strength", vid_hdr_color_strength, 0, 2, 0.1, "How much HDR Color deepens strong colors."),
-			MB_SLIDER("  HDR Glow Strength", vid_hdr_color_glow, 0, 2, 0.1, "How much brighter HDR Color makes lava, lights and windows."),
+			MB_SLIDER("  HDR Glow Strength", vid_hdr_color_glow, 0, 2, 0.1, "How much brighter HDR Color makes lava, flames and lamps, and how strong a halo they get for it. Separate from Bloom."),
 			MB_COMBOCVAR("Gamma Mode", vid_hardwaregamma, gammamodeopts, gammamodevalues, "Controls how gamma is applied"),
 			MB_SLIDER("Gamma", v_gamma, 1.5, 0.25, -0.05, NULL),
 			MB_SLIDER("Contrast", v_contrast, 0.8, 3, 0.05, NULL),

@@ -609,7 +609,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextname, unsigned i
 void VK_Shutdown(void);
 
 void VK_R_BloomMake (texid_t source, qboolean glowmask);
-void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h);
+void VK_R_BloomCombine (texid_t source, qboolean glowmask, int x, int y, int w, int h);
 void VK_R_BloomShutdown(void);
 texid_t VK_R_SMAAWeights(texid_t source);
 shader_t *R_SMAA_BlendShader(texid_t weights);
