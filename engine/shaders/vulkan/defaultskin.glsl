@@ -136,7 +136,8 @@ void main ()
 	{
 		vec4 fb = texture2D(s_fullbright, tc);
 //		col.rgb = mix(col.rgb, fb.rgb, fb.a);
-		col.rgb += fb.rgb * fb.a;
+		fb.rgb *= fb.a;
+		col.rgb += fb.rgb * (1.0 + e_hdrglow*max(fb.r, max(fb.g, fb.b)));
 	}
 
 	gl_FragColor = fog4(col * e_colourident);

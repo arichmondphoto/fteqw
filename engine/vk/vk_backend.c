@@ -209,7 +209,7 @@ typedef struct
 	vec4_t e_lmscale[4];
 	vec3_t e_uppercolour;	float pad4;
 	vec3_t e_lowercolour;	float pad5;
-	vec3_t e_glowmod;		float pad6;
+	vec3_t e_glowmod;		float e_hdrglow;
 	vec4_t e_colourident;
 	vec4_t w_fogcolours;
 	float w_fogdensity;		float w_fogdepthbias;	vec2_t pad7;	//pad7[0] = fog grid active (w_volfogactive)
@@ -5343,7 +5343,7 @@ static void BE_RotateForEntity (const entity_t *fte_restrict e, const model_t *f
 
 	R_FetchPlayerColour(e->topcolour, cbe->e_uppercolour);		cbe->pad4 = 0;
 	R_FetchPlayerColour(e->bottomcolour, cbe->e_lowercolour);	cbe->pad5 = 0;
-	VectorCopy(e->glowmod, cbe->e_glowmod);						cbe->pad6 = 0;
+	VectorCopy(e->glowmod, cbe->e_glowmod);						cbe->e_hdrglow = vk.hdr.glow;
 	if (shaderstate.flags & BEF_FORCECOLOURMOD)
 		Vector4Copy(e->shaderRGBAf, cbe->e_colourident);
 	else

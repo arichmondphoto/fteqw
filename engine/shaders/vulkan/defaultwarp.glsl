@@ -4,6 +4,7 @@
 !!cvarb r_fog_linear=false
 !!argf alpha=0
 !!argb lit=false
+!!argb glow=false			//lava
 !!samps volfog
 !!samps diffuse lightmap
 
@@ -35,6 +36,11 @@ void main ()
 
 	if (arg_lit)
 		ts *= (texture2D(s_lightmap, lmtc) * e_lmscale).rgb;
+	if (arg_glow)
+	{
+		float hot = max(ts.r, max(ts.g, ts.b));
+		ts *= 1.0 + e_hdrglow*hot*hot;
+	}
 
 	//(fog tints the surface but leaves its transparency alone: whatever's behind it has its own fog.)
 	gl_FragColor = vec4(fog3(ts), (arg_alpha != 0.0) ? arg_alpha : cvar_r_wateralpha);

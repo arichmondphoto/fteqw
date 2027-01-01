@@ -540,6 +540,7 @@ extern struct vulkaninfo_s
 		struct vkhdrscreen_s screen;
 		qboolean forcedsrgb;		//vid_srgb was 0. the textures stay linear until vid_restart, so the screen has to as well.
 		double nextpoll;
+		float deepen, glow;			//vid_hdr_color: how much to change colours and glowing textures by, this frame. 0 if not.
 	} hdr;
 	qboolean srgbcapable;
 

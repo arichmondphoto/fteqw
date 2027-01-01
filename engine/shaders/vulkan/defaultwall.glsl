@@ -201,7 +201,10 @@ void main ()
 
 		//add on the fullbright
 		if (FULLBRIGHT)
-			gl_FragColor.rgb += texture2D(s_fullbright, tc).rgb;
+		{
+			vec3 fb = texture2D(s_fullbright, tc).rgb;
+			gl_FragColor.rgb += fb * (1.0 + e_hdrglow*max(fb.r, max(fb.g, fb.b)));	//(the brightest parts gain the most, so faint ones stay faint)
+		}
 	}
 
 	//only the texture decides where the holes are. the entity's alpha then fades what's left (eg: see-through waterfalls).

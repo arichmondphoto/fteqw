@@ -7071,7 +7071,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 					"if %g < 1\n"
 						"sort underwater\n"
 					"endif\n"
-					"fte_program defaultwarp%s\n"
+					"fte_program defaultwarp%s%s\n"
 					"{\n"
 						"map $diffuse\n"
 						"tcmod turb 0.02 0.1 0.5 0.1\n"
@@ -7082,7 +7082,7 @@ char *Shader_DefaultBSPWater(parsestate_t *ps, const char *shortname, char *buff
 					"}\n"
 					"surfaceparm hasdiffuse\n"
 				"}\n"
-				, alpha, (explicitalpha||alpha==1)?"":va("#ALPHA=%g",alpha), alpha, alpha);
+				, alpha, (explicitalpha||alpha==1)?"":va("#ALPHA=%g",alpha), (type==1&&qrenderer==QR_VULKAN)?"#GLOW=1":"", alpha, alpha);
 		return buffer;
 	case 2:	//refraction of the underwater surface, with a fresnel
 		return (

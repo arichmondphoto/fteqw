@@ -3420,7 +3420,9 @@ void M_Menu_Video_f (void)
 	static const char *srgbvalues[] = { "0", "1", "2", "-1", NULL};
 	static const char *srgbopts_vk[] = {"Non-Linear", "sRGB-Aware", "Linearised", NULL};	//these have vid_hdr instead
 	static const char *srgbvalues_vk[] = {"0", "1", "-1", NULL};
-	extern cvar_t vid_hdr, vid_hdr_brightness;
+	extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_color, vid_hdr_color_strength, vid_hdr_color_glow;
+	static const char *hdrcoloropts[] = {"Off", "HD Textures", "All Textures", NULL};
+	static const char *hdrcolorvalues[] = {"0", "1", "2", NULL};
 	static const char *hdropts[] = {"Off", "HDR10 (Performance)", "HDR10 (Quality)", NULL};
 	static const char *hdrvalues[] = {"0", "1", "2", NULL};
 	static const char *hdroffopts[] = {"Screen isn't in HDR", NULL};	//shown if it's supported, but not by this screen (or it's turned off)
@@ -3721,6 +3723,9 @@ void M_Menu_Video_f (void)
 			MB_COMBOCVAR("sRGB", vid_srgb, (qrenderer==QR_VULKAN)?srgbopts_vk:srgbopts, (qrenderer==QR_VULKAN)?srgbvalues_vk:srgbvalues, "Controls the color space to try to use."),
 			MB_COMBOCVAR("HDR", vid_hdr, (vid.hdr==VIDHDR_AVAILABLE)?hdropts:hdroffopts, (vid.hdr==VIDHDR_AVAILABLE)?hdrvalues:hdroffvalues, "Lets bright things like fire and lights be brighter than white on an HDR screen. Quality uses 16-bit color. Performance uses 11-bit color, which is faster and looks nearly the same. If it's turned off for this screen, turn it on in your system's display settings."),
 			MB_SLIDER("  HDR Brightness", vid_hdr_brightness, 0.5, 2, 0.05, "How bright the picture is in HDR. At 1, white is as bright as it is in other programs."),
+			MB_COMBOCVAR("  HDR Color", vid_hdr_color, hdrcoloropts, hdrcolorvalues, "Deepens strong colors, such as lava, blood and gold, and brightens the glowing parts of textures. HD Textures leaves maps with their original textures alone."),
+			MB_SLIDER("  Color Strength", vid_hdr_color_strength, 0, 2, 0.1, "How much HDR Color deepens strong colors."),
+			MB_SLIDER("  Glow Strength", vid_hdr_color_glow, 0, 2, 0.1, "How much brighter HDR Color makes lava, lights and windows."),
 			MB_COMBOCVAR("Gamma Mode", vid_hardwaregamma, gammamodeopts, gammamodevalues, "Controls how gamma is applied"),
 			MB_SLIDER("Gamma", v_gamma, 1.5, 0.25, -0.05, NULL),
 			MB_SLIDER("Contrast", v_contrast, 0.8, 3, 0.05, NULL),
@@ -3746,7 +3751,7 @@ void M_Menu_Video_f (void)
 		//leave hdr out if there's nothing to choose
 		for (b = bulk; b->type != mt_text || b->variant != -1; )
 		{
-			if ((b->cvar == &vid_hdr && vid.hdr == VIDHDR_UNSUPPORTED) || (b->cvar == &vid_hdr_brightness && vid.hdr != VIDHDR_AVAILABLE))
+			if ((b->cvar == &vid_hdr && vid.hdr == VIDHDR_UNSUPPORTED) || ((b->cvar == &vid_hdr_brightness || b->cvar == &vid_hdr_color || b->cvar == &vid_hdr_color_strength || b->cvar == &vid_hdr_color_glow) && vid.hdr != VIDHDR_AVAILABLE))
 				memmove(b, b+1, sizeof(*b)*(bulk+countof(bulk) - (b+1)));
 			else
 				b++;

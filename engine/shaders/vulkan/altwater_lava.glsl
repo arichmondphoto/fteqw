@@ -76,6 +76,10 @@ void main (void)
 	col *= mix(0.80, 1.12, surge);
 	col += vec3(0.25, 0.09, 0.01)*(heat*heat*heat*heat*surge);
 
-	gl_FragColor = vec4(fog3(fromsrgb(col)), 1.0);
+	col = fromsrgb(col);
+	float hot = max(col.r, max(col.g, col.b));
+	col *= 1.0 + e_hdrglow*hot*hot;	//there can be a whole lake of it, so this favours the seams more than other glowing things do.
+
+	gl_FragColor = vec4(fog3(col), 1.0);
 }
 #endif

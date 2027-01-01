@@ -93,7 +93,7 @@ static cvar_t vk_ext_astc_decode_mode			= CVARFD("vk_ext_astc_decode_mode",		"",
 #ifdef VK_KHR_ray_query
 static cvar_t vk_khr_ray_query					= CVARFD("vk_khr_ray_query",			"",	CVAR_VIDEOLATCH, "Required for the use of hardware raytraced shadows.");
 #endif
-extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_peak, vid_hdr_force, vid_hdr_curve;
+extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_peak, vid_hdr_force, vid_hdr_curve, vid_hdr_color, vid_hdr_color_strength, vid_hdr_color_glow;
 extern cvar_t vid_srgb, vid_vsync, vid_triplebuffer, r_stereo_method, vid_multisample, vid_bpp;
 
 texid_t r_blackcubeimage, r_whitecubeimage;
@@ -737,6 +737,32 @@ static VkFormat VK_HDR_SceneFormat(int mode)
 		Con_Printf("vid_hdr: this GPU can't draw with 11-bit color, using 16-bit\n");
 	}
 	return VK_FORMAT_R16G16B16A16_SFLOAT;
+}
+//whether most of this map's textures were replaced with bigger ones, rather than being the originals.
+static qboolean VK_HDR_HasHDTextures(void)
+{
+	model_t *w = cl.worldmodel;
+	int i, hd = 0, total = 0;
+	if (!w || w->loadstate != MLS_LOADED || !w->textures)
+		return false;
+	for (i = 0; i < w->numtextures; i++)
+	{
+		texture_t *t = w->textures[i];
+		image_t *img = (t && t->shader && t->shader->numdefaulttextures >= 0 && t->shader->defaulttextures)?t->shader->defaulttextures->base:NULL;
+		if (!img || img->status != TEX_LOADED || !t->srcwidth)
+			continue;
+		total++;
+		if (img->width > (int)t->srcwidth)
+			hd++;
+	}
+	return hd*2 > total;
+}
+//works out what vid_hdr_color does to the next frame.
+static void VK_HDR_UpdateColor(void)
+{
+	qboolean on = vk.hdr.mode && (vid_hdr_color.ival > 1 || (vid_hdr_color.ival == 1 && VK_HDR_HasHDTextures()));
+	vk.hdr.deepen = on?bound(0, vid_hdr_color_strength.value, 2):0;
+	vk.hdr.glow = on?1.5*bound(0, vid_hdr_color_glow.value, 2):0;
 }
 //tells the screen how bright our picture gets, so that it doesn't have to guess (and then darken everything to make room for 10000 nits).
 static void VK_HDR_SendMetadata(void)
@@ -5576,6 +5602,7 @@ qboolean VK_SCR_GrabBackBuffer(void)
 			vkCmdPipelineBarrier(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &imgbarrier);
 	}
 	VKBE_RestartFrame();
+	VK_HDR_UpdateColor();
 
 	{
 		int rp = vk.frame->backbuf->rpassflags;
@@ -5733,7 +5760,7 @@ static void VK_HDR_Output(void)
 
 	VK_HDR_GetLevels(&white, &peak);
 	vk.sourcecolour = &src->q_colour;
-	R2D_ImageColours(white, peak, VK_HDR_Gamma22()?1:0, 1);
+	R2D_ImageColours(white, peak, VK_HDR_Gamma22()?1:0, 1+vk.hdr.deepen);
 	R2D_Image(0, 0, vid.width, vid.height, 0, 0, 1, 1, s);
 	R2D_ImageColours(1, 1, 1, 1);
 	if (R2D_Flush)

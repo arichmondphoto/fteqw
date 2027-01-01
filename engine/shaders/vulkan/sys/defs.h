@@ -24,7 +24,7 @@ layout(std140, binding=0) uniform entityblock
 	vec4 e_lmscales[4];
 	vec3 e_uppercolour;	float epad4;
 	vec3 e_lowercolour;	float epad5;
-	vec3 e_glowmod;		float epad6;
+	vec3 e_glowmod;		float e_hdrglow;	//vid_hdr_color: how much brighter than usual the glowing parts of textures get. 0 is no change.
 	vec4 e_colourident;
 	vec4 w_fogcolours;
 	float w_fogdensity;	float w_fogdepthbias;	 vec2 epad7;
