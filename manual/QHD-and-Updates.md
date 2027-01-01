@@ -51,7 +51,7 @@ A mod with its own maps shows either all high-definition textures or all of its 
 - Mods played on Quake's own maps, such as deathmatch mods, keep the QHD textures.
 - Many mods [keep their own settings](Config-Files#mods), so you may need to choose the **QHD** preset and your other settings again in each one.
 
-If you make an HD pack for a mod, end its file name with the mod's folder name, such as `mypack_mymod.pk3`, or put the pictures in the mod's own `textures` folder.
+If you make an HD pack for a mod, end its file name with the mod's folder name, such as `mypack_mymod.pk3`.
 
 ## Updating and removing
 

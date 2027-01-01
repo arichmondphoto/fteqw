@@ -1,6 +1,6 @@
 # Renderers
 
-The game can draw with **Vulkan** or **OpenGL**, and on Macs also with **Metal**. They're made to look the same, except that OpenGL has no lit or volumetric fog.
+The game can draw with **Vulkan** or **OpenGL**, and on Macs also with **Metal**. They're made to look the same, except that OpenGL has no lit or volumetric fog, and no HDR.
 
 | | Metal | Vulkan | OpenGL |
 |---|---|---|---|
@@ -48,13 +48,15 @@ On a screen that can show HDR, lights, fire and glows can be brighter than ordin
 | HDR10 (Performance) | 1 | Draws with 11-bit color. Best for laptops and built-in graphics. |
 | HDR10 (Quality) | 2 | Draws with 16-bit color. Smoothest, but slower. |
 
+**Set a frame limit with HDR,** such as `cl_maxfps 120`. In a test on a Radeon 780M, one of the heaviest maps averaged 120 fps with Performance and 116 with Quality at that limit. With no limit, Quality ran at about half the speed of HDR off.
+
 **HDR Brightness** (`vid_hdr_brightness`) changes how bright the whole picture is. At 1, white in the game matches white on your desktop. Raise it if the game looks dim.
 
 **If HDR isn't in the menu,** or it says the screen isn't in HDR:
 
 - **Mac:** the screen has to support HDR. Recent MacBooks and many HDR monitors do.
 - **Linux:** turn HDR on in your desktop's display settings. It needs Wayland and a desktop that supports HDR, such as KDE Plasma 6, and a recent graphics driver.
-- **Windows:** turn on **Settings > System > Display > Use HDR**.
+- **Windows:** turn on **Settings > System > Display > Use HDR**. HDR hasn't been tried on a Windows HDR screen yet, so please [report](https://github.com/arichmondphoto/fteqw/issues) how it goes.
 - If you're sure the screen is in HDR, type `vid_hdr_force 1`, then `vid_restart`.
 
 **If shadows look paler or darker than with HDR off,** try `vid_hdr_curve`: 1 makes them lighter, 2 makes them deeper, and 0 goes back to matching your desktop.
