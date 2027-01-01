@@ -21,6 +21,8 @@ static texid_t VKBE_VolFog_Texture(void);
 #define PERMUTATION_BEM_OUTPUT (1u<<19)	//RP_OUTPUT
 #define PERMUTATION_BEM_8BIT (1u<<20)	//RP_8BIT
 #define PERMUTATION_BEM_GLOWMASK (1u<<21)	//the target's alpha says how much vid_hdr_color_glow added, for bloom
+#define PERMUTATION_BEM_GLOWNONE (1u<<22)	//drawing something see-through without its glow.
+#define PERMUTATION_BEM_GLOWONLY (1u<<23)	//then adding just the glow. see sys/glow.h
 
 #undef BE_Init
 #undef BE_SelectMode
@@ -250,6 +252,7 @@ typedef struct
 
 	backendmode_t mode;
 	unsigned int modepermutation;
+	unsigned int meshpermutation;	//what BE_SetupMeshProgram last used.
 	unsigned int flags;
 	unsigned int forcebeflags;
 
@@ -588,6 +591,23 @@ static unsigned int VK_SPIRV_FragOutputMask(const uint32_t *code, size_t bytes)
 	return mask;
 }
 //VKSPIRV_OUTPUTS_END
+//does it have a 'layout(constant_id=specid) const'?
+static qboolean VK_SPIRV_HasSpecConstant(const uint32_t *code, size_t bytes, uint32_t specid)
+{
+	enum {OpDecorate=71, DecorationSpecId=1};
+	size_t words = bytes/4, i, len;
+	if (words < 5 || code[0] != 0x07230203)
+		return false;
+	for (i = 5; i < words; i += len)
+	{
+		len = code[i]>>16;
+		if (!len || i+len > words)
+			break;
+		if ((code[i]&0xffff) == OpDecorate && len >= 4 && code[i+2] == DecorationSpecId && code[i+3] == specid)
+			return true;
+	}
+	return false;
+}
 
 qboolean VK_LoadBlob(program_t *prog, void *blobdata, const char *name)
 {
@@ -653,6 +673,7 @@ qboolean VK_LoadBlob(program_t *prog, void *blobdata, const char *name)
 	prog->vert = vert;
 	prog->frag = frag;
 	prog->fragoutputs = VK_SPIRV_FragOutputMask((const uint32_t*)((char*)blob+blob->fragoffset), blob->fraglength);
+	prog->hdrglow = VK_SPIRV_HasSpecConstant((const uint32_t*)((char*)blob+blob->fragoffset), blob->fraglength, 1) && ((blob->permutations & PERMUTATION_FULLBRIGHT) || !strncmp(name, "altwater_lava", 13) || strstr(name, "#GLOW=1"));
 	prog->numsamplers = blob->numtextures;
 	prog->defaulttextures = blob->defaulttextures;
 
@@ -2809,7 +2830,7 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 	struct specdata_s
 	{
 		int alphamode;
-		int glowmask;
+		int glowmode;
 		int permu[16];
 		union
 		{
@@ -2823,6 +2844,8 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 	uint32_t i, s;
 	unsigned char *cvardata;
 
+	if (permu&PERMUTATION_BEM_GLOWONLY)
+		blendflags = (blendflags & ~(SBITS_BLEND_BITS|SBITS_MISC_DEPTHWRITE)) | SBITS_SRCBLEND_ONE | SBITS_DSTBLEND_ONE;
 	if (permu&PERMUTATION_BEM_WIREFRAME)
 	{
 		blendflags |= SBITS_MISC_NODEPTHTEST;
@@ -2996,7 +3019,12 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 		att_state[0].alphaBlendOp = VK_BLEND_OP_ADD;
 		att_state[0].blendEnable = VK_TRUE;
 
-		if (permu&PERMUTATION_BEM_GLOWMASK)
+		if (permu&PERMUTATION_BEM_GLOWONLY)
+		{
+			if (!(permu&PERMUTATION_BEM_GLOWMASK))
+				att_state[0].colorWriteMask &= ~VK_COLOR_COMPONENT_A_BIT;	//nothing wants to know.
+		}
+		else if (permu&PERMUTATION_BEM_GLOWMASK)
 		{	//(alpha-1) is how much light was added to whatever's already there, so only things that cover it up should change that.
 			if ((blendflags & SBITS_DSTBLEND_BITS) == SBITS_DSTBLEND_ONE_MINUS_SRC_ALPHA)
 			{
@@ -3048,10 +3076,18 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 		specdata.alphamode = 0;
 
 	specentries[s].constantID = 1;
-	specentries[s].offset = offsetof(struct specdata_s, glowmask);
-	specentries[s].size = sizeof(specdata.glowmask);
+	specentries[s].offset = offsetof(struct specdata_s, glowmode);
+	specentries[s].size = sizeof(specdata.glowmode);
 	s++;
-	specdata.glowmask = (permu&PERMUTATION_BEM_GLOWMASK) && !att_state[0].blendEnable;
+	//these match sys/glow.h
+	if (permu & PERMUTATION_BEM_GLOWONLY)
+		specdata.glowmode = 3;
+	else if (permu & PERMUTATION_BEM_GLOWNONE)
+		specdata.glowmode = 2;
+	else if ((permu & PERMUTATION_BEM_GLOWMASK) && !att_state[0].blendEnable)
+		specdata.glowmode = 1;
+	else
+		specdata.glowmode = 0;
 
 	for (i = 0; i < countof(specdata.permu); i++)
 	{
@@ -3576,6 +3612,18 @@ static void BE_ApplyBatchLightmapScale(program_t *p, int perm)
 	shaderstate.ubo_entity.range = sizeof(*cbe);
 }
 
+//see-through things that glow are drawn without that (see sys/glow.h), and need this to add it.
+//(the same thing twice, so this only needs a different pipeline.)
+static void BE_DrawMeshGlow(program_t *p, shaderpass_t *pass, unsigned int shaderbits, unsigned int idxcount, unsigned int idxfirst)
+{
+	unsigned int perm = shaderstate.meshpermutation;
+	if (!(perm & PERMUTATION_BEM_GLOWNONE))
+		return;
+	perm ^= PERMUTATION_BEM_GLOWNONE|PERMUTATION_BEM_GLOWONLY;
+	BE_BindPipeline(p, shaderbits, VKBE_ApplyShaderBits(pass->shaderbits), perm);
+	if (shaderstate.rc.activepipeline)
+		vkCmdDrawIndexed(vk.rendertarg->cbuf, idxcount, 1, idxfirst, 0, 0);
+}
 static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned int shaderbits, unsigned int idxcount)
 {
 	int perm = 0;
@@ -3600,6 +3648,18 @@ static qboolean BE_SetupMeshProgram(program_t *p, shaderpass_t *pass, unsigned i
 #endif
 	perm &= p->supportedpermutations;
 	BE_ApplyBatchLightmapScale(p, perm);
+
+	if (p->hdrglow && vk.hdr.glow > 0 && !(shaderstate.modepermutation & PERMUTATION_BEM_DEPTHONLY) && ((perm & PERMUTATION_FULLBRIGHT) || !(p->supportedpermutations & PERMUTATION_FULLBRIGHT)))
+	{
+		switch(VKBE_ApplyShaderBits(pass->shaderbits) & SBITS_BLEND_BITS)
+		{
+		case SBITS_SRCBLEND_SRC_ALPHA|SBITS_DSTBLEND_ONE_MINUS_SRC_ALPHA:
+		case SBITS_SRCBLEND_SRC_ALPHA|SBITS_DSTBLEND_ONE:
+			perm |= PERMUTATION_BEM_GLOWNONE;
+			break;
+		}
+	}
+	shaderstate.meshpermutation = perm;
 
 	BE_BindPipeline(p, shaderbits, VKBE_ApplyShaderBits(pass->shaderbits), perm);
 	if (!shaderstate.rc.activepipeline)
@@ -4109,6 +4169,7 @@ static void BE_DrawMeshChain_Internal(void)
 		{
 //			vkCmdPushConstants(vk.rendertarg->cbuf, altshader->prog->layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(shaderstate.curtexnums->factors), shaderstate.curtexnums->factors);
 			vkCmdDrawIndexed(vk.rendertarg->cbuf, idxcount, 1, idxfirst, 0, 0);
+			BE_DrawMeshGlow(altshader->prog, altshader->passes, altshader->flags, idxcount, idxfirst);
 		}
 	}
 	else if (1)
@@ -4158,7 +4219,10 @@ static void BE_DrawMeshChain_Internal(void)
 
 				vkCmdBindVertexBuffers(vk.rendertarg->cbuf, 0, VK_BUFF_MAX, vertexbuffers, vertexoffsets);
 				if (BE_SetupMeshProgram(p->prog, p, altshader->flags, idxcount))
+				{
 					vkCmdDrawIndexed(vk.rendertarg->cbuf, idxcount, 1, idxfirst, 0, 0);
+					BE_DrawMeshGlow(p->prog, p, altshader->flags, idxcount, idxfirst);
+				}
 				continue;
 			}
 

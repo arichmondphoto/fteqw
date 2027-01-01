@@ -548,6 +548,7 @@ typedef struct programshared_s
 	unsigned tess:1;			//has a tessellation control+evaluation shader
 	unsigned geom:1;			//has a geometry shader
 	unsigned rayquery:1;		//needs a top-level acceleration structure.
+	unsigned hdrglow:1;			//uses vid_hdr_color_glow (shaders/vulkan/sys/glow.h)
 	unsigned warned:1;			//one of the permutations of this shader has already been warned about. don't warn about all of them because that's potentially spammy.
 	unsigned short numsamplers;	//shader system can strip any passes above this
 	unsigned int defaulttextures;	//diffuse etc

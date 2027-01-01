@@ -238,6 +238,6 @@ void main ()
 	gl_FragColor.rgb = max(gl_FragColor.rgb, 0.0);	//the bumpmapping above can go negative. with vid_hdr it'd then swallow any lights that get added.
 #endif
 	if (FULLBRIGHT)
-		markglow(gl_FragColor, fog3additive(glow));
+		markglow(gl_FragColor, FOG?fog3additive(glow)*gl_FragColor.a:glow);	//(fog4 multiplies by the alpha too)
 }
 #endif

@@ -145,6 +145,9 @@ void main ()
 
 	gl_FragColor = fog4(col * e_colourident);
 	if (FULLBRIGHT)
-		markglow(gl_FragColor, fog3additive(glow * e_colourident.rgb));
+	{
+		glow *= e_colourident.rgb;
+		markglow(gl_FragColor, FOG?fog3additive(glow)*gl_FragColor.a:glow);	//(fog4 multiplies by the alpha too)
+	}
 }
 #endif
