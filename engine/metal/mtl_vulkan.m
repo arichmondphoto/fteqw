@@ -2482,6 +2482,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetPhysicalDeviceSurfaceFormatsKHR(VkP
 		{VK_FORMAT_B8G8R8A8_SRGB,			VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
 		{VK_FORMAT_A2B10G10R10_UNORM_PACK32,VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
 		{VK_FORMAT_R16G16B16A16_SFLOAT,		VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT},
+		{VK_FORMAT_A2R10G10B10_UNORM_PACK32,VK_COLOR_SPACE_HDR10_ST2084_EXT},	//(metal calls it bgr10a2)
 	};
 	if (out)
 	{
@@ -2520,6 +2521,38 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_GetPhysicalDeviceSurfaceCapabilitiesKH
 	c->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	return VK_SUCCESS;
 }
+//the few bits of appkit that we need, without its headers (or linking to it).
+@interface NSObject (FTEHDRScreen)
+- (id)window;
+- (id)screen;
+- (id)mainScreen;
+- (CGFloat)maximumExtendedDynamicRangeColorComponentValue;
+- (CGFloat)maximumPotentialExtendedDynamicRangeColorComponentValue;
+@end
+//macos can show some hdr on nearly any recent screen, by brightening the backlight and darkening everything that's not hdr to match.
+//how much depends on the screen's brightness, and it takes a moment to get there, so this keeps changing while we're running.
+qboolean MTL_QueryHDRScreen(struct vkhdrscreen_s *out)
+{
+	@autoreleasepool
+	{
+		FTESurface *s = vk.surface?H2O(FTESurface, vk.surface):nil;
+		id view = s?(id)s->layer.delegate:nil;	//(an NSView, when it's a view's own layer)
+		id screen = nil;
+		if ([view respondsToSelector:@selector(window)])
+			screen = [[view window] screen];
+		if (!screen)
+			screen = [(id)NSClassFromString(@"NSScreen") mainScreen];	//sdl has loaded appkit for us
+		if ([screen respondsToSelector:@selector(maximumPotentialExtendedDynamicRangeColorComponentValue)])	//10.15
+		{
+			out->known = true;
+			out->hdr = [screen maximumPotentialExtendedDynamicRangeColorComponentValue] > 1;
+			out->white = 100;	//hdr10's 100 nits is 1.0 to macos, which is its normal white.
+			out->peak = 100 * max(1, [screen maximumExtendedDynamicRangeColorComponentValue]);
+			return true;
+		}
+	}
+	return false;
+}
 static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateSwapchainKHR(VkDevice dev, const VkSwapchainCreateInfoKHR *info, const VkAllocationCallbacks *cb, VkSwapchainKHR *out)
 {
 	FTESwapchain *sc = [FTESwapchain new];
@@ -2539,8 +2572,18 @@ static VKAPI_ATTR VkResult VKAPI_CALL MTL_CreateSwapchainKHR(VkDevice dev, const
 		l.displaySyncEnabled = (info->presentMode != VK_PRESENT_MODE_IMMEDIATE_KHR);
 		l.opaque = YES;
 		l.allowsNextDrawableTimeout = YES;	//a second, rather than hanging if the window's hidden.
-		l.wantsExtendedDynamicRangeContent = (info->imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT);
-		cs = CGColorSpaceCreateWithName((info->imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)?kCGColorSpaceExtendedLinearSRGB:kCGColorSpaceSRGB);
+		l.wantsExtendedDynamicRangeContent = (info->imageColorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
+		if (info->imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
+			cs = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
+		else if (info->imageColorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT)
+		{	//hdr10. vk.hdr does the tone mapping, so there's no EDRMetadata (which would have macos do it too).
+			if (@available(macOS 11.0, *))
+				cs = CGColorSpaceCreateWithName(kCGColorSpaceITUR_2100_PQ);
+			else
+				cs = CGColorSpaceCreateWithName(CFSTR("kCGColorSpaceITUR_2020_PQ_EOTF"));
+		}
+		else
+			cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 		l.colorspace = cs;
 		CGColorSpaceRelease(cs);
 	}

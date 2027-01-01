@@ -42,6 +42,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #ifdef VKQUAKE
 	#include "../vk/vkrenderer.h"
+	#if defined(__MINGW32__) || (defined(_MSC_VER) && _MSC_VER >= 1920)
+		#define USE_DXGIHDR	//asks windows about hdr screens. needs a fairly recent sdk.
+		#define COBJMACROS
+		#include <dxgi1_6.h>
+	#endif
 #endif
 
 static enum
@@ -819,6 +824,119 @@ static void Win32VK_Present(struct vkframe *theframe)
 #define Win32VK_Present NULL
 #endif
 
+#ifdef USE_DXGIHDR
+static struct
+{
+	dllhandle_t *dll;
+	IDXGIFactory1 *factory;
+	HMONITOR monitor;
+	struct vkhdrscreen_s screen;
+} win32hdr;
+//how bright windows shows ordinary white on an hdr screen, from its brightness slider. 0 if it doesn't say.
+static float Win32VK_SDRWhite(const WCHAR *devicename)
+{	//these came with windows 7, 10, and 11, so don't trust the headers to have them.
+	typedef struct {UINT32 type, size; LUID adapter; UINT32 id;} header_t;
+	typedef struct {struct {LUID adapter; UINT32 id, mode, status;} source; struct {LUID adapter; UINT32 id, mode, tech, rotation, scaling, ratenum, rateden, order; BOOL available; UINT32 status;} target; UINT32 flags;} path_t;
+	typedef struct {UINT32 opaque[16];} mode_t_;
+	struct {header_t h; WCHAR name[32];} name;
+	struct {header_t h; ULONG level;} white;
+	static LONG (WINAPI *pGetDisplayConfigBufferSizes)(UINT32 flags, UINT32 *paths, UINT32 *modes);
+	static LONG (WINAPI *pQueryDisplayConfig)(UINT32 flags, UINT32 *numpaths, path_t *paths, UINT32 *nummodes, mode_t_ *modes, void *topology);
+	static LONG (WINAPI *pDisplayConfigGetDeviceInfo)(header_t *request);
+	HMODULE user32 = GetModuleHandleA("user32.dll");
+	UINT32 numpaths = 0, nummodes = 0, i;
+	path_t *paths;
+	mode_t_ *modes;
+	float nits = 0;
+
+	pGetDisplayConfigBufferSizes = (void*)GetProcAddress(user32, "GetDisplayConfigBufferSizes");
+	pQueryDisplayConfig = (void*)GetProcAddress(user32, "QueryDisplayConfig");
+	pDisplayConfigGetDeviceInfo = (void*)GetProcAddress(user32, "DisplayConfigGetDeviceInfo");
+	if (!pGetDisplayConfigBufferSizes || !pQueryDisplayConfig || !pDisplayConfigGetDeviceInfo)
+		return 0;
+	if (pGetDisplayConfigBufferSizes(2/*QDC_ONLY_ACTIVE_PATHS*/, &numpaths, &nummodes) != ERROR_SUCCESS || !numpaths)
+		return 0;
+	paths = Z_Malloc(sizeof(*paths)*numpaths);
+	modes = Z_Malloc(sizeof(*modes)*max(1,nummodes));
+	if (pQueryDisplayConfig(2, &numpaths, paths, &nummodes, modes, NULL) == ERROR_SUCCESS)
+	{
+		for (i = 0; i < numpaths; i++)
+		{
+			memset(&name, 0, sizeof(name));
+			name.h.type = 1;	//DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+			name.h.size = sizeof(name);
+			name.h.adapter = paths[i].source.adapter;
+			name.h.id = paths[i].source.id;
+			if (pDisplayConfigGetDeviceInfo(&name.h) != ERROR_SUCCESS || wcsncmp(name.name, devicename, 32))
+				continue;
+			memset(&white, 0, sizeof(white));
+			white.h.type = 11;	//DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL
+			white.h.size = sizeof(white);
+			white.h.adapter = paths[i].target.adapter;
+			white.h.id = paths[i].target.id;
+			if (pDisplayConfigGetDeviceInfo(&white.h) == ERROR_SUCCESS)
+				nits = white.level*80/1000.0;
+			break;
+		}
+	}
+	Z_Free(modes);
+	Z_Free(paths);
+	return nits;
+}
+static qboolean Win32VK_QueryHDRScreen(struct vkhdrscreen_s *out)
+{
+	HMONITOR monitor = MonitorFromWindow(mainwindow, MONITOR_DEFAULTTONEAREST);
+	IDXGIAdapter1 *adapter;
+	IDXGIOutput *output;
+	IDXGIOutput6 *output6;
+	DXGI_OUTPUT_DESC1 desc;
+	UINT a, o;
+	//spelled out, so that we don't need to link to dxguid.
+	static const IID iid_factory1 = {0x770aae78, 0xf26f, 0x4dba, {0xa8,0x29,0x25,0x3c,0x83,0xd1,0xb3,0x87}};
+	static const IID iid_output6 = {0x068346e8, 0xaaec, 0x4b84, {0xad,0xd7,0x13,0x7f,0x51,0x3f,0x77,0xa1}};
+
+	if (!win32hdr.factory || !IDXGIFactory1_IsCurrent(win32hdr.factory) || win32hdr.monitor != monitor)
+	{	//something changed (or it's the first time)
+		static HRESULT (WINAPI *pCreateDXGIFactory1)(REFIID riid, void **factory);
+		static dllfunction_t funcs[] = {{(void**)&pCreateDXGIFactory1, "CreateDXGIFactory1"}, {NULL}};
+		memset(&win32hdr.screen, 0, sizeof(win32hdr.screen));
+		win32hdr.monitor = monitor;
+		if (win32hdr.factory)
+			IDXGIFactory1_Release(win32hdr.factory);
+		win32hdr.factory = NULL;
+		if (!win32hdr.dll)
+			win32hdr.dll = Sys_LoadLibrary("dxgi.dll", funcs);
+		if (!win32hdr.dll || FAILED(pCreateDXGIFactory1(&iid_factory1, (void**)&win32hdr.factory)))
+		{
+			win32hdr.factory = NULL;
+			return false;
+		}
+		for (a = 0; IDXGIFactory1_EnumAdapters1(win32hdr.factory, a, &adapter) == S_OK; a++)
+		{
+			for (o = 0; IDXGIAdapter1_EnumOutputs(adapter, o, &output) == S_OK; o++)
+			{
+				if (SUCCEEDED(IDXGIOutput_QueryInterface(output, &iid_output6, (void**)&output6)))
+				{
+					if (SUCCEEDED(IDXGIOutput6_GetDesc1(output6, &desc)) && desc.Monitor == monitor)
+					{
+						win32hdr.screen.known = true;
+						win32hdr.screen.hdr = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+						win32hdr.screen.peak = desc.MaxLuminance;
+						win32hdr.screen.white = win32hdr.screen.hdr?Win32VK_SDRWhite(desc.DeviceName):0;
+						Con_DPrintf("Windows: hdr is %s, white is %g nits, and the screen goes up to %g\n", win32hdr.screen.hdr?"on":"off", win32hdr.screen.white, win32hdr.screen.peak);
+					}
+					IDXGIOutput6_Release(output6);
+				}
+				IDXGIOutput_Release(output);
+			}
+			IDXGIAdapter1_Release(adapter);
+		}
+	}
+	*out = win32hdr.screen;
+	return out->known;
+}
+#endif
+
 static qboolean Win32VK_AttachVulkan (rendererstate_t *info)
 {	//make sure we can get a valid renderer.
 	const char *extnames[] = {VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
@@ -836,6 +954,10 @@ static qboolean Win32VK_AttachVulkan (rendererstate_t *info)
 	vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr) GetProcAddress(hInstVulkan, "vkGetInstanceProcAddr");
 #endif
 
+#ifdef USE_DXGIHDR
+	vk_queryhdrscreen = Win32VK_QueryHDRScreen;
+	vk_queryhdrscreen_cheap = true;	//(it only looks again when something's changed)
+#endif
 	return VK_Init(info, extnames,countof(extnames), Win32VK_CreateSurface, Win32VK_Present);
 }
 static qboolean Win32VK_EnumerateDevices(void *usercontext, void(*callback)(void *context, const char *devicename, const char *outputname, const char *desc))

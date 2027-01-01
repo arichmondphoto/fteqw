@@ -1056,6 +1056,7 @@ static qboolean VKSDL_CreateSurface(void)
 //the native metal renderer: the vulkan renderer with metal/mtl_vulkan.m in place of a vulkan driver.
 extern PFN_vkVoidFunction VKAPI_CALL MTL_GetInstanceProcAddr(VkInstance inst, const char *name);
 extern VkSurfaceKHR MTL_CreateSurface(void *metallayer);
+extern qboolean MTL_QueryHDRScreen(struct vkhdrscreen_s *out);
 static qboolean MTLSDL_CreateSurface(void)
 {
 	vid_metalview = SDL_Metal_CreateView(sdlwindow);
@@ -1071,6 +1072,8 @@ static qboolean MTLVID_Init (rendererstate_t *info, unsigned char *palette)
 	if (!SDLVID_Init(info, palette, QR_VULKAN))
 		return false;
 	vkGetInstanceProcAddr = MTL_GetInstanceProcAddr;
+	vk_queryhdrscreen = MTL_QueryHDRScreen;
+	vk_queryhdrscreen_cheap = true;
 	return VK_Init(info, extnames, countof(extnames), MTLSDL_CreateSurface, NULL);
 }
 static qboolean MTLVID_EnumerateDevices(void *usercontext, void(*callback)(void *context, const char *devicename, const char *outputname, const char *desc))

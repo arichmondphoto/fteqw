@@ -93,6 +93,7 @@ static cvar_t vk_ext_astc_decode_mode			= CVARFD("vk_ext_astc_decode_mode",		"",
 #ifdef VK_KHR_ray_query
 static cvar_t vk_khr_ray_query					= CVARFD("vk_khr_ray_query",			"",	CVAR_VIDEOLATCH, "Required for the use of hardware raytraced shadows.");
 #endif
+extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_peak, vid_hdr_force;
 extern cvar_t vid_srgb, vid_vsync, vid_triplebuffer, r_stereo_method, vid_multisample, vid_bpp;
 
 texid_t r_blackcubeimage, r_whitecubeimage;
@@ -192,6 +193,7 @@ struct vulkaninfo_s vk;
 static struct vk_rendertarg postproc[8];
 static unsigned int postproc_buf;
 static struct vk_rendertarg_cube vk_rt_cubemap;
+#define HDR_IMAGEFLAGS (IF_CLAMP|IF_NOMIPMAP|IF_NEAREST|IF_NOPICMIP|IF_NOSRGB)	//vk.hdr.draw only gets sampled at its own size
 static struct vk_rendertarg vk_rt_script;	//target for VF_RT_DESTCOLOUR (csqc/menuqc render-to-texture). results are blitted into the named texture.
 static qboolean vk_rt_script_active;
 static void VK_RT_Script_End(void);
@@ -597,6 +599,7 @@ static void VK_DestroySwapChain(void)
 		if (i >= vk.backbuf_count)
 			VK_DestroyVkTexture(&vk.backbufs[i].colour);	//the offscreen images own their colour image (swapchain images belong to the swapchain).
 	}
+	VKBE_RT_Gen(&vk.hdr.draw, NULL, 0, 0, false, HDR_IMAGEFLAGS);
 	vk.skip.count = 0;
 	vk.skip.img = NULL;
 #ifdef VK_PRESENTER
@@ -644,9 +647,139 @@ static qboolean VK_HasPresentMode(VkPresentModeKHR mode)
 			return true;
 	return false;
 }
+
+qboolean (*vk_queryhdrscreen)(struct vkhdrscreen_s *out);
+qboolean vk_queryhdrscreen_cheap;
+#define VIDHDR_PERFORMANCE	1	//11-bit floats
+#define VIDHDR_QUALITY		2	//16-bit floats
+#ifdef __APPLE__
+#define HDR_SDRWHITE	100	//macos shows 100 nits in hdr10 as bright as white is everywhere else, whatever the brightness is set to.
+#else
+#define HDR_SDRWHITE	203	//what bt.2408 says, and what wayland does.
+#endif
+#define HDR_PEAK		1000
+static void VK_HDR_GetLevels(float *white, float *peak)
+{
+	struct vkhdrscreen_s unknown = {false}, *screen = &vk.hdr.screen;
+	if (screen->known && !screen->hdr)
+		screen = &unknown;	//vid_hdr_force. these would be the levels of its normal mode.
+	*white = (screen->white>0)?screen->white:HDR_SDRWHITE;
+	*white *= bound(0.1, vid_hdr_brightness.value, 5);
+	*peak = (vid_hdr_peak.value>0)?vid_hdr_peak.value:(screen->peak>0)?screen->peak:HDR_PEAK;
+	*peak = bound(50, *peak, 10000);
+}
+static void VK_HDR_QueryScreen(void)
+{
+	memset(&vk.hdr.screen, 0, sizeof(vk.hdr.screen));
+	if (vk_queryhdrscreen && !vk_queryhdrscreen(&vk.hdr.screen))
+		memset(&vk.hdr.screen, 0, sizeof(vk.hdr.screen));
+}
+static qboolean VK_HDR_ScreenOkay(void)
+{
+	return !vk.hdr.screen.known || vk.hdr.screen.hdr || vid_hdr_force.ival;
+}
+//works out if this screen can do hdr10, and how. returns the VIDHDR_ mode to use, and the swapchain's format.
+static int VK_HDR_ChooseMode(const VkSurfaceFormatKHR *fmts, uint32_t numfmts, VkSurfaceFormatKHR *out)
+{
+	static const char *warned;
+	const char *problem = NULL;
+	qboolean supported = false;
+	int mode;
+	while (numfmts --> 0)
+	{
+		if (fmts[numfmts].colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT && (fmts[numfmts].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || fmts[numfmts].format == VK_FORMAT_A2R10G10B10_UNORM_PACK32))
+		{
+			*out = fmts[numfmts];
+			supported = true;
+		}
+	}
+	VK_HDR_QueryScreen();
+	vid.hdr = !supported?VIDHDR_UNSUPPORTED:VK_HDR_ScreenOkay()?VIDHDR_AVAILABLE:VIDHDR_SCREENOFF;
+
+	if (vid_srgb.ival > 1 && !vid_hdr.ival && vid.hdr == VIDHDR_AVAILABLE)
+	{	//the old way to ask for hdr. swap it over, so that the menu shows what's really going on.
+		Cvar_ForceSetValue(&vid_hdr, VIDHDR_QUALITY);
+		Cvar_ForceSetValue(&vid_srgb, 1);
+		vid_srgb.modified = false;
+	}
+	vid_hdr.modified = false;
+	vid_hdr_force.modified = false;
+
+	mode = bound(0, vid_hdr.ival, VIDHDR_QUALITY);
+	if (mode)
+	{
+		if (vid.hdr == VIDHDR_UNSUPPORTED)
+			problem = "vid_hdr: this screen, desktop or graphics driver doesn't support HDR10\n";
+		else if (vid.hdr == VIDHDR_SCREENOFF)
+			problem = "vid_hdr: HDR isn't turned on for this screen (vid_hdr_force 1 tries it anyway)\n";
+		else if (vk.swapchain && !(vid.flags & VID_SRGBAWARE))
+			problem = "vid_hdr: needs a vid_restart\n";	//the textures were loaded for the wrong sort of blending.
+	}
+	if (problem && problem != warned)
+		Con_Printf(CON_WARNING"%s", problem);
+	warned = problem;
+	return problem?0:mode;
+}
+static VkFormat VK_HDR_SceneFormat(int mode)
+{
+	if (mode == VIDHDR_PERFORMANCE)
+	{	//blending to it isn't guarenteed.
+		const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT|VK_FORMAT_FEATURE_BLIT_SRC_BIT|VK_FORMAT_FEATURE_BLIT_DST_BIT;
+		VkFormatProperties props;
+		vkGetPhysicalDeviceFormatProperties(vk.gpu, VK_FORMAT_B10G11R11_UFLOAT_PACK32, &props);
+		if ((props.optimalTilingFeatures & need) == need)
+			return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+		Con_Printf("vid_hdr: this GPU can't draw with 11-bit color, using 16-bit\n");
+	}
+	return VK_FORMAT_R16G16B16A16_SFLOAT;
+}
+//tells the screen how bright our picture gets, so that it doesn't have to guess (and then darken everything to make room for 10000 nits).
+static void VK_HDR_SendMetadata(void)
+{
+	VkHdrMetadataEXT md = {VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+	float white, peak;
+	if (!vk.ext_hdr_metadata || !vkSetHdrMetadataEXT)
+		return;
+	VK_HDR_GetLevels(&white, &peak);
+	md.displayPrimaryRed.x		= 0.708;	md.displayPrimaryRed.y		= 0.292;
+	md.displayPrimaryGreen.x	= 0.170;	md.displayPrimaryGreen.y	= 0.797;
+	md.displayPrimaryBlue.x		= 0.131;	md.displayPrimaryBlue.y		= 0.046;
+	md.whitePoint.x				= 0.3127;	md.whitePoint.y				= 0.3290;
+	md.maxLuminance = peak;
+	md.minLuminance = 0.001;
+	md.maxContentLightLevel = peak;
+	md.maxFrameAverageLightLevel = min(white, peak);
+	vkSetHdrMetadataEXT(vk.device, 1, &vk.swapchain, &md);
+}
+//is the screen still doing what it was when the swapchain was made?
+static void VK_HDR_CheckScreen(void)
+{
+	struct vkhdrscreen_s old = vk.hdr.screen;
+	qboolean wasokay = VK_HDR_ScreenOkay();
+	double now;
+	if (!vk.khr_swapchain || !vk_queryhdrscreen || !vk_queryhdrscreen_cheap || vid.hdr == VIDHDR_UNSUPPORTED)
+		return;
+	now = Sys_DoubleTime();
+	if (now < vk.hdr.nextpoll)
+		return;
+	vk.hdr.nextpoll = now + 0.2;
+	VK_HDR_QueryScreen();
+	if (VK_HDR_ScreenOkay() != wasokay)
+	{
+		vid.hdr = VK_HDR_ScreenOkay()?VIDHDR_AVAILABLE:VIDHDR_SCREENOFF;
+		if (vid_hdr.ival)
+			vk.neednewswapchain = true;
+	}
+	else if (vk.hdr.mode && vk.ext_hdr_metadata && fabs(old.peak - vk.hdr.screen.peak) > 1)
+		vk.neednewswapchain = true;	//for the metadata
+}
+
 static qboolean VK_CreateSwapChain(void)
 {
 	qboolean reloadshaders = false;
+	VkSurfaceFormatKHR hdrformat = {VK_FORMAT_UNDEFINED};
+	VkFormat finalformat, oldfinalformat = vk.hdr.format;
+	int wantsrgb;
 	uint32_t fmtcount;
 	VkSurfaceFormatKHR *surffmts;
 	uint32_t presentmodes;
@@ -681,11 +814,14 @@ static qboolean VK_CreateSwapChain(void)
 
 	vk.triplebuffer = vid_triplebuffer.ival;
 	vk.vsync = vid_vsync.ival;
+	wantsrgb = min(vid_srgb.ival, 1);	//(2+ used to ask for hdr)
 
 	if (!vk.khr_swapchain)
 	{	//headless
 		if (vk.swapchain || vk.backbuf_count)
 			VK_DestroySwapChain();
+		vk.hdr.mode = 0;
+		vid.hdr = VIDHDR_UNSUPPORTED;
 
 		vk.backbufformat = ((vid.flags&VID_SRGBAWARE)||vid_srgb.ival)?VK_FORMAT_B8G8R8A8_SRGB:VK_FORMAT_B8G8R8A8_UNORM;
 		vk.backbuf_count = 4;
@@ -773,15 +909,20 @@ static qboolean VK_CreateSwapChain(void)
 	{	//using vulkan's presentation engine.
 		int BOOST_UNORM, BOOST_SNORM, BOOST_SRGB, BOOST_UFLOAT, BOOST_SFLOAT;
 
-		if (vid_srgb.ival > 1)
-		{	//favour float formats, then srgb, then unorms
-			BOOST_UNORM		= 0;
-			BOOST_SNORM		= 0;
-			BOOST_SRGB		= 128;
-			BOOST_UFLOAT	= 256;
-			BOOST_SFLOAT	= 256;
-		}
-		else if (vid_srgb.ival)
+		int hdrmode;
+
+		VkAssert(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.gpu, vk.surface, &fmtcount, NULL));
+		surffmts = malloc(sizeof(VkSurfaceFormatKHR)*fmtcount);
+		VkAssert(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.gpu, vk.surface, &fmtcount, surffmts));
+
+		hdrmode = VK_HDR_ChooseMode(surffmts, fmtcount, &hdrformat);
+		if (hdrmode && !vid_srgb.ival)
+			vk.hdr.forcedsrgb = true;
+		wantsrgb = min(vid_srgb.ival, 1);
+		if (!wantsrgb && vk.hdr.forcedsrgb && (vid.flags & VID_SRGBAWARE))
+			wantsrgb = 1;
+
+		if (wantsrgb)
 		{
 			BOOST_UNORM		= 0;
 			BOOST_SNORM		= 0;
@@ -797,10 +938,6 @@ static qboolean VK_CreateSwapChain(void)
 			BOOST_UFLOAT	= 128;
 			BOOST_SFLOAT	= 128;
 		}
-
-		VkAssert(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.gpu, vk.surface, &fmtcount, NULL));
-		surffmts = malloc(sizeof(VkSurfaceFormatKHR)*fmtcount);
-		VkAssert(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.gpu, vk.surface, &fmtcount, surffmts));
 
 		VkAssert(vkGetPhysicalDeviceSurfacePresentModesKHR(vk.gpu, vk.surface, &presentmodes, NULL));
 		presentmode = malloc(sizeof(VkPresentModeKHR)*presentmodes);
@@ -978,16 +1115,16 @@ static qboolean VK_CreateSwapChain(void)
 				break;
 
 			case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
-				priority = ((vid_srgb.ival>=3||vid_bpp.ival==32)?32:11)+BOOST_UFLOAT;
+				priority = ((vid_bpp.ival==32)?32:11)+BOOST_UFLOAT;
 				break;
 			case VK_FORMAT_R16G16B16A16_SFLOAT:	//16bit per-channel formats
-				priority = ((vid_srgb.ival>=3||vid_bpp.ival>=48)?48:9)+BOOST_SFLOAT;
+				priority = ((vid_bpp.ival>=48)?48:9)+BOOST_SFLOAT;
 				break;
 			case VK_FORMAT_R16G16B16A16_UNORM:
-				priority = ((vid_srgb.ival>=3||vid_bpp.ival>=48)?48:9)+BOOST_UNORM;
+				priority = ((vid_bpp.ival>=48)?48:9)+BOOST_UNORM;
 				break;
 			case VK_FORMAT_R16G16B16A16_SNORM:
-				priority = ((vid_srgb.ival>=3||vid_bpp.ival>=48)?48:9)+BOOST_SFLOAT;
+				priority = ((vid_bpp.ival>=48)?48:9)+BOOST_SFLOAT;
 				break;
 			case VK_FORMAT_R32G32B32A32_SFLOAT:	//32bit per-channel formats
 				priority = ((vid_bpp.ival>=47)?96:8)+BOOST_SFLOAT;
@@ -1015,13 +1152,7 @@ static qboolean VK_CreateSwapChain(void)
 			//always favour colour spaces we actually understand. (this used to be &&'d together, which can never be true,
 			//so the colour space was ignored and with compositors that expose colour management (eg: kde 6)
 			//we could end up on a bt709/p3/passthrough colour space, making everything look washed out or off.)
-			//with vid_srgb 2+ we want the extended (scRGB/HDR-capable) spaces ahead of plain sRGB, so an HDR desktop gets
-			//values above 1.0 passed through instead of clamped.
-			if (vid_srgb.ival > 1 && (
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT ||		//linear scRGB (fp16)
-				surffmts[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT))		//nonlinear scRGB
-				priority += 2048;
-			else if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)		//sRGB
+			if (surffmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)		//sRGB
 				priority += 1024;
 
 			if (priority > curpri)
@@ -1034,26 +1165,42 @@ static qboolean VK_CreateSwapChain(void)
 
 		if (swapinfo.imageFormat == VK_FORMAT_UNDEFINED)
 		{	//if we found this format then it means the drivers don't really give a damn. pick a real format.
-			if (vid_srgb.ival > 1 && swapinfo.imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
-				swapinfo.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-			else if (vid_srgb.ival)
+			if (wantsrgb)
 				swapinfo.imageFormat = VK_FORMAT_R8G8B8A8_SRGB;
 			else
 				swapinfo.imageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 		}
 
+		vk.hdr.mode = hdrmode;
+		if (vk.hdr.mode)
+		{
+			swapinfo.imageColorSpace = hdrformat.colorSpace;
+			swapinfo.imageFormat = hdrformat.format;
+			vk.hdr.format = swapinfo.imageFormat;
+			vk.backbufformat = VK_HDR_SceneFormat(vk.hdr.mode);
+		}
+		else
+		{
+			vk.hdr.format = VK_FORMAT_UNDEFINED;
+			vk.backbufformat = swapinfo.imageFormat;
+		}
+
 		Con_DPrintf("Vulkan swapchain format %i, color space %i\n", swapinfo.imageFormat, swapinfo.imageColorSpace);
-		if (vk.backbufformat != swapinfo.imageFormat)
+		if (vk.backbufformat != oldformat || vk.hdr.format != oldfinalformat)
 		{
 			VK_DestroyRenderPasses();
+			if (oldformat != VK_FORMAT_UNDEFINED)
+			{	//some things copy what's been drawn, and need it to still be in the same format.
+				VKBE_WaterShutdown();
+				VKBE_RT_Gen_Cube(&vk_rt_cubemap, 0, false);
+			}
 			reloadshaders = true;
 		}
-		vk.backbufformat = swapinfo.imageFormat;
 
 		//VK_COLORSPACE_SRGB_NONLINEAR means the presentation engine will interpret the image as SRGB whether its a UNORM or SRGB format or not.
 		//an SRGB format JUST means rendering converts linear->srgb and does not apply to the presentation engine.
 		vid.flags &= ~VID_SRGB_FB;
-		if (swapinfo.imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
+		if (vk.hdr.mode || swapinfo.imageColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
 			vid.flags |= VID_SRGB_FB_LINEAR;
 		else
 		{
@@ -1106,6 +1253,8 @@ static qboolean VK_CreateSwapChain(void)
 			VK_DestroySwapChain();
 		}
 		vk.swapchain = newvkswapchain;
+		if (vk.hdr.mode)
+			VK_HDR_SendMetadata();
 
 		VkAssert(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.backbuf_count, NULL));
 		images = malloc(sizeof(VkImage)*vk.backbuf_count);
@@ -1148,6 +1297,7 @@ static qboolean VK_CreateSwapChain(void)
 		}
 	}
 
+	finalformat = vk.hdr.mode?vk.hdr.format:vk.backbufformat;	//what gets presented
 	oldms = vk.multisamplebits;
 
 	vk.multisamplebits = VK_SAMPLE_COUNT_1_BIT;
@@ -1186,6 +1336,15 @@ static qboolean VK_CreateSwapChain(void)
 		rpassflags &= ~RP_PRESENTABLE;
 		fb_info.attachmentCount = 2;
 	}
+	if (vk.hdr.mode)
+	{	//the game draws to this instead.
+		vk.hdr.draw.rpassflags = 0;
+		VKBE_RT_Gen(&vk.hdr.draw, NULL, swapinfo.imageExtent.width, swapinfo.imageExtent.height, false, HDR_IMAGEFLAGS);
+		vk.hdr.draw.firstuse = true;
+		vk.hdr.draw.colour.width = swapinfo.imageExtent.width;	//rt_gen only fills in q_colour's.
+		vk.hdr.draw.colour.height = swapinfo.imageExtent.height;
+		rpassflags |= RP_OUTPUT;
+	}
 	fb_info.renderPass = VK_GetRenderPass(RP_FULLCLEAR|rpassflags);
 	fb_info.pAttachments = attachments;
 	fb_info.width = swapinfo.imageExtent.width;
@@ -1206,7 +1365,7 @@ static qboolean VK_CreateSwapChain(void)
 		{	//vk_presentskip: our own offscreen image in place of a swapchain image.
 			VkImageCreateInfo ici = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 			ici.imageType = VK_IMAGE_TYPE_2D;
-			ici.format = vk.backbufformat;
+			ici.format = finalformat;
 			ici.extent.width = swapinfo.imageExtent.width;
 			ici.extent.height = swapinfo.imageExtent.height;
 			ici.extent.depth = 1;
@@ -1238,7 +1397,7 @@ static qboolean VK_CreateSwapChain(void)
 			DebugSetName(VK_OBJECT_TYPE_IMAGE, (uint64_t)vk.backbufs[i].colour.image, "backbuffer");
 		}
 
-		ivci.format = vk.backbufformat;
+		ivci.format = finalformat;
 //		ivci.components.r = VK_COMPONENT_SWIZZLE_R;
 //		ivci.components.g = VK_COMPONENT_SWIZZLE_G;
 //		ivci.components.b = VK_COMPONENT_SWIZZLE_B;
@@ -1258,8 +1417,12 @@ static qboolean VK_CreateSwapChain(void)
 		VkAssert(vkCreateImageView(vk.device, &ivci, vkallocationcb, &vk.backbufs[i].colour.view));
 
 		vk.backbufs[i].firstuse = true;
+		vk.backbufs[i].rpassflags = rpassflags;
 
 		//create the depth buffer texture. possibly multisampled.
+		if (vk.hdr.mode)
+			attachments[1] = vk.hdr.draw.depth.view;	//not used by then, but every pass has one.
+		else
 		{
 			//depth image
 			{
@@ -3839,6 +4002,8 @@ typedef struct
 	VkBuffer buffer;
 	size_t memsize;
 	VkDeviceMemory memory;
+	VkImage tempimage;	//only if it needed converting first
+	VkDeviceMemory tempmemory;
 	void (*gotrgbdata) (void *rgbdata, intptr_t bytestride, size_t width, size_t height, enum uploadfmt fmt);
 } vkscreencapture_t;
 
@@ -3851,11 +4016,19 @@ static void VKVID_CopiedRGBData (void*ctx)
 	vkUnmapMemory(vk.device, capt->memory);
 	vkDestroyBuffer(vk.device, capt->buffer, vkallocationcb);
 	vkFreeMemory(vk.device, capt->memory, vkallocationcb);
+	if (capt->tempimage)
+	{
+		vkDestroyImage(vk.device, capt->tempimage, vkallocationcb);
+		vkFreeMemory(vk.device, capt->tempmemory, vkallocationcb);
+	}
 }
 void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, intptr_t bytestride, size_t width, size_t height, enum uploadfmt fmt))
 {
 	//should be half way through rendering
 	vkscreencapture_t *capt;
+	struct vk_rendertarg *rt;
+	VkImage src;
+	VkImageLayout rtlayout;
 
 	VkBufferImageCopy icpy;
 
@@ -3872,8 +4045,8 @@ void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, intptr_t bytest
 
 	capt = VK_AtFrameEnd(VKVID_CopiedRGBData, NULL, sizeof(*capt));
 	capt->gotrgbdata = gotrgbdata;
+	capt->tempimage = VK_NULL_HANDLE;
 
-	//FIXME: vkCmdBlitImage the image to convert it from half-float or whatever to a format that our screenshot etc code can cope with.
 	capt->imageformat = TF_BGRA32;
 	capt->imagestride = vk.frame->backbuf->colour.width*4;	//vulkan is top-down, so this should be positive.
 	capt->imagewidth = vk.frame->backbuf->colour.width;
@@ -3896,9 +4069,58 @@ void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, intptr_t bytest
 	DebugSetName(VK_OBJECT_TYPE_DEVICE_MEMORY, (uint64_t)capt->memory, "VKVID_QueueGetRGBData");
 	VkAssert(vkBindBufferMemory(vk.device, capt->buffer, capt->memory, 0));
 
-	set_image_layout(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
-			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+	rt = vk.frame->backbuf;
+	rtlayout = (rt->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	if (R2D_Flush)
+		R2D_Flush();
+	vkCmdEndRenderPass(rt->cbuf);	//can't copy things in the middle of one.
+
+	src = rt->colour.image;
+	set_image_layout(rt->cbuf, src, VK_IMAGE_ASPECT_COLOR_BIT,
+			rtlayout, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+	if (vk.backbufformat != VK_FORMAT_B8G8R8A8_UNORM && vk.backbufformat != VK_FORMAT_B8G8R8A8_SRGB)
+	{	//other formats need converting to something that the video code can cope with (and might not even be the same size).
+		VkImageCreateInfo ici = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+		VkImageBlit iblt;
+		ici.imageType = VK_IMAGE_TYPE_2D;
+		ici.format = (vid.flags & VID_SRGB_FB)?VK_FORMAT_B8G8R8A8_SRGB:VK_FORMAT_B8G8R8A8_UNORM;
+		ici.extent.width = capt->imagewidth;
+		ici.extent.height = capt->imageheight;
+		ici.extent.depth = 1;
+		ici.mipLevels = 1;
+		ici.arrayLayers = 1;
+		ici.samples = VK_SAMPLE_COUNT_1_BIT;
+		ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+		ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+		ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+		ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		VkAssert(vkCreateImage(vk.device, &ici, vkallocationcb, &capt->tempimage));
+		vkGetImageMemoryRequirements(vk.device, capt->tempimage, &mem_reqs);
+		memAllocInfo.allocationSize = mem_reqs.size;
+		memAllocInfo.memoryTypeIndex = vk_find_memory_try(mem_reqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		if (memAllocInfo.memoryTypeIndex == ~0u)
+			memAllocInfo.memoryTypeIndex = vk_find_memory_require(mem_reqs.memoryTypeBits, 0);
+		VkAssert(vkAllocateMemory(vk.device, &memAllocInfo, vkallocationcb, &capt->tempmemory));
+		VkAssert(vkBindImageMemory(vk.device, capt->tempimage, capt->tempmemory, 0));
+
+		set_image_layout(rt->cbuf, capt->tempimage, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_UNDEFINED, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+		memset(&iblt, 0, sizeof(iblt));
+		iblt.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		iblt.srcSubresource.layerCount = 1;
+		iblt.srcOffsets[1].x = capt->imagewidth;
+		iblt.srcOffsets[1].y = capt->imageheight;
+		iblt.srcOffsets[1].z = 1;
+		iblt.dstSubresource = iblt.srcSubresource;
+		iblt.dstOffsets[1] = iblt.srcOffsets[1];
+		vkCmdBlitImage(rt->cbuf, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capt->tempimage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &iblt, VK_FILTER_NEAREST);
+		set_image_layout(rt->cbuf, capt->tempimage, VK_IMAGE_ASPECT_COLOR_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+		src = capt->tempimage;
+	}
 
 	icpy.bufferOffset = 0;
 	icpy.bufferRowLength = 0;	//packed
@@ -3914,11 +4136,12 @@ void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, intptr_t bytest
 	icpy.imageExtent.height = capt->imageheight;
 	icpy.imageExtent.depth = 1;
 
-	vkCmdCopyImageToBuffer(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, capt->buffer, 1, &icpy);
+	vkCmdCopyImageToBuffer(rt->cbuf, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capt->buffer, 1, &icpy);
 
-	set_image_layout(vk.rendertarg->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
-			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+	set_image_layout(rt->cbuf, rt->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
+			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			rtlayout, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+	vkCmdBeginRenderPass(rt->cbuf, &rt->restartinfo, VK_SUBPASS_CONTENTS_INLINE);
 }
 
 char	*VKVID_GetRGBInfo			(int *bytestride, int *truevidwidth, int *truevidheight, enum uploadfmt *fmt)
@@ -3931,7 +4154,7 @@ char	*VKVID_GetRGBInfo			(int *bytestride, int *truevidwidth, int *truevidheight
 	//this might be relaxed on mobile, but who really takes screenshots on mobiles anyway?!? anyway, video capture shouldn't be using this either way so top performance isn't a concern
 	if (VK_SCR_GrabBackBuffer())
 	{
-		VkImageLayout framebufferlayout = (vk.frame->skippresent && vk.skip.copied[vk.frame->skipimage])?VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;//vk.frame->backbuf->colour.layout;
+		VkImageLayout framebufferlayout = vk.hdr.mode?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:(vk.frame->skippresent && vk.skip.copied[vk.frame->skipimage])?VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;//vk.frame->backbuf->colour.layout;
 
 		void *imgdata, *outdata;
 		struct vk_fencework *fence = VK_FencedBegin(NULL, 0);
@@ -4032,7 +4255,7 @@ char	*VKVID_GetRGBInfo			(int *bytestride, int *truevidwidth, int *truevidheight
 			iblt.dstOffsets[1].y = vid.pixelheight;
 			iblt.dstOffsets[1].z = 1;
 
-			vkCmdBlitImage(fence->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, tempimage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &iblt, VK_FILTER_LINEAR);
+			vkCmdBlitImage(fence->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tempimage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &iblt, VK_FILTER_LINEAR);
 		}
 		set_image_layout(fence->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
@@ -4144,9 +4367,7 @@ static void VK_PaintScreen(void)
 	{
 		Editor_Draw();
 		V_UpdatePalette (false);
-#if defined(_WIN32) && defined(GLQUAKE)
 		Media_RecordFrame();
-#endif
 		R2D_BrightenScreen();
 
 		if (key_dest_mask & kdm_console)
@@ -4219,9 +4440,7 @@ static void VK_PaintScreen(void)
 	V_UpdatePalette (false);
 	R2D_BrightenScreen();
 
-#if defined(_WIN32) && defined(GLQUAKE)
 	Media_RecordFrame();
-#endif
 
 	RSpeedShow();
 }
@@ -5268,7 +5487,8 @@ qboolean VK_SCR_GrabBackBuffer(void)
 	vk.frame->skipimage = skipimage;
 	vk.frame->skipseq = skipseq;
 	vk.frame->presentid = 0;
-	vk.frame->backbuf = skip?&vk.skip.img[skipimage]:&vk.backbufs[vk.bufferidx];
+	vk.frame->finalbuf = skip?&vk.skip.img[skipimage]:&vk.backbufs[vk.bufferidx];
+	vk.frame->backbuf = vk.hdr.mode?&vk.hdr.draw:vk.frame->finalbuf;
 	vk.rendertarg = vk.frame->backbuf;
 
 	vk.frame->numcbufs = 0;
@@ -5318,7 +5538,7 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		imgbarrier.subresourceRange.layerCount = 1;
 		imgbarrier.srcQueueFamilyIndex = vk.queuefam[1];
 		imgbarrier.dstQueueFamilyIndex = vk.queuefam[0];
-		if (vk.frame->backbuf->firstuse || vk.frame->skippresent)
+		if (vk.frame->backbuf->firstuse || vk.frame->skippresent || vk.hdr.mode)
 		{	//(the skip buffer is never presented, so has no presentation layout/queue to come from)
 			imgbarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 			imgbarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -5342,7 +5562,13 @@ qboolean VK_SCR_GrabBackBuffer(void)
 		imgbarrier.subresourceRange.layerCount = 1;
 		imgbarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 		imgbarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vkCmdPipelineBarrier(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &imgbarrier);
+		if (vk.hdr.mode)
+		{	//the last frame might still be using it.
+			imgbarrier.srcAccessMask = imgbarrier.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+			vkCmdPipelineBarrier(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, 0, 0, NULL, 0, NULL, 1, &imgbarrier);
+		}
+		else
+			vkCmdPipelineBarrier(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &imgbarrier);
 	}
 	VKBE_RestartFrame();
 
@@ -5445,6 +5671,75 @@ void VK_DebugFramerate(void)
 }
 #endif
 
+//vid_hdr: the frame's finished (and its render pass ended), so convert it to hdr10.
+static void VK_HDR_Output(void)
+{
+	struct vk_rendertarg *src = vk.frame->backbuf, *dst = vk.frame->finalbuf;
+	VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+	VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+	VkRenderPassBeginInfo rpbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+	VkClearValue clearvalues[2];
+	float white, peak;
+	shader_t *s = R_RegisterShader("fte_hdr10", 0,
+		"{\n"
+			"program hdr10\n"
+			"{\n"
+				"map $sourcecolour\n"
+				"nodepthtest\n"
+			"}\n"
+		"}\n"
+		);
+
+	//the pass left the source ready to be sampled, but it needs to have been written first.
+	mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	b.srcAccessMask = 0;
+	b.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+	b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;	//we're replacing all of it
+	b.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	b.image = dst->colour.image;
+	b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	b.subresourceRange.levelCount = 1;
+	b.subresourceRange.layerCount = 1;
+	b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	vkCmdPipelineBarrier(src->cbuf, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 1, &mb, 0, NULL, 1, &b);
+	src->colour.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	dst->colour.layout = b.newLayout;
+
+	memset(clearvalues, 0, sizeof(clearvalues));
+	clearvalues[1].depthStencil.depth = 1;
+	rpbi.renderPass = VK_GetRenderPass(RP_DEPTHCLEAR|RP_NODEPTH|RP_OUTPUT);
+	rpbi.framebuffer = dst->framebuffer;
+	rpbi.renderArea.extent.width = dst->colour.width;
+	rpbi.renderArea.extent.height = dst->colour.height;
+	rpbi.clearValueCount = countof(clearvalues);
+	rpbi.pClearValues = clearvalues;
+	dst->cbuf = src->cbuf;
+	dst->width = dst->colour.width;
+	dst->height = dst->colour.height;
+	dst->restartinfo = rpbi;	//(nothing should interrupt it)
+	dst->firstuse = false;
+	vk.rendertarg = dst;
+	VKBE_ForgetPipeline();	//it's in the middle of a command buffer, but a different pass.
+	vkCmdBeginRenderPass(dst->cbuf, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+	VK_Set2D();
+	VKBE_SelectMode(BEM_STANDARD);
+
+	VK_HDR_GetLevels(&white, &peak);
+	vk.sourcecolour = &src->q_colour;
+	R2D_ImageColours(white, peak, 0, 1);
+	R2D_Image(0, 0, vid.width, vid.height, 0, 0, 1, 1, s);
+	R2D_ImageColours(1, 1, 1, 1);
+	if (R2D_Flush)
+		R2D_Flush();
+	vkCmdEndRenderPass(dst->cbuf);
+
+	vk.rendertarg = src;	//whatever's left to do uses its command buffer.
+	VKBE_SelectMode(BEM_STANDARD);
+	VKBE_ForgetPipeline();
+}
+
 qboolean	VK_SCR_UpdateScreen			(void)
 {
 	VkImageLayout fblayout;
@@ -5452,8 +5747,9 @@ qboolean	VK_SCR_UpdateScreen			(void)
 	VK_FencedCheck();
 
 	//a few cvars need some extra work if they're changed
-	if ((vk.allowsubmissionthread && vk_submissionthread.modified) || vid_vsync.modified || vk_waitfence.modified || vid_triplebuffer.modified || vid_srgb.modified || vid_multisample.modified)
+	if ((vk.allowsubmissionthread && vk_submissionthread.modified) || vid_vsync.modified || vk_waitfence.modified || vid_triplebuffer.modified || vid_srgb.modified || vid_hdr.modified || vid_hdr_force.modified || vid_multisample.modified)
 		vk.neednewswapchain = true;
+	VK_HDR_CheckScreen();
 
 	if (vk.devicelost)
 	{	//vkQueueSubmit returning vk_error_device_lost means we give up and try resetting everything.
@@ -5554,7 +5850,10 @@ qboolean	VK_SCR_UpdateScreen			(void)
 		vkCmdCopyImageToBuffer(vk.frame->cbuf, vk.frame->backbuf->colour.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &region);
 	}*/
 
-	if (!(vk.frame->backbuf->rpassflags & RP_PRESENTABLE) && !vk.frame->skippresent)
+	if (vk.hdr.mode)
+		VK_HDR_Output();
+
+	if (!(vk.frame->finalbuf->rpassflags & RP_PRESENTABLE) && !vk.frame->skippresent)
 	{
 		VkImageMemoryBarrier imgbarrier = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
 		imgbarrier.pNext = NULL;
@@ -5562,7 +5861,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 		imgbarrier.dstAccessMask = 0;
 		imgbarrier.oldLayout = fblayout;
 		imgbarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-		imgbarrier.image = vk.frame->backbuf->colour.image;
+		imgbarrier.image = vk.frame->finalbuf->colour.image;
 		imgbarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 		imgbarrier.subresourceRange.baseMipLevel = 0;
 		imgbarrier.subresourceRange.levelCount = 1;
@@ -5571,7 +5870,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 		imgbarrier.srcQueueFamilyIndex = vk.queuefam[0];
 		imgbarrier.dstQueueFamilyIndex = vk.queuefam[1];
 		vkCmdPipelineBarrier(vk.rendertarg->cbuf,  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &imgbarrier);
-		vk.rendertarg->colour.layout = imgbarrier.newLayout;
+		vk.frame->finalbuf->colour.layout = imgbarrier.newLayout;
 	}
 
 //	vkCmdWriteTimestamp(vk.rendertarg->cbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, querypool, vk.bufferidx*2+1);
@@ -5592,7 +5891,7 @@ qboolean	VK_SCR_UpdateScreen			(void)
 		if (vk.frame->skippresent)	//rendered offscreen: no swapchain image to wait for, the presenter thread shows it.
 			VK_Submit_SkipFrame(vk.rendertarg->cbuf, vk.frame->finishedfence, &fw->fw, vk.frame->skipseq, vk.frame->skipimage);
 		else
-			VK_Submit_Work(vk.rendertarg->cbuf, vk.frame->acquiresemaphore, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, vk.frame->backbuf->presentsemaphore, vk.frame->finishedfence, vk.frame, &fw->fw);
+			VK_Submit_Work(vk.rendertarg->cbuf, vk.frame->acquiresemaphore, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, vk.frame->finalbuf->presentsemaphore, vk.frame->finishedfence, vk.frame, &fw->fw);
 	}
 
 	//now would be a good time to do any compute work or lightmap updates...
@@ -5822,7 +6121,9 @@ VkRenderPass VK_GetRenderPass(int pass)
 
 	if (color_reference.attachment != ~(uint32_t)0)
 	{
-		if (pass&RP_FP16)
+		if (pass&RP_OUTPUT)
+			attachments[color_reference.attachment].format = vk.hdr.format;
+		else if (pass&RP_FP16)
 			attachments[color_reference.attachment].format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		else if (pass&RP_VR)
 			attachments[color_reference.attachment].format = vk.backbufformat;	//FIXME
@@ -5946,9 +6247,9 @@ void VK_DoPresent(struct vkframe *theframe)
 	VkPresentInfoKHR presinfo = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 	if (!theframe)
 		return;	//used to ensure that the queue is flushed at shutdown
-	framenum = theframe->backbuf - vk.backbufs;
+	framenum = theframe->finalbuf - vk.backbufs;
 	presinfo.waitSemaphoreCount = 1;
-	presinfo.pWaitSemaphores = &theframe->backbuf->presentsemaphore;
+	presinfo.pWaitSemaphores = &theframe->finalbuf->presentsemaphore;
 	presinfo.swapchainCount = 1;
 	presinfo.pSwapchains = &vk.swapchain;
 	presinfo.pImageIndices = &framenum;
@@ -6538,7 +6839,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 	VkInstanceCreateInfo inst_info;
 	qboolean portabilityenum = false;
 	int gpuidx = 0;
-	const char *extensions[12];
+	const char *extensions[16];
 	uint32_t extensions_count = 0;
 
 	qboolean	ignorequeuebugs = false;
@@ -6567,6 +6868,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		{&vk.khr_present_wait,				"VK_KHR_present_wait",							NULL,							true, NULL, NULL},
 		{&vk.khr_present_id2,				"VK_KHR_present_id2",							NULL,							true, NULL, NULL},
 		{&vk.khr_present_wait2,				"VK_KHR_present_wait2",							NULL,							true, NULL, NULL},
+		{&vk.ext_hdr_metadata,				"VK_EXT_hdr_metadata",							NULL,							true, NULL, NULL},	//for vid_hdr
 		{&vk.amd_rasterization_order,		VK_AMD_RASTERIZATION_ORDER_EXTENSION_NAME,		&vk_amd_rasterization_order,	false, NULL, NULL},
 #ifdef VK_KHR_fragment_shading_rate
 		{&vk.khr_fragment_shading_rate,		VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME,	&vK_khr_fragment_shading_rate,	true, NULL, NULL},
@@ -6647,6 +6949,8 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 				extensions[extensions_count++] = "VK_KHR_portability_enumeration";
 				portabilityenum = true;
 			}
+			else if (sysextnames && !strcmp(ext[i].extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+				extensions[extensions_count++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;	//drivers (on windows, at least) don't mention hdr formats without it.
 			else if (sysextnames && !strcmp(ext[i].extensionName, VK_KHR_SURFACE_EXTENSION_NAME))
 			{
 				extensions[extensions_count++] = VK_KHR_SURFACE_EXTENSION_NAME;
@@ -7559,7 +7863,7 @@ qboolean VK_Init(rendererstate_t *info, const char *const*sysextnames, unsigned 
 		}
 #endif
 	}
-	if (info->srgb > 0 && (vid.flags & VID_SRGB_FB))
+	if ((info->srgb > 0 || vk.hdr.mode) && (vid.flags & VID_SRGB_FB))
 		vid.flags |= VID_SRGBAWARE;
 	else	//this used to stay set after vid_srgb 0 + vid_restart, keeping linear lighting and hdr (e5bgr9) lightmaps.
 		vid.flags &= ~VID_SRGBAWARE;
@@ -7580,6 +7884,8 @@ void VK_Shutdown(void)
 
 	for (i = 0; i < countof(postproc); i++)
 		VKBE_RT_Gen(&postproc[i], NULL, 0, 0, false, RT_IMAGEFLAGS);
+	vk_queryhdrscreen = NULL;
+	vid.hdr = VIDHDR_UNSUPPORTED;
 	VKBE_RT_Gen_Cube(&vk_rt_cubemap, 0, false);
 	VK_R_BloomShutdown();
 	VK_R_SMAAShutdown();

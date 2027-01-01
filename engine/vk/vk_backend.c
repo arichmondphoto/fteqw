@@ -18,6 +18,7 @@ static texid_t VKBE_VolFog_Texture(void);
 #define PERMUTATION_BEM_WIREFRAME (1u<<15)
 #define PERMUTATION_BEM_MRT_SHIFT 16	//3 bits: number of extra colour attachments (matches RP_MRTCOUNT)
 #define PERMUTATION_BEM_MRT_MASK (7u<<PERMUTATION_BEM_MRT_SHIFT)
+#define PERMUTATION_BEM_OUTPUT (1u<<19)	//RP_OUTPUT
 
 #undef BE_Init
 #undef BE_SelectMode
@@ -1546,6 +1547,11 @@ static VkAccelerationStructureKHR VKBE_GenerateTLAS(void)
 
 //called at the start of each frame
 //resets the working dynamic buffers to this frame's storage, to avoid stepping on frames owned by the gpu
+//call this when starting a render pass without VKBE_RT_Begin
+void VKBE_ForgetPipeline(void)
+{
+	shaderstate.rc.activepipeline = VK_NULL_HANDLE;
+}
 void VKBE_RestartFrame(void)
 {
 	uint32_t i;
@@ -2767,6 +2773,8 @@ static VkRenderPass BE_PipelineRenderPass(unsigned int permu)
 		i |= RP_FP16;
 	if (permu&PERMUTATION_BEM_VR)
 		i |= RP_VR;
+	if (permu&PERMUTATION_BEM_OUTPUT)
+		i |= RP_OUTPUT;
 	if (!(permu&(PERMUTATION_BEM_DEPTHONLY|PERMUTATION_BEM_MULTISAMPLE)))
 		i |= ((permu&PERMUTATION_BEM_MRT_MASK)>>PERMUTATION_BEM_MRT_SHIFT)<<RP_MRT_SHIFT;
 	return VK_GetRenderPass(i);
@@ -3295,6 +3303,8 @@ static void VK_Precompile_Queue(struct precompilejobs_s *jobs, const char *name,
 	struct pipeline_s *pipe;
 	char progname[1024];
 	if (permu & PERMUTATION_BEM_VR)
+		return;
+	if ((permu & PERMUTATION_BEM_OUTPUT) && !vk.hdr.mode)
 		return;
 	if ((permu & PERMUTATION_BEM_MULTISAMPLE) && vk.multisamplebits == VK_SAMPLE_COUNT_1_BIT)
 		return;
@@ -4200,6 +4210,8 @@ void VKBE_SelectMode(backendmode_t mode)
 		shaderstate.modepermutation |= PERMUTATION_BEM_FP16;
 	if (vk.rendertarg->rpassflags & RP_VR)
 		shaderstate.modepermutation |= PERMUTATION_BEM_VR;
+	if (vk.rendertarg->rpassflags & RP_OUTPUT)
+		shaderstate.modepermutation |= PERMUTATION_BEM_OUTPUT;
 	if (!(vk.rendertarg->rpassflags & RP_MULTISAMPLE))
 		shaderstate.modepermutation |= RP_MRTCOUNT(vk.rendertarg->rpassflags)<<PERMUTATION_BEM_MRT_SHIFT;
 
@@ -5491,7 +5503,7 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 	targ->restartinfo.clearValueCount = 3+nummrt;	//attachment indexes: colour, depth, mscolour (msaa only), then mrt (non-msaa only, so starting at 2)
 	targ->depthcleared = true;	//will be once its activated.
 
-	if (targ->width == width && targ->height == height && targ->q_colour.flags == flags && (!(targ->rpassflags&RP_MULTISAMPLE))==(targ->mscolour.image==VK_NULL_HANDLE) && targ->nummrt == nummrt)
+	if (targ->width == width && targ->height == height && targ->q_colour.flags == flags && (targ->externalimage || !width || targ->colour.vkformat == ((targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat)) && (!(targ->rpassflags&RP_MULTISAMPLE))==(targ->mscolour.image==VK_NULL_HANDLE) && targ->nummrt == nummrt)
 	{
 		if ((colour && colour->image == targ->colour.image) || (!colour && !targ->externalimage))
 		{
@@ -5556,6 +5568,7 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 		targ->restartinfo.renderPass = VK_GetRenderPass(RP_FULLCLEAR|targ->rpassflags);
 
 		colour_imginfo.format = (targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
+		targ->colour.vkformat = colour_imginfo.format;	//(vid_srgb and vid_hdr can change it)
 	}
 	colour_imginfo.flags = 0;
 	colour_imginfo.imageType = VK_IMAGE_TYPE_2D;
@@ -5789,7 +5802,7 @@ void VKBE_RT_Gen_Cube(struct vk_rendertarg_cube *targ, uint32_t size, qboolean c
 	targ->q_colour.vkimage = &targ->colour;
 	targ->q_depth.vkimage = &targ->depth;
 
-	colour_imginfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+	colour_imginfo.format = vk.hdr.mode?vk.backbufformat:VK_FORMAT_R8G8B8A8_UNORM;
 	colour_imginfo.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
 	colour_imginfo.imageType = VK_IMAGE_TYPE_2D;
 	colour_imginfo.extent.width = size;
@@ -7598,7 +7611,7 @@ void VKBE_BeginShadowmapFace(void)
 	vkCmdSetScissor(vk.rendertarg->cbuf, 0, 1, &wrekt);
 
 	//shadowmaps never multisample...
-	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK);
+	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK|PERMUTATION_BEM_OUTPUT);
 }
 #endif
 

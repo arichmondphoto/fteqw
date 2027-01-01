@@ -104,6 +104,10 @@ typedef struct
 
 	int				numpages;
 	unsigned int	flags;	//VID_* flags
+#define VIDHDR_UNSUPPORTED	0	//this renderer, driver, or desktop can't do hdr10
+#define VIDHDR_SCREENOFF	1	//it could, but the screen's not an hdr one, or it's turned off in the system's settings.
+#define VIDHDR_AVAILABLE	2
+	int				hdr;	//VIDHDR_*, what vid_hdr can do right now
 
 	unsigned		rotpixelwidth; /*width after rotation in pixels*/
 	unsigned		rotpixelheight; /*pixel after rotation in pixels*/

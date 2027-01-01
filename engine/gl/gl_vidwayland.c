@@ -51,6 +51,9 @@ extern cvar_t vid_conautoscale;
 #define WP_POINTER_CONSTRAINTS_NAME "zwp_pointer_constraints_v1"
 #define WP_CURSOR_SHAPE_MANAGER_NAME "wp_cursor_shape_manager_v1"
 #define WP_VIEWPORTER_NAME "wp_viewporter"	//lets us render fullscreen at a lower resolution and have the compositor stretch it	//lets us ask for the desktop's normal arrow (plasma 6, gnome 46+, etc)
+#ifdef VKQUAKE
+#define WP_COLOR_MANAGER_NAME "wp_color_manager_v1"	//tells us if the screen's showing hdr, and how bright it goes. (the vulkan driver does the rest)
+#endif
 #define WP_RELATIVE_POINTER_MANAGER_NAME "zwp_relative_pointer_manager_v1"
 #define ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_NAME "org_kde_kwin_server_decoration_manager" //comment out to disable once the XDG version is tested.
 //FIXME: needs testing. #define XDG_DECORATION_MANAGER_NAME "zxdg_decoration_manager_v1"
@@ -384,6 +387,18 @@ static struct wdisplay_s
 	struct wp_viewport *viewport;
 	qboolean viewportscaled;	//fullscreen at reqwidth*reqheight, stretched by the compositor.
 #endif
+#ifdef WP_COLOR_MANAGER_NAME
+	struct
+	{
+		struct wl_proxy *manager;
+		struct wl_proxy *feedback;
+		struct wl_proxy *desc;
+		struct wl_proxy *info;
+		qboolean parametric;
+		uint32_t maxlum, reflum, targetlum;	//being received
+		struct vkhdrscreen_s screen;	//the last complete one
+	} colour;
+#endif
 	int mousex,mousey;
 
 	//window stuff
@@ -652,6 +667,238 @@ static void WL_BindViewporter(struct wl_registry *registry, uint32_t id)
 
 	pwp_viewport_interface = &wp_viewport_interface;
 	w.viewporter = pwl_registry_bind(registry, id, &wp_viewporter_interface, 1);
+}
+#endif
+
+#ifdef WP_COLOR_MANAGER_NAME
+//wp_color_management_v1: we only ask what the compositor would like our window to be, which depends on the screen that it's on.
+#define WP_COLOR_MANAGER_V1_DESTROY 0
+#define WP_COLOR_MANAGER_V1_GET_SURFACE_FEEDBACK 3
+#define WP_COLOR_MANAGER_V1_FEATURE_PARAMETRIC 1
+#define WP_COLOR_MANAGEMENT_SURFACE_FEEDBACK_V1_DESTROY 0
+#define WP_COLOR_MANAGEMENT_SURFACE_FEEDBACK_V1_GET_PREFERRED_PARAMETRIC 2
+#define WP_IMAGE_DESCRIPTION_V1_DESTROY 0
+#define WP_IMAGE_DESCRIPTION_V1_GET_INFORMATION 1
+#define WL_COLOUR_WHITE 203	//compositors make this level of an hdr10 window match the white of ordinary windows.
+static const struct wl_interface *wl_colour_notypes[8];
+static const struct wl_message wp_image_description_info_v1_events[] = {
+	{ "done", "", wl_colour_notypes },
+	{ "icc_file", "hu", wl_colour_notypes },
+	{ "primaries", "iiiiiiii", wl_colour_notypes },
+	{ "primaries_named", "u", wl_colour_notypes },
+	{ "tf_power", "u", wl_colour_notypes },
+	{ "tf_named", "u", wl_colour_notypes },
+	{ "luminances", "uuu", wl_colour_notypes },
+	{ "target_primaries", "iiiiiiii", wl_colour_notypes },
+	{ "target_luminance", "uu", wl_colour_notypes },
+	{ "target_max_cll", "u", wl_colour_notypes },
+	{ "target_max_fall", "u", wl_colour_notypes },
+};
+static const struct wl_interface wp_image_description_info_v1_interface = {
+	"wp_image_description_info_v1", 1,
+	0, NULL,
+	11, wp_image_description_info_v1_events,
+};
+static const struct wl_interface *wp_image_description_v1_types[] = {&wp_image_description_info_v1_interface};
+static const struct wl_message wp_image_description_v1_requests[] = {
+	{ "destroy", "", wl_colour_notypes },
+	{ "get_information", "n", wp_image_description_v1_types },
+};
+static const struct wl_message wp_image_description_v1_events[] = {
+	{ "failed", "us", wl_colour_notypes },
+	{ "ready", "u", wl_colour_notypes },
+};
+static const struct wl_interface wp_image_description_v1_interface = {
+	"wp_image_description_v1", 1,
+	2, wp_image_description_v1_requests,
+	2, wp_image_description_v1_events,
+};
+static const struct wl_interface *wp_color_management_surface_feedback_v1_types[] = {&wp_image_description_v1_interface};
+static const struct wl_message wp_color_management_surface_feedback_v1_requests[] = {
+	{ "destroy", "", wl_colour_notypes },
+	{ "get_preferred", "n", wp_color_management_surface_feedback_v1_types },
+	{ "get_preferred_parametric", "n", wp_color_management_surface_feedback_v1_types },
+};
+static const struct wl_message wp_color_management_surface_feedback_v1_events[] = {
+	{ "preferred_changed", "u", wl_colour_notypes },
+};
+static const struct wl_interface wp_color_management_surface_feedback_v1_interface = {
+	"wp_color_management_surface_feedback_v1", 1,
+	3, wp_color_management_surface_feedback_v1_requests,
+	1, wp_color_management_surface_feedback_v1_events,
+};
+
+static void WL_Colour_DestroyDesc(void)
+{
+	if (w.colour.info)
+		pwl_proxy_destroy(w.colour.info);	//(has no destroy request)
+	w.colour.info = NULL;
+	if (w.colour.desc)
+	{
+		pwl_proxy_marshal(w.colour.desc, WP_IMAGE_DESCRIPTION_V1_DESTROY);
+		pwl_proxy_destroy(w.colour.desc);
+	}
+	w.colour.desc = NULL;
+}
+static void WL_Colour_Info_Done(void *data, struct wl_proxy *info)
+{
+	struct vkhdrscreen_s s = {false};
+	uint32_t most = w.colour.targetlum?w.colour.targetlum:w.colour.maxlum;
+	if (w.colour.reflum && most)
+	{
+		s.known = true;
+		s.hdr = most > w.colour.reflum*1.05;
+		s.white = WL_COLOUR_WHITE;
+		if (most < 10000)	//otherwise that's just as far as hdr10 goes, and not what the screen does.
+			s.peak = most * (float)WL_COLOUR_WHITE / w.colour.reflum;
+	}
+	w.colour.screen = s;
+	Con_DPrintf("Wayland: screen's white is %u nits, and it goes up to %u (%s)\n", w.colour.reflum, most, s.hdr?"hdr":"not hdr");
+	WL_Colour_DestroyDesc();
+}
+static void WL_Colour_Info_ICC(void *data, struct wl_proxy *info, int32_t fd, uint32_t size)
+{
+	close(fd);
+}
+static void WL_Colour_Info_Primaries(void *data, struct wl_proxy *info, int32_t rx, int32_t ry, int32_t gx, int32_t gy, int32_t bx, int32_t by, int32_t wx, int32_t wy)
+{
+}
+static void WL_Colour_Info_UInt(void *data, struct wl_proxy *info, uint32_t v)
+{
+}
+static void WL_Colour_Info_Luminances(void *data, struct wl_proxy *info, uint32_t minlum, uint32_t maxlum, uint32_t reflum)
+{
+	w.colour.maxlum = maxlum;
+	w.colour.reflum = reflum;
+}
+static void WL_Colour_Info_TargetLuminance(void *data, struct wl_proxy *info, uint32_t minlum, uint32_t maxlum)
+{
+	w.colour.targetlum = maxlum;
+}
+static void (*const wl_colour_info_listener[])(void) =
+{
+	(void(*)(void))WL_Colour_Info_Done,
+	(void(*)(void))WL_Colour_Info_ICC,
+	(void(*)(void))WL_Colour_Info_Primaries,
+	(void(*)(void))WL_Colour_Info_UInt,
+	(void(*)(void))WL_Colour_Info_UInt,
+	(void(*)(void))WL_Colour_Info_UInt,
+	(void(*)(void))WL_Colour_Info_Luminances,
+	(void(*)(void))WL_Colour_Info_Primaries,
+	(void(*)(void))WL_Colour_Info_TargetLuminance,
+	(void(*)(void))WL_Colour_Info_UInt,
+	(void(*)(void))WL_Colour_Info_UInt,
+};
+static void WL_Colour_Desc_Failed(void *data, struct wl_proxy *desc, uint32_t cause, const char *msg)
+{
+	memset(&w.colour.screen, 0, sizeof(w.colour.screen));
+	WL_Colour_DestroyDesc();
+}
+static void WL_Colour_Desc_Ready(void *data, struct wl_proxy *desc, uint32_t identity)
+{
+	w.colour.maxlum = w.colour.reflum = w.colour.targetlum = 0;
+	w.colour.info = pwl_proxy_marshal_constructor(desc, WP_IMAGE_DESCRIPTION_V1_GET_INFORMATION, &wp_image_description_info_v1_interface, NULL);
+	if (w.colour.info)
+		pwl_proxy_add_listener(w.colour.info, (void(**)(void))wl_colour_info_listener, NULL);
+}
+static void (*const wl_colour_desc_listener[])(void) =
+{
+	(void(*)(void))WL_Colour_Desc_Failed,
+	(void(*)(void))WL_Colour_Desc_Ready,
+};
+static void WL_Colour_Feedback_Changed(void *data, struct wl_proxy *feedback, uint32_t identity)
+{	//moved to another screen, or the screen's settings changed.
+	WL_Colour_DestroyDesc();
+	w.colour.desc = pwl_proxy_marshal_constructor(w.colour.feedback, WP_COLOR_MANAGEMENT_SURFACE_FEEDBACK_V1_GET_PREFERRED_PARAMETRIC, &wp_image_description_v1_interface, NULL);
+	if (w.colour.desc)
+		pwl_proxy_add_listener(w.colour.desc, (void(**)(void))wl_colour_desc_listener, NULL);
+}
+static void (*const wl_colour_feedback_listener[])(void) =
+{
+	(void(*)(void))WL_Colour_Feedback_Changed,
+};
+static void WL_Colour_Manager_UInt(void *data, struct wl_proxy *manager, uint32_t v)
+{
+}
+static void WL_Colour_Manager_Feature(void *data, struct wl_proxy *manager, uint32_t feature)
+{
+	if (feature == WP_COLOR_MANAGER_V1_FEATURE_PARAMETRIC)
+		w.colour.parametric = true;
+}
+static void WL_Colour_Manager_Done(void *data, struct wl_proxy *manager)
+{
+}
+static void (*const wl_colour_manager_listener[])(void) =
+{
+	(void(*)(void))WL_Colour_Manager_UInt,		//supported_intent
+	(void(*)(void))WL_Colour_Manager_Feature,
+	(void(*)(void))WL_Colour_Manager_UInt,		//supported_tf_named
+	(void(*)(void))WL_Colour_Manager_UInt,		//supported_primaries_named
+	(void(*)(void))WL_Colour_Manager_Done,
+};
+static void WL_BindColourManager(struct wl_registry *registry, uint32_t id)
+{
+	static const struct wl_interface *types[2];
+	static const struct wl_message wp_color_manager_v1_requests[] = {
+		{ "destroy", "", wl_colour_notypes },
+		{ "get_output", "no", wl_colour_notypes },	//(unused ones are left unspecified)
+		{ "get_surface", "no", wl_colour_notypes },
+		{ "get_surface_feedback", "no", types },
+		{ "create_icc_creator", "n", wl_colour_notypes },
+		{ "create_parametric_creator", "n", wl_colour_notypes },
+		{ "create_windows_scrgb", "n", wl_colour_notypes },
+	};
+	static const struct wl_message wp_color_manager_v1_events[] = {
+		{ "supported_intent", "u", wl_colour_notypes },
+		{ "supported_feature", "u", wl_colour_notypes },
+		{ "supported_tf_named", "u", wl_colour_notypes },
+		{ "supported_primaries_named", "u", wl_colour_notypes },
+		{ "done", "", wl_colour_notypes },
+	};
+	static const struct wl_interface wp_color_manager_v1_interface = {
+		"wp_color_manager_v1", 1,
+		7, wp_color_manager_v1_requests,
+		5, wp_color_manager_v1_events,
+	};
+	types[0] = &wp_color_management_surface_feedback_v1_interface;
+	types[1] = pwl_surface_interface;
+	w.colour.manager = pwl_registry_bind(registry, id, &wp_color_manager_v1_interface, 1);
+	if (w.colour.manager)
+		pwl_proxy_add_listener(w.colour.manager, (void(**)(void))wl_colour_manager_listener, NULL);
+}
+//once there's a window.
+static void WL_Colour_Start(void)
+{
+	int i;
+	if (!w.colour.manager || !w.colour.parametric || !w.surface)
+		return;
+	w.colour.feedback = pwl_proxy_marshal_constructor(w.colour.manager, WP_COLOR_MANAGER_V1_GET_SURFACE_FEEDBACK, &wp_color_management_surface_feedback_v1_interface, NULL, w.surface);
+	if (!w.colour.feedback)
+		return;
+	pwl_proxy_add_listener(w.colour.feedback, (void(**)(void))wl_colour_feedback_listener, NULL);
+	WL_Colour_Feedback_Changed(NULL, w.colour.feedback, 0);
+	for (i = 0; i < 4 && w.colour.desc; i++)	//it takes a few steps, and the menu wants to know.
+		pwl_display_roundtrip(w.display);
+}
+static void WL_Colour_Stop(void)
+{
+	WL_Colour_DestroyDesc();
+	if (w.colour.feedback)
+	{
+		pwl_proxy_marshal(w.colour.feedback, WP_COLOR_MANAGEMENT_SURFACE_FEEDBACK_V1_DESTROY);
+		pwl_proxy_destroy(w.colour.feedback);
+	}
+	if (w.colour.manager)
+	{
+		pwl_proxy_marshal(w.colour.manager, WP_COLOR_MANAGER_V1_DESTROY);
+		pwl_proxy_destroy(w.colour.manager);
+	}
+	memset(&w.colour, 0, sizeof(w.colour));
+}
+static qboolean WLVK_QueryHDRScreen(struct vkhdrscreen_s *out)
+{
+	*out = w.colour.screen;
+	return out->known;
 }
 #endif
 
@@ -1774,6 +2021,10 @@ Con_DLPrintf(0, "Wayland Interface %s id %u version %u\n", interface, id, versio
 	else if (strcmp(interface, WP_VIEWPORTER_NAME) == 0)
 		WL_BindViewporter(registry, id);
 #endif
+#ifdef WP_COLOR_MANAGER_NAME
+	else if (strcmp(interface, WP_COLOR_MANAGER_NAME) == 0 && qrenderer == QR_VULKAN)
+		WL_BindColourManager(registry, id);
+#endif
 #ifdef WP_POINTER_CONSTRAINTS_NAME
 	else if (strcmp(interface, WP_POINTER_CONSTRAINTS_NAME) == 0)
 		WL_BindPointerConstraintsManager(registry, id);
@@ -2191,6 +2442,11 @@ pwl_display_roundtrip(w.display);
 					}
 				}
 			#endif
+			#ifdef WP_COLOR_MANAGER_NAME
+				WL_Colour_Start();
+				vk_queryhdrscreen = WLVK_QueryHDRScreen;
+				vk_queryhdrscreen_cheap = true;
+			#endif
 			if (VK_Init(info, extnames, countof(extnames), WLVK_SetupSurface, NULL))
 				return WL_NameAndShame();
 			Con_Printf(CON_ERROR "Unable to initialise vulkan-on-wayland.\n");
@@ -2240,6 +2496,9 @@ static void WL_DeInit(void)
 		pwl_egl_window_destroy(w.enwindow);
 	EGL_UnloadLibrary();
 	GL_ForgetPointers();
+#endif
+#ifdef WP_COLOR_MANAGER_NAME
+	WL_Colour_Stop();
 #endif
 #ifdef WP_CURSOR_SHAPE_MANAGER_NAME
 	WL_DestroyCursorShapeDevice();

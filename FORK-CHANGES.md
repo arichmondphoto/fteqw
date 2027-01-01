@@ -46,7 +46,7 @@ The short version; each item is described in its section below.
 
 **Vulkan rendering**
 
-20. **Lighting and color match OpenGL**: sRGB swapchain, HDR color spaces, light styles.
+20. **Lighting and color match OpenGL**: sRGB swapchain, light styles.
 21. **Script render targets**: CSQC/menuQC render-to-texture, multiple color targets and depth.
 22. **Fewer GPU allocations**: memory pools on by default, recycled upload fences.
 23. **Cheaper dynamic lights**: only the changed part of a lightmap is uploaded.
@@ -66,37 +66,38 @@ The short version; each item is described in its section below.
 31. **HiDPI on Wayland**: renders at full resolution on a scaled desktop.
 32. **The console reports the real rendering size.**
 33. **FSR 1 upscaling** (`r_upscale 1`, off by default) for render scales below 1.
+34. **HDR10** (Options > Video Options > HDR, off by default) in Metal and Vulkan, on Macs, Linux (Wayland) and Windows, with an 11-bit or 16-bit scene.
 
 **Linux (Wayland and EGL)**
 
-34. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
-35. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
-36. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
+35. **Native Wayland for both renderers**, with no freezes and no 60 fps cap.
+36. **No fake title bar in fullscreen OpenGL**, and the mouse pointer shows in menus.
+37. **EGL fixes**: renderer switching, sRGB-less drivers, and a 24-bit depth buffer (no vanishing doors and lifts).
 
 **macOS**
 
-37. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
-38. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and saves them as a draft release, "FTE-Forked MMDDYYYY", to publish by hand.
-39. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
-40. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
-41. **HTTPS works** through Apple's TLS.
-42. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
+38. **The `FTE-Forked.app` bundle**, with settings and saves inside the app.
+39. **Releases**: one manual workflow builds macOS, Linux 64 and Windows 64 and saves them as a draft release, "FTE-Forked MMDDYYYY", to publish by hand.
+40. **You add only the pak files** to the app's `id1` folder. The default settings are built into the game.
+41. **A native Metal renderer** (`vid_renderer metal`), the default on Macs. Vulkan (via MoltenVK) and OpenGL are switchable in game; the only Mac build.
+42. **HTTPS works** through Apple's TLS.
+43. **Menu text boxes accept typing**, and the cursor lines up on Retina displays.
 
 **Updates menu**
 
-43. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list. Mods without an HD pack show all of their original textures, not a mix.
+44. **Quake's Updates menu offers the QHD packs** from this fork's `arichmondphoto/qhd` releases, instead of upstream's list. Mods without an HD pack show all of their original textures, not a mix.
 
 **Builds**
 
-44. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
-45. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
-46. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
+45. **The Zen 4 build** (`linux64-znver4`), plus tuned local builds.
+46. **CI clean-up**: macOS runners, and only the builds this fork uses (the OpenGL-only Mac, win32, web, CMake Release and Flatpak builds are gone).
+47. **Frame profiler** (`r_profile`) and **development tools** (a separate dev app; never in releases).
 
 **Settings and manual**
 
-47. **QHD graphics preset**, for use with the QHD packs only.
-48. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
-49. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and a description for every setting and command.
+48. **QHD graphics preset**, for use with the QHD packs only.
+49. **Default settings are built in**, for each platform, instead of shipped as an `fte.cfg`.
+50. **A [manual](https://github.com/arichmondphoto/fteqw/wiki)**, with an index of every setting, and a description for every setting and command.
 
 ## Builds and downloads
 
@@ -176,7 +177,7 @@ The GitHub Actions builds (`make-*` jobs) produce:
 ## Rendering: Vulkan
 
 - **Lighting and color match OpenGL.** *(e1c7d88, af2aae9, 3deb038, 38d6b97)*
-  - The swapchain prefers the sRGB color space. With `vid_srgb 2` or higher, the HDR (scRGB) color spaces rank above plain sRGB.
+  - The swapchain prefers the sRGB color space. HDR has its own setting now, see [HDR10](#hdr10-vid_hdr).
   - OpenGL on EGL and Vulkan agree on sRGB-aware rendering.
   - Light styles (flickering and switchable lights) are scaled per batch, as on OpenGL. This finishes a long-standing FIXME.
 - **Script render targets work** (`VF_RT_DESTCOLOUR`), so CSQC/menuQC render-to-texture draws into the texture instead of onto the screen. Multiple color targets (`VF_RT_DESTCOLOUR1` and up) and depth targets (`VF_RT_DEPTH`) are supported too. *(ed4542a, 6b947bd)*
@@ -201,6 +202,18 @@ An optional mode for uncapping the frame rate when the screen is the bottleneck.
 - **Checking it:** the console says which queue it's presenting from. With `developer 1` it prints frames rendered and presented each second.
 - **Results:** timedemo `demo1` on a MacBook Air ran at 321 fps with it on, versus 202 off.
 - **On Linux** it isn't needed, since vsync off already runs uncapped. It switches itself off if the driver has no spare queue.
+
+### HDR10 (`vid_hdr`)
+
+"HDR" in the Video menu, off by default, in Metal and Vulkan on all three systems. The game draws everything into one linear floating-point picture, then converts it once to HDR10 (10-bit, BT.2020, PQ). With it off, nothing extra is drawn.
+
+- **HDR10 (Performance)** (`vid_hdr 1`) draws with 11-bit floats, the same size as an ordinary picture. **HDR10 (Quality)** (`vid_hdr 2`) uses 16-bit floats, which take twice the memory and bandwidth. If the graphics card can't blend 11-bit floats, Performance uses 16-bit.
+- **The menu only offers it where it can work:** the driver and desktop must support HDR10. If they do but HDR is off for that screen, it says so. Moving the window to another screen, or switching HDR on or off in the system settings, is noticed while playing. `vid_hdr_force 1` ignores what the screen says.
+- **Brightness:** ordinary white is as bright as the rest of the desktop, and `vid_hdr_brightness` ("HDR Brightness") scales it. The level comes from macOS, from Windows' "SDR content brightness", or from Wayland's color manager. Anything brighter than the screen can show fades smoothly to its limit instead of clipping, and keeps its color. `vid_hdr_peak` overrides that limit, in nits.
+- **Needs:** a Mac screen that can show HDR; on Linux, native Wayland with a color manager (such as KDE Plasma 6) and a recent graphics driver; on Windows, HDR on in Settings > Display.
+- **`vid_srgb 2` was the old way to ask for HDR.** In Metal and Vulkan it now switches once to HDR10 (Quality) if the screen can show it, and otherwise acts like `vid_srgb 1`. OpenGL and Direct3D are unchanged and don't have HDR10.
+- **Fixed along the way:** Windows never offered HDR in Vulkan, because the extension for it wasn't enabled. On Wayland desktops without HDR, `vid_srgb 2` lost the linear light blending. Video recording (`capture`) did nothing in Vulkan and Metal outside Windows, and used too small a buffer with HDR. Recordings and screenshots are ordinary SDR.
+- The "HDR" checkbox in Rendering Options is now called "Auto Exposure", which is what it does (`r_hdr_irisadaptation`).
 
 ### Preparing shaders while loading (`r_precompile`)
 

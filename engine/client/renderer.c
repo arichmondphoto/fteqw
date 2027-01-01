@@ -329,7 +329,15 @@ cvar_t vid_multisample						= CVARAFD ("vid_multisample", "0", "vid_samples",
 cvar_t vid_refreshrate						= CVARFD ("vid_displayfrequency", "0",
 												CVAR_ARCHIVE | CVAR_VIDEOLATCH, "The screen refresh rate to use in fullscreen, in Hz. 0 uses the default.");
 cvar_t vid_srgb								= CVARFD ("vid_srgb", "0",
-													  CVAR_ARCHIVE, "-1: Only the framebuffer should use sRGB colourspace, textures and colours will be assumed to be linear. This has the effect of just brightening the screen according to a gamma ramp of about 2.2 (or .45 in quake's backwards gamma terms).\n0: Off. Colour blending will be wrong, you're likely to see obvious banding.\n1: Use sRGB extensions/support to ensure that the lighting aproximately matches real-world lighting (required for PBR).\n2: Attempt to use a linear floating-point framebuffer, which should enable monitor support for HDR.\nNote that driver behaviour varies by a disturbing amount, and much of the documentation conflicts with itself (the term 'linear' is awkward when the eye's perception of linear is non-linear).");
+													  CVAR_ARCHIVE, "-1: Only the framebuffer should use sRGB colourspace, textures and colours will be assumed to be linear. This has the effect of just brightening the screen according to a gamma ramp of about 2.2 (or .45 in quake's backwards gamma terms).\n0: Off. Colour blending will be wrong, you're likely to see obvious banding.\n1: Use sRGB extensions/support to ensure that the lighting aproximately matches real-world lighting (required for PBR).\n2: Attempt to use a linear floating-point framebuffer, which might enable monitor support for HDR (OpenGL and Direct3D 11 only. Vulkan and Metal have vid_hdr for that, and switch over to it).\nNote that driver behaviour varies by a disturbing amount, and much of the documentation conflicts with itself (the term 'linear' is awkward when the eye's perception of linear is non-linear).");
+cvar_t vid_hdr								= CVARFD ("vid_hdr", "0",
+													  CVAR_ARCHIVE, "Shows the game in HDR10, so that bright things can be brighter than the menus' white instead of being cut off there. Needs Vulkan or Metal, and a screen with HDR turned on in the system's settings.\n0: Off.\n1: HDR10 (Performance). Draws the game with 11-bit color, which takes half the memory and bandwidth.\n2: HDR10 (Quality). Draws the game with 16-bit color.");
+cvar_t vid_hdr_brightness					= CVARFD ("vid_hdr_brightness", "1",
+													  CVAR_ARCHIVE, "With vid_hdr: how bright the picture is. At 1, ordinary white is as bright as it is in other programs.");
+cvar_t vid_hdr_peak							= CVARFD ("vid_hdr_peak", "0",
+													  CVAR_ARCHIVE, "With vid_hdr: the brightest that your screen can go, in nits. Anything brighter gets squeezed to fit, instead of losing its detail. 0 asks the system, and assumes 1000 if it doesn't know.");
+cvar_t vid_hdr_force						= CVARFD ("vid_hdr_force", "0",
+													  CVAR_ARCHIVE, "Lets vid_hdr turn on even if the system says that this screen isn't showing HDR.");
 cvar_t vid_wndalpha							= CVARD ("vid_wndalpha", "1", "When running windowed, specifies the window's transparency level.");
 #if defined(_WIN32) && defined(MULTITHREAD)
 cvar_t vid_winthread						= CVARFD ("vid_winthread", "", CVAR_ARCHIVE|CVAR_VIDEOLATCH, "When enabled, window messages will be handled by a separate thread. This allows the game to continue rendering when Microsoft Windows blocks while resizing, etc.");
@@ -1095,6 +1103,10 @@ void Renderer_Init(void)
 	Cvar_Register (&vid_refreshrate, VIDCOMMANDGROUP);
 	Cvar_Register (&vid_multisample, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_srgb, GLRENDEREROPTIONS);
+	Cvar_Register (&vid_hdr, GLRENDEREROPTIONS);
+	Cvar_Register (&vid_hdr_brightness, GLRENDEREROPTIONS);
+	Cvar_Register (&vid_hdr_peak, GLRENDEREROPTIONS);
+	Cvar_Register (&vid_hdr_force, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_dpi_x, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_dpi_y, GLRENDEREROPTIONS);
 

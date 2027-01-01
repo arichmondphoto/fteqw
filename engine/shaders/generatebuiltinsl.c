@@ -56,6 +56,7 @@ char shaders[][64] =
 	"smaa_edge",
 	"smaa_weights",
 	"smaa_blend",
+	"hdr10",
 	""
 };
 

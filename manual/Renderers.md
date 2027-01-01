@@ -10,6 +10,7 @@ The game can draw with **Vulkan** or **OpenGL**, and on Macs also with **Metal**
 | Standard fog | Yes | Yes | Yes |
 | Lit and volumetric fog | Yes | Yes | No |
 | Present skipping | Yes | Yes | No |
+| HDR10 | Yes | Yes | No |
 | Mods with their own Vulkan shaders | No | Yes | No |
 
 **To switch:** choose one in **Options > Video Options > Renderer**, then **Apply Settings**. Or in the console:
@@ -34,6 +35,31 @@ On Windows, add `+set vid_renderer gl` to the end of the shortcut's target.
 On a Mac, Vulkan runs through a translator called MoltenVK. The Metal renderer does without it and talks to the Mac's graphics directly. It was 5 to 11% faster in a test on an M5, and is the default.
 
 If you've played before, the game keeps the renderer in your saved settings. To change it, choose **Metal** in the menu as above. If something looks wrong in Metal, try Vulkan.
+
+## HDR
+
+On a screen that can show HDR, lights, fire and glows can be brighter than ordinary white. It needs Metal or Vulkan, and is off until you turn it on.
+
+**To turn it on:** choose one in **Options > Video Options > HDR**, then **Apply Settings**.
+
+| Choice | `vid_hdr` | |
+|---|---|---|
+| Off | 0 | The normal picture |
+| HDR10 (Performance) | 1 | Draws with 11-bit color. Best for laptops and built-in graphics. |
+| HDR10 (Quality) | 2 | Draws with 16-bit color. Smoothest, but slower. |
+
+**HDR Brightness** (`vid_hdr_brightness`) changes how bright the whole picture is. At 1, white in the game matches white on your desktop. Raise it if the game looks dim.
+
+**If HDR isn't in the menu,** or it says the screen isn't in HDR:
+
+- **Mac:** the screen has to support HDR. Recent MacBooks and many HDR monitors do.
+- **Linux:** turn HDR on in your desktop's display settings. It needs Wayland and a desktop that supports HDR, such as KDE Plasma 6, and a recent graphics driver.
+- **Windows:** turn on **Settings > System > Display > Use HDR**.
+- If you're sure the screen is in HDR, type `vid_hdr_force 1`, then `vid_restart`.
+
+**If bright areas look flat or washed out,** your screen may be reporting the wrong maximum brightness. Set it yourself with `vid_hdr_peak`, such as `vid_hdr_peak 700` for a screen that reaches 700 nits. 0 goes back to what the screen says.
+
+Screenshots and videos recorded by the game are in normal color, so they look right everywhere.
 
 ## Tearing and VSync
 

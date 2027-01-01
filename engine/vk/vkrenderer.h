@@ -90,6 +90,7 @@
 	VKFunc(QueuePresentKHR)				\
 	VKFunc(CreateSwapchainKHR)			\
 	VKFunc(GetSwapchainImagesKHR)		\
+	VKFunc(SetHdrMetadataEXT)			\
 	VKFunc(DestroySwapchainKHR)			\
 	VKFunc(CmdBeginRenderPass)			\
 	VKFunc(CmdEndRenderPass)			\
@@ -263,6 +264,16 @@ enum dynbuf_e
 #endif
 	DB_MAX
 };
+//what the system says about the screen that our window's on.
+struct vkhdrscreen_s
+{
+	qboolean known;	//false if there's no way to tell.
+	qboolean hdr;	//it's showing hdr right now.
+	float white;	//nits that ordinary (sdr) white has to be sent as to match everything else on the screen. 0 for unknown.
+	float peak;		//the brightest it can go, on the same scale. 0 for unknown.
+};
+extern qboolean (*vk_queryhdrscreen)(struct vkhdrscreen_s *out);	//set just before VK_Init. NULL if the platform can't say.
+extern qboolean vk_queryhdrscreen_cheap;	//it can be called every frame
 struct vk_rendertarg
 {
 	VkCommandBuffer cbuf;	//cbuf allocated for this render target.
@@ -437,7 +448,8 @@ extern struct vulkaninfo_s
 			void (*FrameEnded) (void*);
 		} *frameendjobs;
 
-		struct vk_rendertarg *backbuf;
+		struct vk_rendertarg *backbuf;	//what the game draws to
+		struct vk_rendertarg *finalbuf;	//what ends up on the screen: the same thing, unless vk.hdr.mode
 		qboolean skippresent;	//rendered into one of vk.skip.img instead of a swapchain image (vk_presentskip). the presenter thread puts the newest one on screen.
 		int skipimage;			//which of vk.skip.img
 		uint64_t skipseq;		//vk.skip.timeline value signalled when the gpu has finished this frame.
@@ -489,6 +501,7 @@ extern struct vulkaninfo_s
 	qboolean khr_present_wait;
 	qboolean khr_present_id2;	//the same again, but they also say which windows they work for. mesa only has these by default.
 	qboolean khr_present_wait2;
+	qboolean ext_hdr_metadata;
 	struct vk_frameend *frameendjobs;
 	uint32_t backbuf_count;
 
@@ -508,14 +521,24 @@ extern struct vulkaninfo_s
 #define RP_MRT_MASK		(7u<<RP_MRT_SHIFT)
 #define RP_MRTCOUNT(f)	(((f)>>RP_MRT_SHIFT)&7u)
 #define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
+#define RP_OUTPUT		(1u<<11)	//vid_hdr: converting the finished frame to what the screen wants, in vk.hdr.format.
 #define RP_NODEPTH		(1u<<10)	//the depth isn't needed afterwards (eg: post-processing), so there's no need to write it out. don't resume these.
-	VkRenderPass renderpass[1u<<11];
+	VkRenderPass renderpass[1u<<12];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 
 	VkSampleCountFlagBits multisamplebits;
 	VkFormat depthformat;
 	VkFormat backbufformat;
+	struct
+	{	//vid_hdr: everything gets drawn to one linear floating-point image (of backbufformat), then converted to hdr10 as the last step of each frame.
+		int mode;					//VIDHDR_*
+		VkFormat format;			//what the swapchain (and vk.skip.img) uses
+		struct vk_rendertarg draw;	//what the game draws to. frames are drawn one after the other, so they can all share it.
+		struct vkhdrscreen_s screen;
+		qboolean forcedsrgb;		//vid_srgb was 0. the textures stay linear until vid_restart, so the screen has to as well.
+		double nextpoll;
+	} hdr;
 	qboolean srgbcapable;
 
 	qboolean neednewswapchain;	//something changed that invalidates the old one.
@@ -600,6 +623,7 @@ void VK_Submit_Work(VkCommandBuffer cmdbuf, VkSemaphore semwait, VkPipelineStage
 
 void VKBE_Init(void);
 void VKBE_InitFramePools(struct vkframe *frame);
+void VKBE_ForgetPipeline(void);
 void VKBE_RestartFrame(void);
 void VKBE_FlushDynamicBuffers(void);
 void VKBE_Set2D(qboolean twodee);
