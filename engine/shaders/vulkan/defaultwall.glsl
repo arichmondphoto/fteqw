@@ -203,7 +203,7 @@ void main ()
 		if (FULLBRIGHT)
 		{
 			vec3 fb = texture2D(s_fullbright, tc).rgb;
-			gl_FragColor.rgb += fb * (1.0 + e_hdrglow*max(fb.r, max(fb.g, fb.b)));	//(the brightest parts gain the most, so faint ones stay faint)
+			gl_FragColor.rgb += fb * (1.0 + e_hdrglow*sqrt(max(fb.r, max(fb.g, fb.b))));	//(the brightest parts gain the most, so faint ones stay faint)
 		}
 	}
 
