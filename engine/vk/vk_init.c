@@ -762,7 +762,7 @@ static void VK_HDR_UpdateColor(void)
 {
 	qboolean on = vk.hdr.mode && (vid_hdr_color.ival > 1 || (vid_hdr_color.ival == 1 && VK_HDR_HasHDTextures()));
 	vk.hdr.deepen = on?bound(0, vid_hdr_color_strength.value, 2):0;
-	vk.hdr.glow = on?1.5*bound(0, vid_hdr_color_glow.value, 2):0;
+	vk.hdr.glow = on?2*bound(0, vid_hdr_color_glow.value, 2):0;
 }
 //tells the screen how bright our picture gets, so that it doesn't have to guess (and then darken everything to make room for 10000 nits).
 static void VK_HDR_SendMetadata(void)
@@ -3600,6 +3600,9 @@ static struct vk_rendertarg *VK_PostProc_Begin(struct vk_rendertarg *rtscreen, q
 	}
 	rt = &postproc[postproc_buf++%countof(postproc)];
 	rt->rpassflags = RP_NODEPTH;
+	if ((r_refdef.flags & RDF_BLOOM) && vk.hdr.glow > 0)	//bloom's still to come, and needs the alpha.
+		rt->rpassflags |= RP_FP16;
+	rt->glowmask = false;	//(only the scene gets drawn with it)
 	VKBE_RT_Gen(rt, NULL, width, height, false, RT_IMAGEFLAGS);
 	rt->nested = false;
 	VKBE_RT_Begin(rt);
@@ -3626,6 +3629,7 @@ void	VK_R_RenderView				(void)
 	qboolean upscale = false;
 	uint32_t outwidth, outheight;	//size of the view on screen, before any render scale
 	vrect_t rect;
+	qboolean glowmask;
 	float renderscale = r_renderscale.value;
 	shader_t *custompostproc;
 	//when a script has pointed us at a render target, draw straight into it (like gl does), skipping post-processing.
@@ -3806,6 +3810,9 @@ void	VK_R_RenderView				(void)
 			rt->rpassflags |= RP_MULTISAMPLE;
 		if (r_refdef.flags&RDF_SCENEGAMMA)	//if we're doing scenegamma here, use an fp16 target for extra precision
 			rt->rpassflags |= RP_FP16;
+		rt->glowmask = (r_refdef.flags&RDF_BLOOM) && vk.hdr.glow > 0;
+		if (rt->glowmask)	//bloom mustn't see what vid_hdr_color_glow adds, and that's kept in the alpha channel, which vid_hdr 1's format doesn't have.
+			rt->rpassflags |= RP_FP16;
 		VKBE_RT_Gen(rt, NULL, r_refdef.pxrect.width, r_refdef.pxrect.height, false, (r_renderscale.value < 0)?RT_IMAGEFLAGS-IF_LINEAR+IF_NEAREST:RT_IMAGEFLAGS);
 	}
 	else
@@ -3813,6 +3820,7 @@ void	VK_R_RenderView				(void)
 
 	if (!(r_refdef.flags & RDF_NOWORLDMODEL) && VK_R_RenderScene_Cubemap(rt))
 	{
+		rt->glowmask = false;	//(the cubemap doesn't have it)
 	}
 	else
 	{
@@ -3886,6 +3894,7 @@ void	VK_R_RenderView				(void)
 		R_PROF_BEGIN(prof_post, "post-processing");
 		if (!vk.scenepp_waterwarp)
 			VK_Init_PostProc();
+		glowmask = rt->glowmask;
 		//FIXME: chain renderpasses as required.
 
 		if (r_refdef.flags & RDF_SCENEGAMMA)
@@ -3946,7 +3955,8 @@ void	VK_R_RenderView				(void)
 			R_PROF_BEGIN(prof_bloom, "bloom");
 			{
 				struct vk_rendertarg *src = rt;
-				VK_R_BloomMake(&src->q_colour);
+				VK_R_BloomMake(&src->q_colour, glowmask);
+				r_refdef.flags &= ~RDF_BLOOM;
 				rt = VK_PostProc_Begin(rtscreen, upscale, src->width, src->height, &rect);
 				VK_R_BloomCombine(&src->q_colour, rect.x, rect.y, rect.width, rect.height);
 				VK_PostProc_End(rt, rtscreen);

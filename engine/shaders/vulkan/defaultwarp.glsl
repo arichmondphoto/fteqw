@@ -14,6 +14,7 @@
 //this is expected to be moderately fast.
 
 #include "sys/fog.h"
+#include "sys/glow.h"
 layout(location=0) varying vec2 tc;
 layout(location=1) varying vec2 lmtc;
 
@@ -36,13 +37,14 @@ void main ()
 
 	if (arg_lit)
 		ts *= (texture2D(s_lightmap, lmtc) * e_lmscale).rgb;
+	vec3 glow = vec3(0.0);
 	if (arg_glow)
-	{
-		float hot = max(ts.r, max(ts.g, ts.b));
-		ts *= 1.0 + e_hdrglow*hot;
-	}
+		glow = hdrglow(ts);
+	ts += glow;
 
 	//(fog tints the surface but leaves its transparency alone: whatever's behind it has its own fog.)
 	gl_FragColor = vec4(fog3(ts), (arg_alpha != 0.0) ? arg_alpha : cvar_r_wateralpha);
+	if (arg_glow)
+		markglow(gl_FragColor, fog3additive(glow));
 }
 #endif

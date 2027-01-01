@@ -293,6 +293,7 @@ struct vk_rendertarg
 	VkSemaphore presentsemaphore;
 	qboolean firstuse;
 	qboolean externalimage;
+	qboolean glowmask;		//its alpha says how much light vid_hdr_color_glow added (1 is none), so that bloom can leave it out.
 	qboolean nested;		//other passes might get drawn partway through this one (the scene, with its reflections etc). see VK_CBUF_SIMPLE.
 
 	image_t *copytexture;		//if set, the colour buffer is blitted into this texture at VKBE_RT_End (used for script-driven render targets).
@@ -607,7 +608,7 @@ qboolean VK_EnumerateDevices (void *usercontext, void(*callback)(void *context, 
 qboolean VK_Init(rendererstate_t *info, const char *const*sysextname, unsigned int numsysext, qboolean (*createSurface)(void), void (*dopresent)(struct vkframe *theframe));
 void VK_Shutdown(void);
 
-void VK_R_BloomMake (texid_t source);
+void VK_R_BloomMake (texid_t source, qboolean glowmask);
 void VK_R_BloomCombine (texid_t source, int x, int y, int w, int h);
 void VK_R_BloomShutdown(void);
 texid_t VK_R_SMAAWeights(texid_t source);

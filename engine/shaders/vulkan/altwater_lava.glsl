@@ -7,6 +7,7 @@
 
 #include "sys/defs.h"
 #include "sys/fog.h"
+#include "sys/glow.h"
 
 layout(location=0) varying vec2 tc;
 layout(location=1) varying vec3 pos;
@@ -77,9 +78,9 @@ void main (void)
 	col += vec3(0.25, 0.09, 0.01)*(heat*heat*heat*heat*surge);
 
 	col = fromsrgb(col);
-	float hot = max(col.r, max(col.g, col.b));
-	col *= 1.0 + e_hdrglow*hot;	//there can be a whole lake of it, so this favours the seams more than other glowing things do.
+	vec3 glow = hdrglow(col);
 
-	gl_FragColor = vec4(fog3(col), 1.0);
+	gl_FragColor = vec4(fog3(col + glow), 1.0);
+	markglow(gl_FragColor, fog3additive(glow));
 }
 #endif

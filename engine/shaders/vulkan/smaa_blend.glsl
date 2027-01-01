@@ -50,7 +50,7 @@ void main ()
 	a.y = TAP(s_weights, tc + vec2(0.0, px.y)).g;	//below
 	a.wz = TAP(s_weights, tc).xz;	//above, left
 	if (a.x + a.y + a.z + a.w < 0.00001)
-		gl_FragColor = vec4(TAP(s_t0, tc).rgb, 1.0);
+		gl_FragColor = TAP(s_t0, tc);
 	else
 	{
 		vec4 ofs = vec4(0.0, a.y, 0.0, a.w);
@@ -62,7 +62,8 @@ void main ()
 		}
 		w /= w.x + w.y;
 		//reading between two pixels mixes them.
-		gl_FragColor = vec4(w.x * TAP(s_t0, tc + ofs.xy*px).rgb + w.y * TAP(s_t0, tc - ofs.zw*px).rgb, 1.0);
+		gl_FragColor = w.x * TAP(s_t0, tc + ofs.xy*px) + w.y * TAP(s_t0, tc - ofs.zw*px);
 	}
+	gl_FragColor.a = max(gl_FragColor.a, 1.0);	//(more than 1 means something to bloom: see sys/glow.h)
 }
 #endif

@@ -177,7 +177,7 @@ static void VK_R_BloomPass(struct vk_rendertarg *targ, int w, int h, texid_t sou
 	VKBE_RT_End(targ);
 }
 //works out the glow. do this before starting whatever target it'll be drawn to.
-void VK_R_BloomMake (texid_t source)
+void VK_R_BloomMake (texid_t source, qboolean glowmask)
 {
 	int i, levels;
 	int w[MAXLEVELS], h[MAXLEVELS];
@@ -190,7 +190,7 @@ void VK_R_BloomMake (texid_t source)
 	R_BloomShaders();
 	levels = R_BloomLevels(source->width, source->height, w, h, &last);
 
-	VK_R_BloomPass(&vk_rt_bloomdown[0], w[0], h[0], source, 0, bloomfilter);
+	VK_R_BloomPass(&vk_rt_bloomdown[0], w[0], h[0], source, glowmask?1:0, bloomfilter);	//(glowmask: see vk_rendertarg)
 	for (i = 1; i < levels; i++)
 		VK_R_BloomPass(&vk_rt_bloomdown[i], w[i], h[i], &vk_rt_bloomdown[i-1].q_colour, 0, bloomdown);
 	vk_bloomtex = &vk_rt_bloomdown[levels-1].q_colour;

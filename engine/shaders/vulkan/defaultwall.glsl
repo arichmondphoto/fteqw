@@ -29,6 +29,7 @@
 //note that the '286' preset uses drawflat_walls instead.
 
 #include "sys/fog.h"
+#include "sys/glow.h"
 layout(location=1) varying vec3 eyevector;
 layout(location=2) varying vec2 basetc;
 layout(location=3) varying vec4 vc;
@@ -90,6 +91,7 @@ void main ()
 		tc = offsetmap(s_normalmap, tc, eyevector);
 
 //yay, regular texture!
+	vec3 glow = vec3(0.0);
 	gl_FragColor = texture2D(s_diffuse, tc);
 
 	vec3 norm;
@@ -203,7 +205,8 @@ void main ()
 		if (FULLBRIGHT)
 		{
 			vec3 fb = texture2D(s_fullbright, tc).rgb;
-			gl_FragColor.rgb += fb * (1.0 + e_hdrglow*sqrt(max(fb.r, max(fb.g, fb.b))));	//(the brightest parts gain the most, so faint ones stay faint)
+			glow = hdrglow(fb);
+			gl_FragColor.rgb += fb + glow;
 		}
 	}
 
@@ -224,6 +227,7 @@ void main ()
 	}
 
 //entity modifiers
+	glow *= e_colourident.rgb;
 	gl_FragColor = gl_FragColor * e_colourident;
 
 //and finally hide it all if we're fogged.
@@ -233,5 +237,7 @@ void main ()
 #ifdef LIGHTSTYLED
 	gl_FragColor.rgb = max(gl_FragColor.rgb, 0.0);	//the bumpmapping above can go negative. with vid_hdr it'd then swallow any lights that get added.
 #endif
+	if (FULLBRIGHT)
+		markglow(gl_FragColor, fog3additive(glow));
 }
 #endif

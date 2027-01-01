@@ -20,6 +20,7 @@ static texid_t VKBE_VolFog_Texture(void);
 #define PERMUTATION_BEM_MRT_MASK (7u<<PERMUTATION_BEM_MRT_SHIFT)
 #define PERMUTATION_BEM_OUTPUT (1u<<19)	//RP_OUTPUT
 #define PERMUTATION_BEM_8BIT (1u<<20)	//RP_8BIT
+#define PERMUTATION_BEM_GLOWMASK (1u<<21)	//the target's alpha says how much vid_hdr_color_glow added, for bloom
 
 #undef BE_Init
 #undef BE_SelectMode
@@ -2808,6 +2809,7 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 	struct specdata_s
 	{
 		int alphamode;
+		int glowmask;
 		int permu[16];
 		union
 		{
@@ -2993,6 +2995,20 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 		att_state[0].colorBlendOp = VK_BLEND_OP_ADD;
 		att_state[0].alphaBlendOp = VK_BLEND_OP_ADD;
 		att_state[0].blendEnable = VK_TRUE;
+
+		if (permu&PERMUTATION_BEM_GLOWMASK)
+		{	//(alpha-1) is how much light was added to whatever's already there, so only things that cover it up should change that.
+			if ((blendflags & SBITS_DSTBLEND_BITS) == SBITS_DSTBLEND_ONE_MINUS_SRC_ALPHA)
+			{
+				att_state[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+				att_state[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+			}
+			else
+			{
+				att_state[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+				att_state[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+			}
+		}
 	}
 	else
 	{
@@ -3030,6 +3046,12 @@ static VkResult BE_BuildPipeline(program_t *p, struct pipeline_s *pipe, VkRender
 		specdata.alphamode = 1;
 	else //if (blendflags & SBITS_ATEST_NONE)
 		specdata.alphamode = 0;
+
+	specentries[s].constantID = 1;
+	specentries[s].offset = offsetof(struct specdata_s, glowmask);
+	specentries[s].size = sizeof(specdata.glowmask);
+	s++;
+	specdata.glowmask = (permu&PERMUTATION_BEM_GLOWMASK) && !att_state[0].blendEnable;
 
 	for (i = 0; i < countof(specdata.permu); i++)
 	{
@@ -4217,6 +4239,8 @@ void VKBE_SelectMode(backendmode_t mode)
 		shaderstate.modepermutation |= PERMUTATION_BEM_OUTPUT;
 	if (vk.rendertarg->rpassflags & RP_8BIT)
 		shaderstate.modepermutation |= PERMUTATION_BEM_8BIT;
+	if (vk.rendertarg->glowmask)
+		shaderstate.modepermutation |= PERMUTATION_BEM_GLOWMASK;
 	if (!(vk.rendertarg->rpassflags & RP_MULTISAMPLE))
 		shaderstate.modepermutation |= RP_MRTCOUNT(vk.rendertarg->rpassflags)<<PERMUTATION_BEM_MRT_SHIFT;
 
@@ -7616,7 +7640,7 @@ void VKBE_BeginShadowmapFace(void)
 	vkCmdSetScissor(vk.rendertarg->cbuf, 0, 1, &wrekt);
 
 	//shadowmaps never multisample...
-	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK|PERMUTATION_BEM_OUTPUT|PERMUTATION_BEM_8BIT);
+	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK|PERMUTATION_BEM_OUTPUT|PERMUTATION_BEM_8BIT|PERMUTATION_BEM_GLOWMASK);
 }
 #endif
 

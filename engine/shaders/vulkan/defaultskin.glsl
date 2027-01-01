@@ -68,6 +68,7 @@ void main ()
 #endif
 #ifdef FRAGMENT_SHADER
 #include "sys/fog.h"
+#include "sys/glow.h"
 
 #include "sys/offsetmapping.h"
 
@@ -132,14 +133,18 @@ void main ()
 	}
 	col.rgb *= lt;
 
+	vec3 glow = vec3(0.0);
 	if (FULLBRIGHT)
 	{
 		vec4 fb = texture2D(s_fullbright, tc);
 //		col.rgb = mix(col.rgb, fb.rgb, fb.a);
 		fb.rgb *= fb.a;
-		col.rgb += fb.rgb * (1.0 + e_hdrglow*sqrt(max(fb.r, max(fb.g, fb.b))));
+		glow = hdrglow(fb.rgb);
+		col.rgb += fb.rgb + glow;
 	}
 
 	gl_FragColor = fog4(col * e_colourident);
+	if (FULLBRIGHT)
+		markglow(gl_FragColor, fog3additive(glow * e_colourident.rgb));
 }
 #endif
