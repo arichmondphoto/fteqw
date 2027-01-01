@@ -842,6 +842,14 @@ qboolean Wad_NextDownload (void)
 }
 #endif
 
+//the map's alpha says how see-through its liquids are, but how they're drawn (r_waterstyle etc) is up to the user.
+//except where the map wants them solid: the fancier styles ignore alpha, and would show whatever's hidden behind.
+static void Mod_LockSolidLiquid(cvar_t *style, const char *alpha)
+{
+	if (atof(alpha) >= 1)
+		Cvar_LockFromServer(style, "1");
+}
+
 void Mod_ParseInfoFromEntityLump(model_t *wmodel)	//actually, this should be in the model code.
 {
 	char token[4096];
@@ -928,22 +936,23 @@ void Mod_ParseInfoFromEntityLump(model_t *wmodel)	//actually, this should be in 
 		else if (!strcmp("wateralpha", key)) //override cvars so mappers don't end up hacking cvars and fucking over configs (at least in other engines).
 		{
 			Cvar_LockFromServer(&r_wateralpha, token);
-			Cvar_LockFromServer(&r_waterstyle, "1");	//force vanilla-style water too.
+			Mod_LockSolidLiquid(&r_waterstyle, token);
 		}
 		else if (!strcmp("slimealpha", key))
 		{
 			Cvar_LockFromServer(&r_slimealpha, token);
-			Cvar_LockFromServer(&r_slimestyle, "1");
+			Mod_LockSolidLiquid(&r_slimestyle, token);
 		}
 		else if (!strcmp("lavaalpha", key))
 		{
 			Cvar_LockFromServer(&r_lavaalpha, token);
-			Cvar_LockFromServer(&r_lavastyle, "1");
+			if (atoi(r_lavastyle.latched_string?r_lavastyle.latched_string:r_lavastyle.string) != 6)	//(that one's always solid anyway)
+				Mod_LockSolidLiquid(&r_lavastyle, token);
 		}
 		else if (!strcmp("telealpha", key))
 		{
 			Cvar_LockFromServer(&r_telealpha, token);
-			Cvar_LockFromServer(&r_telestyle, "1");
+			Mod_LockSolidLiquid(&r_telestyle, token);
 		}
 		else if (!strcmp("skyroom", key)) // for Quake mappers that lack the proper tools
 		{
