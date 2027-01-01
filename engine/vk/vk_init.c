@@ -93,7 +93,7 @@ static cvar_t vk_ext_astc_decode_mode			= CVARFD("vk_ext_astc_decode_mode",		"",
 #ifdef VK_KHR_ray_query
 static cvar_t vk_khr_ray_query					= CVARFD("vk_khr_ray_query",			"",	CVAR_VIDEOLATCH, "Required for the use of hardware raytraced shadows.");
 #endif
-extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_peak, vid_hdr_force;
+extern cvar_t vid_hdr, vid_hdr_brightness, vid_hdr_peak, vid_hdr_force, vid_hdr_curve;
 extern cvar_t vid_srgb, vid_vsync, vid_triplebuffer, r_stereo_method, vid_multisample, vid_bpp;
 
 texid_t r_blackcubeimage, r_whitecubeimage;
@@ -667,6 +667,11 @@ static void VK_HDR_GetLevels(float *white, float *peak)
 	*white *= bound(0.1, vid_hdr_brightness.value, 5);
 	*peak = (vid_hdr_peak.value>0)?vid_hdr_peak.value:(screen->peak>0)?screen->peak:HDR_PEAK;
 	*peak = bound(50, *peak, 10000);
+}
+//whether to show shadows as they'd be with a 2.2 gamma.
+static qboolean VK_HDR_Gamma22(void)
+{
+	return (vid_hdr_curve.ival>0)?vid_hdr_curve.ival>1:vk.hdr.screen.gamma22;
 }
 static void VK_HDR_QueryScreen(void)
 {
@@ -5728,7 +5733,7 @@ static void VK_HDR_Output(void)
 
 	VK_HDR_GetLevels(&white, &peak);
 	vk.sourcecolour = &src->q_colour;
-	R2D_ImageColours(white, peak, 0, 1);
+	R2D_ImageColours(white, peak, VK_HDR_Gamma22()?1:0, 1);
 	R2D_Image(0, 0, vid.width, vid.height, 0, 0, 1, 1, s);
 	R2D_ImageColours(1, 1, 1, 1);
 	if (R2D_Flush)
@@ -5956,6 +5961,8 @@ static qboolean VK_RT_Script_Start(unsigned int w, unsigned int h, image_t *colo
 	for (m = 0; m < nummrt; m++)
 		if (VK_RT_IsFloatFormat(mrttex[m]->vkimage->vkformat))
 			rpassflags |= RP_FP16;
+	if (vk.hdr.mode && !(rpassflags & RP_FP16))
+		rpassflags |= RP_8BIT;	//the scene's format might not have alpha.
 	rpassflags |= nummrt<<RP_MRT_SHIFT;
 
 	if (rpassflags != vk_rt_script.rpassflags)
@@ -6072,6 +6079,14 @@ static void VK_DestroyRenderPasses(void)
 		}
 	}
 }
+VkFormat VK_RenderTargetFormat(unsigned int rpassflags)
+{
+	if (rpassflags & RP_FP16)
+		return VK_FORMAT_R16G16B16A16_SFLOAT;
+	if (rpassflags & RP_8BIT)
+		return VK_FORMAT_B8G8R8A8_SRGB;
+	return vk.backbufformat;
+}
 VkRenderPass VK_GetRenderPass(int pass)
 {
 	int numattachments;
@@ -6123,12 +6138,8 @@ VkRenderPass VK_GetRenderPass(int pass)
 	{
 		if (pass&RP_OUTPUT)
 			attachments[color_reference.attachment].format = vk.hdr.format;
-		else if (pass&RP_FP16)
-			attachments[color_reference.attachment].format = VK_FORMAT_R16G16B16A16_SFLOAT;
-		else if (pass&RP_VR)
-			attachments[color_reference.attachment].format = vk.backbufformat;	//FIXME
-		else
-			attachments[color_reference.attachment].format = vk.backbufformat;
+		else	//FIXME: RP_VR's might be different
+			attachments[color_reference.attachment].format = VK_RenderTargetFormat(pass);
 		attachments[color_reference.attachment].samples = (pass & RP_MULTISAMPLE)?vk.multisamplebits:VK_SAMPLE_COUNT_1_BIT;
 //		attachments[color_reference.attachment].loadOp = pass?VK_ATTACHMENT_LOAD_OP_LOAD:VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 		attachments[color_reference.attachment].storeOp = VK_ATTACHMENT_STORE_OP_STORE;

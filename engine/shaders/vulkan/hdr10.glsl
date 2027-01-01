@@ -2,6 +2,7 @@
 
 //the last step of every frame with vid_hdr: converts the finished picture (linear light, 1 is the white that menus etc use) to hdr10 (pq, bt.2020).
 //v_colour.r is how bright white should be, v_colour.g is the brightest that the screen can manage. both in nits (cd/m2).
+//v_colour.b is set if the desktop shows normal pictures with a plain 2.2 gamma, instead of the srgb curve that ours was converted to linear with.
 
 #include "sys/defs.h"
 
@@ -20,7 +21,14 @@ void main ()
 void main ()
 {
 	float white = vc.r, peak = vc.g;
-	vec3 c = clamp(texture2D(s_t0, tc).rgb * white, vec3(0.0), vec3(100000.0));
+	vec3 c = clamp(texture2D(s_t0, tc).rgb, vec3(0.0), vec3(1000.0));
+
+	if (vc.b > 0.5)
+	{	//srgb is lighter than that in the shadows, which looks washed out next to the same picture without hdr. they meet at white, and highlights are left alone.
+		vec3 s = mix(1.055*pow(c, vec3(1.0/2.4)) - 0.055, c*12.92, lessThan(c, vec3(0.0031308)));
+		c = mix(pow(s, vec3(2.2)), c, greaterThan(c, vec3(1.0)));
+	}
+	c *= white;
 
 	//squeeze the brightest parts into what the screen can show, instead of losing their detail. nothing up to white changes (if there's room).
 	//all three channels get scaled by the same amount, so that fire etc keeps its colour.

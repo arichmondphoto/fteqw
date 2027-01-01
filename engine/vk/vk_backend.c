@@ -19,6 +19,7 @@ static texid_t VKBE_VolFog_Texture(void);
 #define PERMUTATION_BEM_MRT_SHIFT 16	//3 bits: number of extra colour attachments (matches RP_MRTCOUNT)
 #define PERMUTATION_BEM_MRT_MASK (7u<<PERMUTATION_BEM_MRT_SHIFT)
 #define PERMUTATION_BEM_OUTPUT (1u<<19)	//RP_OUTPUT
+#define PERMUTATION_BEM_8BIT (1u<<20)	//RP_8BIT
 
 #undef BE_Init
 #undef BE_SelectMode
@@ -1795,7 +1796,7 @@ static void T_Gen_CurrentRender(qboolean withdepth)
 	VkAccessFlags srcaccess;
 	VkPipelineStageFlags srcstage;
 	uint32_t w = rt->width?rt->width:vid.fbpwidth, h = rt->height?rt->height:vid.fbpheight;
-	int fmt = (rt->rpassflags & RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
+	int fmt = VK_RenderTargetFormat(rt->rpassflags);
 	/*gah... I pitty the gl drivers*/
 	if (!shaderstate.tex_currentrender)
 		shaderstate.tex_currentrender = Image_CreateTexture("***$currentrender***", NULL, IF_CLAMP);
@@ -2775,6 +2776,8 @@ static VkRenderPass BE_PipelineRenderPass(unsigned int permu)
 		i |= RP_VR;
 	if (permu&PERMUTATION_BEM_OUTPUT)
 		i |= RP_OUTPUT;
+	if (permu&PERMUTATION_BEM_8BIT)
+		i |= RP_8BIT;
 	if (!(permu&(PERMUTATION_BEM_DEPTHONLY|PERMUTATION_BEM_MULTISAMPLE)))
 		i |= ((permu&PERMUTATION_BEM_MRT_MASK)>>PERMUTATION_BEM_MRT_SHIFT)<<RP_MRT_SHIFT;
 	return VK_GetRenderPass(i);
@@ -3304,7 +3307,7 @@ static void VK_Precompile_Queue(struct precompilejobs_s *jobs, const char *name,
 	char progname[1024];
 	if (permu & PERMUTATION_BEM_VR)
 		return;
-	if ((permu & PERMUTATION_BEM_OUTPUT) && !vk.hdr.mode)
+	if ((permu & (PERMUTATION_BEM_OUTPUT|PERMUTATION_BEM_8BIT)) && !vk.hdr.mode)
 		return;
 	if ((permu & PERMUTATION_BEM_MULTISAMPLE) && vk.multisamplebits == VK_SAMPLE_COUNT_1_BIT)
 		return;
@@ -4212,6 +4215,8 @@ void VKBE_SelectMode(backendmode_t mode)
 		shaderstate.modepermutation |= PERMUTATION_BEM_VR;
 	if (vk.rendertarg->rpassflags & RP_OUTPUT)
 		shaderstate.modepermutation |= PERMUTATION_BEM_OUTPUT;
+	if (vk.rendertarg->rpassflags & RP_8BIT)
+		shaderstate.modepermutation |= PERMUTATION_BEM_8BIT;
 	if (!(vk.rendertarg->rpassflags & RP_MULTISAMPLE))
 		shaderstate.modepermutation |= RP_MRTCOUNT(vk.rendertarg->rpassflags)<<PERMUTATION_BEM_MRT_SHIFT;
 
@@ -5503,7 +5508,7 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 	targ->restartinfo.clearValueCount = 3+nummrt;	//attachment indexes: colour, depth, mscolour (msaa only), then mrt (non-msaa only, so starting at 2)
 	targ->depthcleared = true;	//will be once its activated.
 
-	if (targ->width == width && targ->height == height && targ->q_colour.flags == flags && (targ->externalimage || !width || targ->colour.vkformat == ((targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat)) && (!(targ->rpassflags&RP_MULTISAMPLE))==(targ->mscolour.image==VK_NULL_HANDLE) && targ->nummrt == nummrt)
+	if (targ->width == width && targ->height == height && targ->q_colour.flags == flags && (targ->externalimage || !width || targ->colour.vkformat == VK_RenderTargetFormat(targ->rpassflags)) && (!(targ->rpassflags&RP_MULTISAMPLE))==(targ->mscolour.image==VK_NULL_HANDLE) && targ->nummrt == nummrt)
 	{
 		if ((colour && colour->image == targ->colour.image) || (!colour && !targ->externalimage))
 		{
@@ -5567,7 +5572,7 @@ void VKBE_RT_Gen(struct vk_rendertarg *targ, vk_image_t *colour, uint32_t width,
 		targ->rpassflags &= ~RP_VR;
 		targ->restartinfo.renderPass = VK_GetRenderPass(RP_FULLCLEAR|targ->rpassflags);
 
-		colour_imginfo.format = (targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
+		colour_imginfo.format = VK_RenderTargetFormat(targ->rpassflags);
 		targ->colour.vkformat = colour_imginfo.format;	//(vid_srgb and vid_hdr can change it)
 	}
 	colour_imginfo.flags = 0;
@@ -5972,7 +5977,7 @@ static qboolean VKBE_RT_CopyTexture(VkCommandBuffer cbuf, struct vk_rendertarg *
 	VkImageBlit blit;
 	VkImageLayout rtlayout = (targ->rpassflags&RP_SAMPLED)?VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;	//what our (non-multisampled) render passes leave it in.
 	VkFilter filter;
-	VkFormat rtformat = (targ->rpassflags&RP_FP16)?VK_FORMAT_R16G16B16A16_SFLOAT:vk.backbufformat;
+	VkFormat rtformat = VK_RenderTargetFormat(targ->rpassflags);
 	static VkFormat warnedformat;
 
 	if (!tex || !tex->image || !tex->width || !tex->height)
@@ -7611,7 +7616,7 @@ void VKBE_BeginShadowmapFace(void)
 	vkCmdSetScissor(vk.rendertarg->cbuf, 0, 1, &wrekt);
 
 	//shadowmaps never multisample...
-	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK|PERMUTATION_BEM_OUTPUT);
+	shaderstate.modepermutation &= ~(PERMUTATION_BEM_MULTISAMPLE|PERMUTATION_BEM_FP16|PERMUTATION_BEM_VR|PERMUTATION_BEM_MRT_MASK|PERMUTATION_BEM_OUTPUT|PERMUTATION_BEM_8BIT);
 }
 #endif
 
@@ -7804,7 +7809,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	mesh = R_SSAO_Mesh();
 
 	//occlusion
-	ssao_rt[0].rpassflags = 0;
+	ssao_rt[0].rpassflags = vk.hdr.mode?RP_8BIT:0;	//(alpha has part of the direction, which 11-bit floats don't have)
 	VKBE_RT_Gen(&ssao_rt[0], NULL, w, h, false, RT_IMAGEFLAGS);
 	VKBE_RT_Begin(&ssao_rt[0]);
 	aoshader->defaulttextures->base = &ssao_prepass.q_depth;
@@ -7816,7 +7821,7 @@ static void VKBE_SSAO_Generate(batch_t **worldbatches, batch_t **batches)
 	//blur it horizontally, then vertically, without blurring across depth discontinuities.
 	for (i = 1; i <= 2; i++)
 	{
-		ssao_rt[i].rpassflags = 0;
+		ssao_rt[i].rpassflags = ssao_rt[0].rpassflags;
 		VKBE_RT_Gen(&ssao_rt[i], NULL, w, h, false, RT_IMAGEFLAGS);
 		VKBE_RT_Begin(&ssao_rt[i]);
 		blurshader->defaulttextures->base = &ssao_rt[i-1].q_colour;

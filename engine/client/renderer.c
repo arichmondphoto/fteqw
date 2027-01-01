@@ -336,6 +336,8 @@ cvar_t vid_hdr_brightness					= CVARFD ("vid_hdr_brightness", "1",
 													  CVAR_ARCHIVE, "With vid_hdr: how bright the picture is. At 1, ordinary white is as bright as it is in other programs.");
 cvar_t vid_hdr_peak							= CVARFD ("vid_hdr_peak", "0",
 													  CVAR_ARCHIVE, "With vid_hdr: the brightest that your screen can go, in nits. Anything brighter gets squeezed to fit, instead of losing its detail. 0 asks the system, and assumes 1000 if it doesn't know.");
+cvar_t vid_hdr_curve						= CVARFD ("vid_hdr_curve", "0",
+													  CVAR_ARCHIVE, "With vid_hdr: how dark shadows are.\n0: The same as your desktop shows other programs, so that it matches vid_hdr 0.\n1: The sRGB standard's curve. Lighter shadows, with slightly paler colors.\n2: A plain 2.2 gamma, as most screens have without HDR. Deeper shadows.");
 cvar_t vid_hdr_force						= CVARFD ("vid_hdr_force", "0",
 													  CVAR_ARCHIVE, "Lets vid_hdr turn on even if the system says that this screen isn't showing HDR.");
 cvar_t vid_wndalpha							= CVARD ("vid_wndalpha", "1", "When running windowed, specifies the window's transparency level.");
@@ -1107,6 +1109,7 @@ void Renderer_Init(void)
 	Cvar_Register (&vid_hdr_brightness, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_hdr_peak, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_hdr_force, GLRENDEREROPTIONS);
+	Cvar_Register (&vid_hdr_curve, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_dpi_x, GLRENDEREROPTIONS);
 	Cvar_Register (&vid_dpi_y, GLRENDEREROPTIONS);
 

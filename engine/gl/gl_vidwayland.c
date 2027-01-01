@@ -749,6 +749,7 @@ static void WL_Colour_Info_Done(void *data, struct wl_proxy *info)
 		s.known = true;
 		s.hdr = most > w.colour.reflum*1.05;
 		s.white = WL_COLOUR_WHITE;
+		s.gamma22 = true;	//what kwin does with anything that is not tagged as something else, and srgb too.
 		if (most < 10000)	//otherwise that's just as far as hdr10 goes, and not what the screen does.
 			s.peak = most * (float)WL_COLOUR_WHITE / w.colour.reflum;
 	}

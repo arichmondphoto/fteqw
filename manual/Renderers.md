@@ -57,6 +57,8 @@ On a screen that can show HDR, lights, fire and glows can be brighter than ordin
 - **Windows:** turn on **Settings > System > Display > Use HDR**.
 - If you're sure the screen is in HDR, type `vid_hdr_force 1`, then `vid_restart`.
 
+**If shadows look paler or darker than with HDR off,** try `vid_hdr_curve`: 1 makes them lighter, 2 makes them deeper, and 0 goes back to matching your desktop.
+
 **If bright areas look flat or washed out,** your screen may be reporting the wrong maximum brightness. Set it yourself with `vid_hdr_peak`, such as `vid_hdr_peak 700` for a screen that reaches 700 nits. 0 goes back to what the screen says.
 
 Screenshots and videos recorded by the game are in normal color, so they look right everywhere.

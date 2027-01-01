@@ -271,6 +271,7 @@ struct vkhdrscreen_s
 	qboolean hdr;	//it's showing hdr right now.
 	float white;	//nits that ordinary (sdr) white has to be sent as to match everything else on the screen. 0 for unknown.
 	float peak;		//the brightest it can go, on the same scale. 0 for unknown.
+	qboolean gamma22;	//sdr programs are shown with a plain 2.2 gamma, instead of srgb's own curve (which has lighter shadows).
 };
 extern qboolean (*vk_queryhdrscreen)(struct vkhdrscreen_s *out);	//set just before VK_Init. NULL if the platform can't say.
 extern qboolean vk_queryhdrscreen_cheap;	//it can be called every frame
@@ -523,7 +524,8 @@ extern struct vulkaninfo_s
 #define RP_SAMPLED		(1u<<9)	//our own offscreen target: the (single-sample) colour attachment ends in SHADER_READ_ONLY_OPTIMAL so it can be sampled afterwards. layouts don't affect pipeline compatibility.
 #define RP_OUTPUT		(1u<<11)	//vid_hdr: converting the finished frame to what the screen wants, in vk.hdr.format.
 #define RP_NODEPTH		(1u<<10)	//the depth isn't needed afterwards (eg: post-processing), so there's no need to write it out. don't resume these.
-	VkRenderPass renderpass[1u<<12];
+#define RP_8BIT			(1u<<12)	//vid_hdr: the 8-bit format that'd be used without it. for data that needs an alpha channel, or is going to an 8-bit texture anyway.
+	VkRenderPass renderpass[1u<<13];
 	VkSwapchainKHR swapchain;
 	uint32_t bufferidx;
 
@@ -712,6 +714,7 @@ qboolean	VK_SCR_UpdateScreen			(void);
 
 void	VKBE_RenderToTextureUpdate2d(qboolean destchanged);
 VkRenderPass VK_GetRenderPass(int pass);
+VkFormat VK_RenderTargetFormat(unsigned int rpassflags);	//for everything but RP_OUTPUT
 
 //improved rgb get that calls the callback when the data is actually available. used for video capture.
 void VKVID_QueueGetRGBData			(void (*gotrgbdata) (void *rgbdata, qintptr_t bytestride, size_t width, size_t height, enum uploadfmt fmt));
