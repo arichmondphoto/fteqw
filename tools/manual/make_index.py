@@ -67,6 +67,7 @@ EXTRA = [
 	('Settings-Screen', 'x11_allow_xrandr', '1', 'Allow the newer way of changing the screen\'s resolution. Linux with X11 only.'),
 	('Settings-Controls', 'x11_allow_xi2', '1', 'Use raw mouse movement. Linux with X11 only.'),
 	('Settings-Controls', 'x11_allow_xim', '1', 'Allow typing accents and other languages. Linux with X11 only.'),
+	('Settings-Graphics', 'gl_streambuffer', '1', 'OpenGL only. Send models, particles and 2D graphics to the graphics card through buffers that stay open, which is faster. Needs OpenGL 4.4, or a driver with ARB_buffer_storage. 0 uses the older way. *(Needs `vid_reload`.)*'),
 	('Settings-Graphics', 'r_glsl_pcf', '5', 'How soft the edges of realtime shadows are. Higher takes more samples.'),
 	('Settings-Sound', 'music_playlist_list0', '', 'The tracks in the first playlist. Playlists 0 to 5 each have one. See music_playlist_index.'),
 	('Settings-Sound', 'music_playlist_sampleposition0', '-1', 'Where the first playlist carries on from. -1 always starts again. Playlists 0 to 5 each have one.'),
@@ -189,12 +190,14 @@ def read():
 	t = files['client/m_options.c']
 	def sets(s): return dict((k.lower(), v.strip('"')) for k, v in re.findall(r'\bset (\w+) ((?:"[^"]*")|\S+)', text(s) or ''))
 	i = t.index('"startup"'); args, _ = split_args(t, t.rindex('{', 0, i) + 1)
-	common = sets(args[3])
+	common = sets(re.sub(r'\bPLATFORM_STARTUP\b', '', args[3]))
 	plat = [sets(m) for m in re.findall(r'#define PLATFORM_STARTUP(.*)', t)]	#mac, then the others
 	for n, v in common.items():
 		if n in cvars: cvars[n]['value'] = v
-	for n in plat[0]:
-		if n in cvars: cvars[n]['value'] = plat[0][n] if plat[0][n] == plat[1].get(n) else (plat[0][n], plat[1].get(n, cvars[n]['value']))
+	for n in {**plat[0], **plat[1]}:
+		if n not in cvars: continue
+		mac, other = (p.get(n, cvars[n]['value']) for p in plat)	#one that isn't set there keeps its usual default
+		cvars[n]['value'] = mac if mac == other else (mac, other)
 	cmds = {}
 	for f, t in files.items():
 		for m in re.finditer(r'\bCmd_AddCommand(A?D?)\s*\(', t):

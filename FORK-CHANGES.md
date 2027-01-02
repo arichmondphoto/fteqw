@@ -31,7 +31,7 @@ The short version; each item is described in its section below.
 
 12. **`nearfade`**: smoke and fire fade near the camera instead of slicing across the view.
 13. **The first particle set listed keeps its model trails and effects.**
-14. **"Modern FPS" in Options > Particles.**
+14. **"Modern FPS" in Video Options > Particle Options.**
 15. **`cl_muzzleoffset`**: your own projectiles are drawn leaving the gun barrel (visual only, works online).
 16. **QuakeWorld shotgun blasts look like id1's**: a spread of pellet hits and blood instead of one lump (visual only).
 17. **Effect models and sprites move at the right speed** at any frame rate.
@@ -278,7 +278,7 @@ Uncaps the frame rate when the screen is the bottleneck. It's on by default on M
 
 ## Rendering: lighting (OpenGL, Vulkan and Metal)
 
-- **Screen-space ambient occlusion, `r_ssao`.** Darkens creases, corners and the ground around objects, from a depth-only prepass of the opaque scene. Needs GLSL; works in OpenGL, Vulkan and Metal. Set it under **Options > Lighting Options > Ambient Occlusion**, with sliders for each setting below. *(f28023c, 2b7182b, b2b2f3b)*
+- **Screen-space ambient occlusion, `r_ssao`.** Darkens creases, corners and the ground around objects, from a depth-only prepass of the opaque scene. Needs GLSL; works in OpenGL, Vulkan and Metal. Set it under **Options > Video Options > Lighting Options > Ambient Occlusion**, with sliders for each setting below. *(f28023c, 2b7182b, b2b2f3b)*
   - `r_ssao 1`: full strength on all static and model lighting.
   - `r_ssao 2`: applied inside the lighting shaders, fading out on brightly lit surfaces, so only shaded areas darken.
   - `r_ssao 3`: directional (SSDO). Occlusion only darkens light arriving from the blocked side. Walls use the map's light directions (`.lux` files, or generated with `r_deluxemapping 2`), models their lighting direction, and surfaces without light directions (such as ammo and health boxes) get plain occlusion. A plain, non-directional part is always added on top for contact shadows.
@@ -350,7 +350,7 @@ Lit and volumetric fog need Vulkan or Metal, are off by default, and use the map
 
 - **`nearfade` particle option.** `nearfade <units>` fades a normal particle out as it comes within that distance of the camera, so large smoke puffs don't slice through the view when you walk through a trail. Documented in `specs/particles.txt`. *(f281f5e)*
 - **With several particle sets listed in `r_particledesc`, the first one keeps its model trails and effects.** The first set already won for effect names, but `r_trail`/`r_effect` attachments were taken over by whichever set loaded last, so `high`'s nail tracer, vore and laser trails and shambler effect replaced the first set's. An attachment is now only replaced by a set listed earlier, or by one that isn't in the list (`map_` configs, the console). *(7745a33)*
-- **"Modern FPS" in Options > Particles > Particle Set.** It selects `qhd_modernfps high`, a separate particle pack (`qhd_particles.pk3`, not part of this repo); `high` only fills in effects it doesn't define. *(3f7bb4c, b14f15f, f281f5e, 11a8ad8)*
+- **"Modern FPS" in Options > Video Options > Particle Options > Particle Set.** It selects `qhd_modernfps high`, a separate particle pack (`qhd_particles.pk3`, not part of this repo); `high` only fills in effects it doesn't define. *(3f7bb4c, b14f15f, f281f5e, 11a8ad8)*
 - **Projectiles leave the gun barrel, `cl_muzzleoffset`.** Quake's game code fires nails, rockets and grenades from near the eye, so they appear in front of the view weapon instead of coming out of it. Now your own projectiles are drawn starting at the view weapon's barrel tip (following `cl_gunx`/`cl_guny`/`cl_gunz` and view bob) and eased onto their real path over `cl_muzzleoffset` seconds (default `0.12`, `0` disables). Rocket and grenade trails follow the drawn position, and QuakeWorld nails (`svc_nails`) are followed between packets. It's purely visual: nothing is sent to the server and where the projectile really is doesn't change, so it works with any server and game code. *(b548ab6)*
   - The barrel ends are measured from the id1 view models in their firing frames, and the point turns with `cl_gunanglex`/`y`/`z` and allows for `r_viewmodel_fov`, so projectiles stay on the barrel whatever the gun settings. *(a6c178f)*
 - **QuakeWorld shotgun blasts are drawn like id1's.** QuakeWorld servers send a whole blast as one puff with a pellet count, and its flesh hits as one blood burst. The client now redraws them as id1's spread, from the shooter toward the reported hit: 6 pellets for the shotgun, 14 for the super shotgun, with a blood puff where each pellet enters a body and no wall spark behind a pellet a player or monster would have stopped. It's visual only: hits and damage are unchanged and nothing is sent to the server. If the shooter can't be identified, the old single puff is drawn. *(f1b0318, a40d56f)*

@@ -11,7 +11,7 @@
 | **vanilla** | Looks like the original 1996 game. |
 | **normal** | A tidied-up but faithful look. |
 
-Two older presets, `nice` and `realtime`, aren't in the menu any more, but still work from the console, as in `fps_preset nice`. To choose any preset from the console, use its name. For QHD, that's `fps_preset qhd`.
+Two older presets, `nice` and `realtime`, aren't in the menu any more, but still work from the console, as in `fps_preset nice`. To choose any preset from the console, use its name, except for **simple**, which is `fps_preset 286`. For QHD, it's `fps_preset qhd`.
 
 ## The QHD preset
 
