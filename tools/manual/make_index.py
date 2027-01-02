@@ -67,7 +67,7 @@ EXTRA = [
 	('Settings-Screen', 'x11_allow_xrandr', '1', 'Allow the newer way of changing the screen\'s resolution. Linux with X11 only.'),
 	('Settings-Controls', 'x11_allow_xi2', '1', 'Use raw mouse movement. Linux with X11 only.'),
 	('Settings-Controls', 'x11_allow_xim', '1', 'Allow typing accents and other languages. Linux with X11 only.'),
-	('Settings-Graphics', 'gl_streambuffer', '1', 'OpenGL only. Send models, particles and 2D graphics to the graphics card through buffers that stay open, which is faster. Needs OpenGL 4.4, or a driver with ARB_buffer_storage. 0 uses the older way. *(Needs `vid_reload`.)*'),
+	('Settings-Graphics', 'gl_streambuffer', '1', 'OpenGL only. Send models, particles and 2D graphics to the graphics card through buffers that stay open, which is faster. Needs OpenGL 4.4, or a driver with ARB_buffer_storage. 0 uses the older way. Needs `vid_reload`.'),
 	('Settings-Graphics', 'r_glsl_pcf', '5', 'How soft the edges of realtime shadows are. Higher takes more samples.'),
 	('Settings-Sound', 'music_playlist_list0', '', 'The tracks in the first playlist. Playlists 0 to 5 each have one. See music_playlist_index.'),
 	('Settings-Sound', 'music_playlist_sampleposition0', '-1', 'Where the first playlist carries on from. -1 always starts again. Playlists 0 to 5 each have one.'),
@@ -146,6 +146,8 @@ def read():
 		for p in sorted(glob.glob(os.path.join(ENGINE, f, '*.[ch]'))):
 			if not SKIP.search(os.path.basename(p)):
 				files[f + '/' + os.path.basename(p)] = strip_comments(open(p, encoding='latin1').read().replace('\r', '').replace('\\\n', ' '))
+	for f in files:	#leave out what's only for the browser version, which has defaults of its own
+		files[f] = re.sub(r'^#ifdef FTE_TARGET_WEB\b[^\n]*\n(?:(?!#)[^\n]*\n)*#else', '#ifndef FTE_TARGET_WEB', files[f], flags=re.M)
 	for t in files.values():
 		for m in re.finditer(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.+)$', t, re.M):
 			if re.match(r'(\(const char \*\)\s*)?"', m[2].lstrip()) or re.match(r'\d+\s*$', m[2]): DEFINES.setdefault(m[1], re.sub(r'^\(const char \*\)\s*', '', m[2].strip()))
@@ -184,6 +186,7 @@ def read():
 			if n and n.lower() not in cvars: cvars[n.lower()] = {'name': n, 'value': text(a[1]) or '', 'alt': None, 'flags': a[2], 'desc': text(a[3]), 'file': 'plugins', 'var': None, 'group': text(a[4]) or ''}
 	for c in cvars.values():
 		c['value'] = c['value'].replace('PORT_DEFAULTSERVER', '27500').replace('PORT_ICEBROKER', '27950')
+	cvars['qws_platform']['value'] = 'depends on your system'
 	for page, n, v, d in EXTRA:
 		cvars.setdefault(n, {'name': n, 'value': v, 'alt': None, 'flags': '', 'desc': d, 'file': 'made as the game runs', 'var': None, 'group': page, 'page': page})
 	# FTE-Forked's own starting values
